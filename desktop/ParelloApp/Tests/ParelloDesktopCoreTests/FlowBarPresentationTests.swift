@@ -1,0 +1,183 @@
+import XCTest
+@testable import ParelloDesktopCore
+
+final class FlowBarPresentationTests: XCTestCase {
+    private let hint = "Hold fn to dictate"
+    private let start = Date(timeIntervalSince1970: 1_000)
+
+    private func scene(_ dictation: FlowBarState, meeting: MeetingBarState = .idle, expanded: Bool = false) -> FlowBarScene {
+        FlowBarPresentation.scene(dictation: dictation, meeting: meeting, expanded: expanded, dictationHint: hint)
+    }
+
+    func testRestingShowsCapsuleAndHoverShowsTipWithCurrentKey() {
+        XCTAssertEqual(scene(.resting), .resting)
+        XCTAssertEqual(scene(.resting, expanded: true), .controls(tip: hint))
+        XCTAssertEqual(scene(.hidden), .hidden)
+    }
+
+    func testEveryDictationPhaseMapsToADesignedScene() {
+        XCTAssertEqual(scene(.loading), .listening(label: "Loading model…", canFinish: false))
+        XCTAssertEqual(scene(.ready), .listening(label: "Getting ready…", canFinish: false))
+        XCTAssertEqual(scene(.listening(.hold)), .listening(label: "Listening", canFinish: true))
+        XCTAssertEqual(scene(.listening(.toggle)), .listening(label: "Listening", canFinish: true))
+        XCTAssertEqual(scene(.transcribing()), .working(label: "Writing…", canCancel: true))
+        XCTAssertEqual(scene(.cleaning()), .working(label: "Writing…", canCancel: true))
+        XCTAssertEqual(scene(.inserting()), .working(label: "Writing…", canCancel: true))
+        XCTAssertEqual(scene(.completed(verified: true)), .inserted(label: "Inserted", warning: nil, offersCopyPaste: false))
+        XCTAssertEqual(
+            scene(.completed(verified: false)),
+            .inserted(label: "Paste sent", warning: nil, offersCopyPaste: false)
+        )
+    }
+
+    func testCompletedWithCleanupWarningKeepsWarningAndCopyPaste() {
+        XCTAssertEqual(
+            scene(.completed(verified: true, warning: "Cleanup failed.")),
+            .inserted(label: "Original transcript inserted", warning: "Cleanup failed.", offersCopyPaste: true)
+        )
+    }
+
+    func testErrorsOfferExactlyOneRecovery() {
+        XCTAssertEqual(
+            scene(.failed("Microphone access is off.", microphonePermissionNeeded: true)),
+            .error(message: "Microphone access is off.", recovery: .openMicrophoneSettings)
+        )
+        XCTAssertEqual(
+            scene(.failed("Could not verify.", recoverableTextAvailable: true, accessibilityPermissionNeeded: true)),
+            .error(message: "Could not verify.", recovery: .openAccessibilitySettings)
+        )
+        XCTAssertEqual(
+            scene(.failed("Not inserted.", recoverableTextAvailable: true)),
+            .error(message: "Not inserted.", recovery: .copyText)
+        )
+        XCTAssertEqual(
+            scene(.failed("The local backend stopped.")),
+            .error(message: "The local backend stopped.", recovery: .retryDictation)
+        )
+    }
+
+    func testMeetingStatesMapToDesignedScenes() {
+        XCTAssertEqual(scene(.resting, meeting: .recording(startedAt: start)), .recording(startedAt: start))
+        XCTAssertEqual(scene(.resting, meeting: .starting), .working(label: "Starting…", canCancel: false))
+        XCTAssertEqual(scene(.resting, meeting: .stopping), .working(label: "Saving…", canCancel: false))
+        XCTAssertEqual(
+            scene(.resting, meeting: .failed("Not ready.", retryable: true)),
+            .error(message: "Not ready.", recovery: .retryMeeting)
+        )
+        XCTAssertEqual(
+            scene(.resting, meeting: .failed("Interrupted.", retryable: false)),
+            .error(message: "Interrupted.", recovery: .openParello)
+        )
+    }
+
+    func testRecordingStaysVisibleWhenTheBarWasHiddenOrAnOldMessageIsShowing() {
+        XCTAssertEqual(scene(.hidden, meeting: .recording(startedAt: start)), .recording(startedAt: start))
+        XCTAssertEqual(scene(.failed("Old error."), meeting: .recording(startedAt: start)), .recording(startedAt: start))
+        XCTAssertEqual(
+            scene(.completed(verified: true), meeting: .recording(startedAt: start)),
+            .recording(startedAt: start)
+        )
+    }
+
+    func testActiveDictationWinsOverARunningMeeting() {
+        XCTAssertEqual(
+            scene(.listening(.toggle), meeting: .recording(startedAt: start)),
+            .listening(label: "Listening", canFinish: true)
+        )
+    }
+
+    func testElapsedLabelUsesTabularMinutesAndHours() {
+        XCTAssertEqual(FlowBarPresentation.elapsedLabel(since: start, now: start), "0:00")
+        XCTAssertEqual(FlowBarPresentation.elapsedLabel(since: start, now: start.addingTimeInterval(245)), "4:05")
+        XCTAssertEqual(FlowBarPresentation.elapsedLabel(since: start, now: start.addingTimeInterval(3723)), "1:02:03")
+        XCTAssertEqual(FlowBarPresentation.elapsedLabel(since: start, now: start.addingTimeInterval(-5)), "0:00")
+    }
+
+    func testWorkspaceMeetingReportsParseAndRejectUnknownStates() {
+        let now = Date(timeIntervalSince1970: 2_000)
+        XCTAssertEqual(MeetingBarState.fromReport(state: "idle", startedAtMilliseconds: nil, message: nil), .idle)
+        XCTAssertEqual(MeetingBarState.fromReport(state: "stopping", startedAtMilliseconds: nil, message: nil), .stopping)
+        XCTAssertEqual(
+            MeetingBarState.fromReport(state: "recording", startedAtMilliseconds: 1_500_000, message: nil, now: now),
+            .recording(startedAt: Date(timeIntervalSince1970: 1_500))
+        )
+        XCTAssertEqual(
+            MeetingBarState.fromReport(state: "recording", startedAtMilliseconds: nil, message: nil, now: now),
+            .recording(startedAt: now)
+        )
+        XCTAssertEqual(
+            MeetingBarState.fromReport(state: "error", startedAtMilliseconds: nil, message: "  Mic lost  "),
+            .failed("Mic lost", retryable: false)
+        )
+        XCTAssertNil(MeetingBarState.fromReport(state: "starting", startedAtMilliseconds: nil, message: nil))
+        XCTAssertNil(MeetingBarState.fromReport(state: "", startedAtMilliseconds: nil, message: nil))
+    }
+
+    func testPanelSizesSwapAxesOnVerticalEdges() {
+        let horizontal = FlowBarLayout.windowSize(for: .resting, edge: .bottom)
+        let vertical = FlowBarLayout.windowSize(for: .resting, edge: .left)
+        XCTAssertEqual(horizontal.width, vertical.height)
+        XCTAssertEqual(horizontal.height, vertical.width)
+        XCTAssertEqual(FlowBarLayout.windowSize(for: .hidden, edge: .top), .zero)
+    }
+}
+
+final class RecordingIndicatorTests: XCTestCase {
+    func testStatusItemShowsOnlyWhileRecordingAndEnabled() {
+        let recording = MeetingBarState.recording(startedAt: Date())
+        XCTAssertTrue(RecordingIndicator.showsStatusItem(meeting: recording, enabled: true))
+        XCTAssertFalse(RecordingIndicator.showsStatusItem(meeting: recording, enabled: false))
+        for state in [MeetingBarState.idle, .starting, .stopping, .failed("x", retryable: false)] {
+            XCTAssertFalse(RecordingIndicator.showsStatusItem(meeting: state, enabled: true))
+        }
+    }
+
+    func testAccessibilityLabelNamesTheElapsedTime() {
+        XCTAssertEqual(RecordingIndicator.accessibilityLabel(elapsed: "4:05"), "Parello is recording, 4:05")
+    }
+
+    func testReminderMakesTheRecordingBarTallerOnly() {
+        let scene = FlowBarScene.recording(startedAt: Date())
+        XCTAssertGreaterThan(FlowBarLayout.windowSize(for: scene, edge: .bottom, reminder: true).height,
+                             FlowBarLayout.windowSize(for: scene, edge: .bottom).height)
+        XCTAssertEqual(FlowBarLayout.windowSize(for: .resting, edge: .bottom, reminder: true),
+                       FlowBarLayout.windowSize(for: .resting, edge: .bottom))
+    }
+}
+
+final class MeetingSuggestionSceneTests: XCTestCase {
+    private func scene(meeting: MeetingBarState, suggestion: Bool) -> FlowBarScene {
+        FlowBarPresentation.scene(dictation: .resting, meeting: meeting, expanded: false, dictationHint: "", suggestion: suggestion)
+    }
+
+    func testSuggestionShowsOnlyWhenNoMeetingIsRunning() {
+        XCTAssertEqual(scene(meeting: .idle, suggestion: true), .suggestion)
+        XCTAssertEqual(scene(meeting: .idle, suggestion: false), .resting)
+        XCTAssertEqual(scene(meeting: .stopping, suggestion: true), .working(label: "Saving…", canCancel: false))
+        guard case .recording = scene(meeting: .recording(startedAt: Date()), suggestion: true) else { return XCTFail() }
+    }
+
+    func testSuggestionHasAPanelSize() {
+        XCTAssertGreaterThan(FlowBarLayout.windowSize(for: .suggestion, edge: .bottom).width, 300)
+        XCTAssertGreaterThan(FlowBarLayout.windowSize(for: .suggestion, edge: .left).height, 100)
+    }
+
+    func testQuietWarningCaptionCountsDownFromTheDeadline() {
+        let now = Date(timeIntervalSince1970: 1_000)
+        let stopping = MeetingQuietWarning(stopsAtMilliseconds: 1_045_000)
+        XCTAssertEqual(stopping.detail(now: now), "Stops in 0:45")
+        XCTAssertEqual(stopping.detail(now: now.addingTimeInterval(44.2)), "Stops in 0:01")
+        XCTAssertEqual(stopping.detail(now: now.addingTimeInterval(90)), "Stops in 0:00")
+        XCTAssertEqual(MeetingQuietWarning(stopsAtMilliseconds: 1_180_000).detail(now: now), "Stops in 3:00")
+        XCTAssertEqual(stopping.caption(now: now), "No speech for 2 min. Stops in 0:45")
+        XCTAssertEqual(MeetingQuietWarning(stopsAtMilliseconds: nil).caption(now: now), "No speech for 2 min. Is the meeting over?")
+    }
+
+    func testKeepIsAWorkspaceMeetingCommandAndQuietWarningGrowsTheRecordingPanel() {
+        XCTAssertEqual(WorkspaceMeetingCommand(rawValue: "keep"), .keep)
+        let recording = FlowBarScene.recording(startedAt: Date())
+        let plain = FlowBarLayout.windowSize(for: recording, edge: .bottom, reminder: true)
+        let quiet = FlowBarLayout.windowSize(for: recording, edge: .bottom, quiet: true)
+        XCTAssertGreaterThan(quiet.height, plain.height)
+    }
+}

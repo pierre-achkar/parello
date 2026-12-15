@@ -1,0 +1,335 @@
+import { act, cleanup, render, screen, within } from "@testing-library/react";
+import userEvent from "@testing-library/user-event";
+import { afterEach, expect, it, vi } from "vitest";
+
+import { api } from "../api";
+import { overview, row } from "../components/modelsFixture";
+import { useLocalAiSetup } from "../hooks/useLocalAiSetup";
+import { useSpeechSetup } from "../hooks/useSpeechSetup";
+import type { NativeWorkspaceSnapshot } from "../dictation/types";
+import type { DictationCapabilities, LocalModelCheck, LocalModelInstall } from "../types";
+import { DictationSetup, Onboarding, type DictationSetupProps, type OnboardingProps } from "./Onboarding";
+
+afterEach(() => { cleanup(); vi.restoreAllMocks(); });
+
+const ready: DictationCapabilities = {
+  stt: { status: "ready", backend: "parakeet", model: "parakeet", cached: true, profile: "accurate", language: "auto", language_compatible: true, partials: false, error: null },
+  cleanup: { status: "unavailable", model: "qwen3.5:4b", size_bytes: null, context_length: null, error: null, latency_profile: null, memory_profile: null },
+};
+const missing: DictationCapabilities = { ...ready, stt: { ...ready.stt, status: "unavailable", cached: false } };
+const snap = (permissions: Partial<NativeWorkspaceSnapshot["permissions"]> = {}): NativeWorkspaceSnapshot => ({
+  permissions: { microphone: "granted", accessibility: "granted", input_monitoring: "granted", ...permissions },
+  shortcuts: { key: "fn", label: "fn", running: true, error: null }, audio_devices: [], selected_audio_device_id: null,
+});
+
+function installedOverview(patch: Parameters<typeof overview>[0] = {}) {
+  return overview(patch, { dictation: { ready: true, options: row("dictation").options.map((option) => ({ ...option, ready: true })) } });
+}
+
+function setup(patch: Partial<Omit<OnboardingProps, "speech" | "localAi">> = {}) {
+  const props = { onSkip: vi.fn(), onFinish: vi.fn(), ...patch };
+  const refresh = vi.fn();
+  function Harness() {
+    const speech = useSpeechSetup(refresh);
+    const localAi = useLocalAiSetup(speech.localAi);
+    return <Onboarding {...props} speech={speech} localAi={localAi} />;
+  }
+  render(<Harness />);
+  return { props, user: userEvent.setup(), refresh };
+}
+
+function setupDictation(patch: Partial<DictationSetupProps> = {}) {
+  const props: DictationSetupProps = {
+    capabilities: ready, snapshot: snap(), mode: "permissions",
+    onRequestMicrophone: vi.fn(async () => {}), onRequestInputMonitoring: vi.fn(async () => {}), onOpenSystemSettings: vi.fn(async () => {}),
+    onRefreshSnapshot: vi.fn(async () => {}), onSaveShortcuts: vi.fn(async () => {}),
+    onArmPractice: vi.fn(async (_id: string) => {}), onDisarmPractice: vi.fn(async (_id: string) => {}),
+    onPracticeScope: vi.fn(async (_active: boolean) => {}),
+    onFinish: vi.fn(), ...patch,
+  };
+  render(<DictationSetup {...props} />);
+  return { props, user: userEvent.setup() };
+}
+const heading = (name: string) => screen.getByRole("heading", { name });
+
+it("labels the first step and can leave setup without downloading", async () => {
+  vi.spyOn(api, "getModels").mockResolvedValue(overview());
+  const { props, user } = setup();
+  expect(heading("Set up offline speech")).toBeTruthy();
+  expect(screen.queryByRole("img", { name: "Step 1 of 3" })).toBeNull();
+  expect(screen.queryByRole("button", { name: "Back" })).toBeNull();
+  await user.keyboard("{Escape}");
+  expect(props.onSkip).not.toHaveBeenCalled();
+  await user.click(screen.getByRole("button", { name: "Set up later" }));
+  expect(props.onSkip).toHaveBeenCalledOnce();
+});
+
+it("shows one deduplicated speech model row and downloads it", async () => {
+  vi.spyOn(api, "getModels").mockResolvedValue(overview());
+  const download = vi.spyOn(api, "downloadModel").mockResolvedValue({ status: "downloading", backend: "parakeet", model: "mlx-community/parakeet-tdt-0.6b-v3", error: null, phase: "connecting", request_id: "r1" });
+  const { props, user } = setup();
+  expect(heading("Set up offline speech")).toBeTruthy();
+  expect(download).not.toHaveBeenCalled();
+  expect(await screen.findByText("Parakeet TDT v3 · 2.5 GB")).toBeTruthy();
+  expect(screen.queryByText("Local AI model")).toBeNull();
+  expect(screen.getAllByRole("button", { name: "Download Parakeet · 2.5 GB" }).length).toBe(1);
+  await user.click(screen.getByRole("button", { name: "Download Parakeet · 2.5 GB" }));
+  expect(download).toHaveBeenCalledWith("dictation");
+  expect(props.onSkip).toHaveBeenCalledOnce();
+  expect(await screen.findByRole("button", { name: "Cancel download" })).toBeTruthy();
+  expect(screen.queryByRole("textbox", { name: "Practice dictation" })).toBeNull();
+});
+
+it("offers the speaker pack and starts both downloads from one action", async () => {
+  vi.spyOn(api, "getModels").mockResolvedValue({
+    ...overview(), speaker_pack: { status: "missing" },
+  });
+  const speechDownload = vi.spyOn(api, "downloadModel").mockResolvedValue({
+    ...overview().operation, status: "downloading", backend: "parakeet", phase: "connecting",
+  });
+  const speakerDownload = vi.spyOn(api, "downloadSpeakerPack").mockResolvedValue({ status: "downloading" });
+  const { user } = setup();
+  const download = await screen.findByRole("button", { name: "Download models" });
+  expect(screen.getByRole("checkbox", { name: "Include speaker labels · 33 MB" })).toHaveProperty("checked", true);
+  expect(speechDownload).not.toHaveBeenCalled();
+  expect(speakerDownload).not.toHaveBeenCalled();
+  await user.click(download);
+  expect(speechDownload).toHaveBeenCalledWith("dictation");
+  expect(speakerDownload).toHaveBeenCalledTimes(1);
+});
+
+it("downloads only Parakeet when speaker labels are unchecked", async () => {
+  vi.spyOn(api, "getModels").mockResolvedValue({
+    ...overview(), speaker_pack: { status: "missing" },
+  });
+  const speechDownload = vi.spyOn(api, "downloadModel").mockResolvedValue({
+    ...overview().operation, status: "downloading", backend: "parakeet", phase: "connecting",
+  });
+  const speakerDownload = vi.spyOn(api, "downloadSpeakerPack");
+  const { user } = setup();
+  await user.click(await screen.findByRole("checkbox", { name: "Include speaker labels · 33 MB" }));
+  await user.click(screen.getByRole("button", { name: "Download Parakeet · 2.5 GB" }));
+  expect(speechDownload).toHaveBeenCalledWith("dictation");
+  expect(speakerDownload).not.toHaveBeenCalled();
+});
+
+it("ignores retired meeting models in older model responses", async () => {
+  const retired = "mlx-community/retired-model";
+  vi.spyOn(api, "getModels").mockResolvedValue(overview({}, { meeting: {
+    effective: { model: retired, family: "retired" },
+    live_info: { model: "mlx-community/live-model", label: "Live Model", size_label: "1 GB", size_bytes: 1, runtime_available: true, ready: false, disk_warning: null },
+  } }));
+  setup();
+  await screen.findByRole("button", { name: "Download Parakeet · 2.5 GB" });
+  expect(screen.queryByText(/Live Model/)).toBeNull();
+});
+
+it("shows progress with cancel, then retry after a cancel or failure", async () => {
+  const model = "mlx-community/parakeet-tdt-0.6b-v3";
+  const busy = { status: "downloading" as const, backend: "parakeet", model, error: null, phase: "downloading" as const, request_id: "r1", downloaded_bytes: 500, total_bytes: 1000 };
+  const getModels = vi.spyOn(api, "getModels").mockResolvedValue(overview({ operation: busy }));
+  const stopped = { ...busy, status: "idle" as const, phase: "cancelled" as const };
+  const cancel = vi.spyOn(api, "cancelModelPreparation").mockResolvedValue(stopped);
+  const { user } = setup();
+  expect((await screen.findByRole("progressbar")).getAttribute("value")).toBe("0.5");
+  getModels.mockResolvedValue(overview({ operation: stopped }));
+  await user.click(screen.getByRole("button", { name: "Cancel download" }));
+  expect(cancel).toHaveBeenCalledWith("r1");
+  expect(await screen.findByRole("button", { name: "Retry download" })).toBeTruthy();
+  expect(screen.getByText("Download cancelled")).toBeTruthy();
+});
+
+it("reports a failed download and keeps Retry and Continue available", async () => {
+  const model = "mlx-community/parakeet-tdt-0.6b-v3";
+  vi.spyOn(api, "getModels").mockResolvedValue(overview({ operation: { status: "failed", backend: "parakeet", model, error: "Network lost.", phase: "failed", request_id: "r2" } }));
+  const { refresh } = setup();
+  expect((await screen.findByRole("alert")).textContent).toBe("Network lost.");
+  expect(screen.getByRole("button", { name: "Retry download" })).toBeTruthy();
+  expect(screen.getByRole("button", { name: "Set up later" })).toBeTruthy();
+  expect(refresh).toHaveBeenCalled();
+});
+
+it("shows an installed model even after a previous download was cancelled", async () => {
+  vi.spyOn(api, "getModels").mockResolvedValue(installedOverview({ operation: { ...overview().operation, phase: "cancelled" } }));
+  setup();
+  expect(await screen.findByText("Ready on this Mac")).toBeTruthy();
+  expect(screen.queryByRole("button", { name: /Download/i })).toBeNull();
+});
+
+it("rechecks cache readiness before offering a duplicate download when preparation just completed", async () => {
+  const operation = { ...overview().operation, status: "ready" as const, phase: "ready" as const, request_id: "r1" };
+  let finishRead!: (value: ReturnType<typeof overview>) => void;
+  const refreshed = new Promise<ReturnType<typeof overview>>((resolve) => { finishRead = resolve; });
+  const getModels = vi.spyOn(api, "getModels").mockResolvedValueOnce(overview({ operation })).mockReturnValue(refreshed);
+  setup();
+  await act(async () => {});
+  expect(getModels).toHaveBeenCalledTimes(2);
+  expect(screen.queryByRole("button", { name: /Download Parakeet/ })).toBeNull();
+  finishRead(installedOverview({ operation }));
+  expect(await screen.findByText("Ready on this Mac")).toBeTruthy();
+});
+
+it("opens Parello with cached speech even when the optional speaker download failed", async () => {
+  vi.spyOn(api, "getModels").mockResolvedValue(installedOverview({
+    operation: { ...overview().operation, status: "failed", phase: "failed", error: "Old speech failure." },
+    speaker_pack: { status: "failed" },
+  }));
+  const speechDownload = vi.spyOn(api, "downloadModel");
+  const { props, user } = setup();
+  expect(await screen.findByText("Ready on this Mac")).toBeTruthy();
+  expect(screen.getByText("Download failed. You can still transcribe without speaker labels.")).toBeTruthy();
+  expect(screen.queryByRole("alert")).toBeNull();
+  await user.click(screen.getByRole("button", { name: "Open Parello" }));
+  expect(props.onFinish).toHaveBeenCalledOnce();
+  expect(speechDownload).not.toHaveBeenCalled();
+});
+
+const localCheck = (patch: Partial<LocalModelCheck> = {}): LocalModelCheck => ({
+  model: "qwen3.5:4b", installed: false, size_bytes: 9_500_000_000, need_gb: 8, memory_gb: 24, free_disk_gb: 300,
+  fit: "fits", disk: "ok", ollama: "running", can_download: true, message: "", ...patch,
+});
+const localInstall = (patch: Partial<LocalModelInstall> = {}): LocalModelInstall => ({
+  state: "idle", model: null, completed: 0, total: 0, message: "", ...patch,
+});
+const localTitle = "Local AI · Qwen 3.5 4B · 9.5 GB";
+
+function localSetup(check = localCheck(), models = overview()) {
+  vi.spyOn(api, "getModels").mockResolvedValue(models);
+  vi.spyOn(api, "checkLocalModel").mockResolvedValue(check);
+  vi.spyOn(api, "getLocalInstall").mockResolvedValue(localInstall());
+  return setup();
+}
+
+it("shows an unticked optional Local AI row with the recommended model", async () => {
+  localSetup();
+  const box = await screen.findByRole("checkbox", { name: `Include ${localTitle}` });
+  expect(box).toHaveProperty("checked", false);
+  expect(screen.getByText(localTitle)).toBeTruthy();
+  expect(screen.getByText("Optional. Polishes transcripts and writes briefs, on this Mac.")).toBeTruthy();
+});
+
+it("installs Local AI with the primary button and follows its progress", async () => {
+  const check = localCheck();
+  vi.spyOn(api, "getModels").mockResolvedValue(overview());
+  vi.spyOn(api, "checkLocalModel").mockResolvedValue(check);
+  const poll = vi.spyOn(api, "getLocalInstall").mockResolvedValue(localInstall());
+  vi.spyOn(api, "downloadModel").mockResolvedValue({ ...overview().operation, status: "downloading", backend: "parakeet", phase: "connecting" });
+  const install = vi.spyOn(api, "installLocalModel").mockResolvedValue(localInstall({ state: "downloading", model: check.model, completed: 1, total: 4 }));
+  const { user } = setup();
+  await user.click(await screen.findByRole("checkbox", { name: `Include ${localTitle}` }));
+  await user.click(screen.getByRole("button", { name: "Download models" }));
+  expect(install).toHaveBeenCalledWith("qwen3.5:4b");
+  expect(await screen.findByText("Downloading… 25%")).toBeTruthy();
+  poll.mockResolvedValue(localInstall({ state: "ready", model: check.model }));
+  expect(await screen.findByText("Installed", {}, { timeout: 3000 })).toBeTruthy();
+});
+
+it("never installs Local AI unless it is ticked", async () => {
+  const install = vi.spyOn(api, "installLocalModel");
+  vi.spyOn(api, "downloadModel").mockResolvedValue({ ...overview().operation, status: "downloading", backend: "parakeet", phase: "connecting" });
+  const { user } = localSetup();
+  await screen.findByRole("checkbox", { name: `Include ${localTitle}` });
+  await user.click(screen.getByRole("button", { name: "Download Parakeet · 2.5 GB" }));
+  expect(install).not.toHaveBeenCalled();
+});
+
+it("shows an installed Local AI model without a checkbox", async () => {
+  localSetup(localCheck({ installed: true }));
+  expect(await screen.findByText("Installed")).toBeTruthy();
+  expect(screen.queryByRole("checkbox", { name: /Local AI/ })).toBeNull();
+});
+
+it("says Local AI is starting while Ollama is not running", async () => {
+  localSetup(localCheck({ ollama: "not_running", can_download: false }));
+  expect(await screen.findByText("Local AI is starting…")).toBeTruthy();
+  expect(screen.queryByRole("checkbox", { name: /Local AI/ })).toBeNull();
+});
+
+it("opens Parello while Local AI is still downloading", async () => {
+  vi.spyOn(api, "getModels").mockResolvedValue(installedOverview());
+  vi.spyOn(api, "checkLocalModel").mockResolvedValue(localCheck());
+  vi.spyOn(api, "getLocalInstall").mockResolvedValue(localInstall({ state: "downloading", model: "qwen3.5:4b", completed: 1, total: 2 }));
+  const { props, user } = setup();
+  expect(await screen.findByText("Downloading… 50%")).toBeTruthy();
+  await user.click(screen.getByRole("button", { name: "Open Parello" }));
+  expect(props.onFinish).toHaveBeenCalledOnce();
+});
+
+it("offers Accessibility before requesting separate shortcut access", async () => {
+  const { props, user } = setupDictation({ snapshot: snap({ microphone: "not_determined", input_monitoring: "denied", accessibility: "denied" }) });
+  expect(screen.queryByRole("button", { name: "Allow Input Monitoring" })).toBeNull();
+  expect(props.onRequestMicrophone).not.toHaveBeenCalled();
+  await user.click(screen.getByRole("button", { name: "Allow Microphone" }));
+  expect(props.onRequestMicrophone).toHaveBeenCalledOnce();
+  expect(screen.queryByRole("button", { name: "Allow Input Monitoring" })).toBeNull();
+  expect(props.onRequestInputMonitoring).not.toHaveBeenCalled();
+  const ax = screen.getByText("Accessibility").closest(".list-row") as HTMLElement;
+  await user.click(within(ax).getByRole("button", { name: "Open System Settings for Accessibility" }));
+  expect(props.onOpenSystemSettings).toHaveBeenCalledWith("accessibility");
+  expect((screen.getByRole("button", { name: "Done" }) as HTMLButtonElement).disabled).toBe(false);
+});
+
+it("offers separate Input Monitoring only when Accessibility is allowed and the shortcut still needs access", async () => {
+  const snapshot = snap({ input_monitoring: "denied" });
+  setupDictation({ snapshot });
+  expect(screen.queryByText("Input Monitoring")).toBeNull();
+
+  cleanup();
+  const { props, user } = setupDictation({
+    snapshot: { ...snapshot, shortcuts: { ...snapshot.shortcuts, running: false } },
+  });
+  await user.click(screen.getByRole("button", { name: "Allow Input Monitoring" }));
+  expect(props.onRequestInputMonitoring).toHaveBeenCalledOnce();
+});
+
+it("shows granted permissions as allowed", () => {
+  setupDictation({ snapshot: snap({ accessibility: "denied" }) });
+  expect(screen.getAllByRole("img", { name: "Allowed" }).length).toBe(1);
+});
+
+it("saves the configured shortcut in Change", async () => {
+  const { props, user } = setupDictation({ mode: "shortcut" });
+  await user.click(screen.getByRole("button", { name: /Dictation key/ }));
+  await user.click(screen.getByRole("button", { name: "Use fn" }));
+  expect(props.onSaveShortcuts).toHaveBeenCalledWith("fn");
+});
+
+it("disables practice with an honest reason until the speech model is ready", async () => {
+  setupDictation({ mode: "shortcut", capabilities: missing });
+  expect((screen.getByRole("textbox", { name: "Practice dictation" }) as HTMLTextAreaElement).disabled).toBe(true);
+  expect(screen.getByText("Download Parakeet before practising.")).toBeTruthy();
+});
+
+it("practises locally, keeps the words in the window and finishes", async () => {
+  const { props, user } = setupDictation({ mode: "shortcut" });
+  expect(heading("Dictation shortcut")).toBeTruthy();
+  const field = screen.getByRole("textbox", { name: "Practice dictation" }) as HTMLTextAreaElement;
+  expect(props.onArmPractice).not.toHaveBeenCalled();
+  await user.click(field);
+  expect(props.onArmPractice).toHaveBeenCalledOnce();
+  const armId = vi.mocked(props.onArmPractice).mock.calls[0][0];
+  async function emit(event: string, text = "") {
+    await act(async () => { window.dispatchEvent(new CustomEvent(`parello:practice-${event}`, { detail: { armId, text } })); });
+  }
+  await emit("ready");
+  expect(screen.getByText("Listening…")).toBeTruthy();
+  await emit("stopping");
+  expect(screen.getByText("Transcribing…")).toBeTruthy();
+  await emit("result", "Parello keeps my words on this Mac.");
+  expect(field.value).toBe("Parello keeps my words on this Mac.");
+  await act(async () => { field.blur(); });
+  expect(props.onDisarmPractice).toHaveBeenCalledWith(armId);
+  await user.click(field);
+  await emit("result", "A late result from the old practice.");
+  expect(field.value).toBe("Parello keeps my words on this Mac.");
+  expect(props.onFinish).not.toHaveBeenCalled();
+  await user.click(screen.getByRole("button", { name: "Done" }));
+  expect(props.onFinish).toHaveBeenCalledOnce();
+});
+
+it("closes task permissions by Escape without enabling practice", async () => {
+  const { props, user } = setupDictation();
+  await user.keyboard("{Escape}");
+  expect(props.onFinish).toHaveBeenCalledOnce();
+  expect(props.onPracticeScope).not.toHaveBeenCalled();
+});

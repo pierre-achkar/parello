@@ -1,0 +1,39 @@
+# Release notes
+
+## Parello 0.1.0
+
+The first downloadable version, for Apple Silicon Macs on macOS 14 or newer.
+
+**First-run setup.** Setup opens the app as soon as you press **Download models**. The downloads continue in the background, with progress on Home. A macOS notification says when offline speech or Local AI is ready. macOS asks once for permission to show notifications.
+
+**What you can do**
+
+- **Transcribe.** Record a meeting live from your microphone and system audio, or import an audio file. Results are saved in a named folder under `~/Documents/Parello`.
+- **Read and fix.** Transcript and Brief share one reader with playback, search, speaker colours, speaker renaming and correction, and **Open in Finder**.
+- **Dictate into any app** with one key you choose. History keeps what you dictated.
+- **Polish and brief (optional).** A local AI model through Ollama can tidy a transcript in the background and write a brief from an editable template. The original transcript is never changed.
+- **Tools.** Vocabulary, Inserts and Rewrites for dictation, and Templates for briefs.
+
+**First run**
+
+- One setup screen downloads the Parakeet TDT v3 speech model (2.5 GB) once and, if you want them, speaker labels (33 MB). No account is needed, and you can open Home while the download runs.
+- The same screen has an optional **Local AI** row, unticked by default. Tick **Include** to download the model with the others, or use **Download Local AI** after speech is ready. You can open Parello while it downloads.
+- Parello asks for microphone, Accessibility and Input Monitoring access only when you start recording or set up dictation. Importing a file needs none of them.
+
+**Private by design**
+
+- Speech recognition and speaker labels run on your Mac. Parello never falls back to a cloud service, and it downloads models only when you ask.
+- Briefs are written only by your local AI model. There is no cloud option. See [privacy and data paths](privacy-and-data-paths.md).
+
+**What the download contains**
+
+- The app carries its own Python 3.12, FFmpeg and Ollama, so nothing else has to be installed. It is about 1.6 GB.
+- Polishing and briefs need a local AI model. Setup offers the one recommended for your Mac (Gemma 4 E4B, 9.5 GB, from 24 GB of memory; Qwen 3.5 4B, 3.4 GB, below that); **Settings › Models** shows what is ready.
+
+**Known limits**
+
+- Signed with an Apple Developer ID and notarized by Apple (`scripts/build_macos_app.sh --notarize`). Not yet tested on a second Mac, on macOS 14, or on a Mac with 8 GB of memory.
+- Speaker labels are estimates. Live text can lag behind the recording while the Mac is busy; the saved audio is complete.
+- Briefs can still get a detail wrong, more often with the smaller Qwen 3.5 4B model: in tests it joined "not on Monday" and "the fourteenth" into "Monday the fourteenth". Parello flags lines that seem to have lost a "not" in the Brief tab; check those against the transcript. Gemma 4 E4B got all test briefs right.
+- English and German are the tested languages. Evidence for long meetings and for recovery after a quit or sleep mid-meeting is still being collected.
+- **Check for updates** in **Settings › Version** downloads and installs a newer version. Parello only contacts the update server when you press it, unless you switch on the daily check there.

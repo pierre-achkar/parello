@@ -1,0 +1,144 @@
+"""The beta's shared speech model and separate optional polishing model."""
+
+from __future__ import annotations
+
+import re
+import shutil
+import subprocess
+from pathlib import Path
+from typing import Any, Callable, Optional
+
+SPEECH_ROLES = ("dictation", "live", "final")
+ROLES = (*SPEECH_ROLES, "polishing")
+FAMILIES = ("parakeet",)
+GB = 1_000_000_000
+LOW_MEMORY_GB = 16
+DISK_HEADROOM_BYTES = 2 * GB
+LARGE_MEMORY_GB = 24
+POLISHING_DEFAULT = "qwen3.5:4b"
+# Measured best for polishing and briefs (docs/benchmarks/2026-12-09-local-models.md);
+# its ~10 GB footprint makes it the default only from 24 GB of memory.
+POLISHING_LARGE = "gemma4:e4b"
+PARAKEET_ID = "mlx-community/parakeet-tdt-0.6b-v3"
+
+ENTRIES: tuple[dict[str, Any], ...] = (
+    {"id": PARAKEET_ID, "family": "parakeet", "label": "Parakeet TDT v3",
+     "roles": SPEECH_ROLES, "languages": "25 European languages, including English and German",
+     "size_bytes": int(2.5 * GB), "size_label": "2.5 GB"},
+    {"id": POLISHING_DEFAULT, "family": "ollama", "label": "Qwen 3.5 4B (Ollama)",
+     "roles": ("polishing",), "languages": "English and German",
+     "size_bytes": None, "size_label": None},
+    {"id": POLISHING_LARGE, "family": "ollama", "label": "Gemma 4 E4B (Ollama)",
+     "roles": ("polishing",), "languages": "English, German and many more", "license": "Apache-2.0",
+     "size_bytes": None, "size_label": None},
+)
+
+_REPO_ID = re.compile(r"^[A-Za-z0-9][A-Za-z0-9._-]{0,95}/[A-Za-z0-9][A-Za-z0-9._-]{0,95}$")
+
+
+def entry(model_id: str) -> Optional[dict[str, Any]]:
+    return next((item for item in ENTRIES if item["id"] == model_id), None)
+
+
+def valid_repo_id(value: object) -> bool:
+    return isinstance(value, str) and bool(_REPO_ID.fullmatch(value)) and ".." not in value
+
+
+def decode_selection(value: object, role: str) -> Optional[dict[str, Any]]:
+    """Ignore retired choices while leaving the rest of saved preferences intact."""
+    known = entry(value) if isinstance(value, str) else None
+    if known and role in known["roles"]:
+        return {"model": value, "family": known["family"], "custom": False}
+    return None
+
+
+def admits(backend: str, model_id: str) -> bool:
+    known = entry(model_id)
+    return bool(known and known["family"] == backend)
+
+
+def supports_speech_language(language: str) -> bool:
+    from ..dictation.stt import PARAKEET_LANGUAGES, configured_language_codes
+
+    return PARAKEET_LANGUAGES.issuperset(configured_language_codes(language))
+
+
+def _sysctl(name: str) -> Optional[str]:
+    try:
+        out = subprocess.run(["sysctl", "-n", name], capture_output=True, text=True, timeout=3, check=True)
+        return out.stdout.strip() or None
+    except (OSError, subprocess.SubprocessError):
+        return None
+
+
+def machine_profile(
+    sysctl: Callable[[str], Optional[str]] = _sysctl,
+    disk_usage: Callable[[Any], Any] = shutil.disk_usage,
+    cache_dir: Optional[Path] = None,
+) -> dict[str, Any]:
+    from . import models
+
+    memsize = sysctl("hw.memsize")
+    chip = sysctl("machdep.cpu.brand_string")
+    path = Path(cache_dir) if cache_dir else models.hub_cache_dir()
+    while not path.exists() and path != path.parent:
+        path = path.parent
+    try:
+        free = round(disk_usage(path).free / GB)
+    except OSError:
+        free = None
+    return {
+        "chip": chip,
+        "memory_gb": round(int(memsize) / 2**30) if memsize and memsize.isdigit() else None,
+        "free_disk_gb": free,
+    }
+
+
+def total_memory_gb() -> Optional[int]:
+    return machine_profile()["memory_gb"]
+
+
+def is_low_memory(machine: dict) -> bool:
+    memory = machine.get("memory_gb")
+    return memory is not None and memory < LOW_MEMORY_GB
+
+
+def disk_warning(model: dict, machine: dict) -> Optional[str]:
+    size, free = model.get("size_bytes"), machine.get("free_disk_gb")
+    if not size or free is None or free * GB >= size + DISK_HEADROOM_BYTES:
+        return None
+    return f"Only {free} GB free; this model needs about {model['size_label']} plus 2 GB of headroom."
+
+
+def recommend(role: str, language: Optional[str], machine: dict) -> dict[str, Any]:
+    if role == "polishing":
+        low = is_low_memory(machine)
+        memory = machine.get("memory_gb")
+        large = memory is not None and memory >= LARGE_MEMORY_GB
+        return {
+            "model": POLISHING_LARGE if large else POLISHING_DEFAULT, "off": low,
+            "reason": "Polishing is off by default on Macs with less than 16 GB of memory." if low
+            else "Recommended: the most faithful polishing and briefs we measured; uses about 10 GB of memory."
+            if large else "Recommended: measured fast enough for dictation on Macs with 16 GB of memory.",
+        }
+    if role not in SPEECH_ROLES:
+        raise ValueError(f"Unknown model role: {role}")
+    return {"model": PARAKEET_ID, "reason": "One download for dictation, live drafts, and final transcripts."}
+
+
+def resolve(role: str, selection: object, language: Optional[str], machine: dict) -> dict[str, Any]:
+    chosen = decode_selection(selection, role)
+    if chosen:
+        return {**chosen, "recommended": False}
+    model = recommend(role, language, machine)["model"]
+    known = entry(model)
+    return {"model": model, "family": known["family"] if known else None, "custom": False, "recommended": True}
+
+
+def is_ready(family: str, model_id: str) -> bool:
+    """Complete local weights for `model_id`; never touches the network."""
+    from . import models
+    from ..dictation.stt import _has_complete_weights, _required_files
+
+    path = models.resolve_cached_path(model_id, required_files=_required_files(family))
+    return bool(path and _has_complete_weights(path, family))

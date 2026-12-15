@@ -1,0 +1,69 @@
+{
+  "version": 1,
+  "corpus": [
+    {
+      "id": "en-short",
+      "language": "en",
+      "duration_s": 10,
+      "voice": "Albert",
+      "speech_text": "Nadia, do not restart the local service. The backup begins at six fifteen.",
+      "expected_text": "Nadia, do not restart the local service. The backup begins at six fifteen.",
+      "critical_terms": ["Nadia", "do not", "6.15"]
+    },
+    {
+      "id": "de-short",
+      "language": "de",
+      "duration_s": 10,
+      "voice": "Anna",
+      "speech_text": "Anna, starte den lokalen Dienst bitte nicht neu. Das Backup beginnt um sechs Uhr fünfzehn.",
+      "expected_text": "Anna, starte den lokalen Dienst bitte nicht neu. Das Backup beginnt um sechs Uhr fünfzehn.",
+      "critical_terms": ["Anna", "nicht", "6.15"]
+    },
+    {
+      "id": "ar-short",
+      "language": "ar",
+      "duration_s": 10,
+      "voice": "Majed",
+      "speech_text": "ليلى، لا تعيدي تشغيل الخدمة المحلية. يبدأ النسخ الاحتياطي الساعة السادسة والربع.",
+      "expected_text": "ليلى، لا تعيدي تشغيل الخدمة المحلية. يبدأ النسخ الاحتياطي الساعة السادسة والربع.",
+      "critical_terms": ["ليلى", "لا", "السادسة وربع"]
+    },
+    {
+      "id": "mixed-en-de",
+      "language": "en-de",
+      "duration_s": 9,
+      "parts": [
+        {"voice": "Albert", "text": "Keep the cache local."},
+        {"voice": "Anna", "text": "Der Dienst startet heute nicht neu."}
+      ],
+      "expected_text": "Keep the cache local. Der Dienst startet heute nicht neu.",
+      "critical_terms": ["cache", "local", "nicht"]
+    },
+    {
+      "id": "en-technical-number",
+      "language": "en",
+      "duration_s": 8,
+      "voice": "Albert",
+      "speech_text": "The local index keeps 42 records and uses Whisper version 3 turbo.",
+      "expected_text": "The local index keeps 42 records and uses Whisper version 3 turbo.",
+      "critical_terms": ["42", "Whisper", "turbo"]
+    },
+    {
+      "id": "silence",
+      "language": "und",
+      "duration_s": 5,
+      "kind": "silence",
+      "expected_text": "",
+      "critical_terms": []
+    },
+    {
+      "id": "en-long-120s",
+      "language": "en",
+      "duration_s": 120,
+      "voice": "Albert",
+      "speech_text": "On Monday, Nadia reviewed the local dictation notes before the migration began. She said not to restart the backup service until the archive finished at six fifteen. The inventory lists 42 recordings, 7 drafts, and one encrypted configuration file. A local speech model converts microphone audio into text without contacting any network service. The product team approved the desktop release after testing German and Arabic dictation. During review, Omar changed the shortcut from Option Space to Control Space. The next backup runs at 18:45 on Thursday, unless the device is asleep. When the user stops speaking, the interface should insert only the final transcript. A correction model may repair punctuation, but it must preserve every name and number. If the audio contains silence, the app should return no text and show no error. The desktop microphone permission stays disabled until the user grants access. At 09:30, Leila confirmed that the long recording contained three separate decisions. The local cache stores temporary wave files and deletes them after transcription. In the benchmark, Whisper handled Arabic while Parakeet supported English and German. The meeting starts at 10:05, and the prototype review ends at 11:20. A highlighted word can be corrected manually before insertion into the focused application. Do not send private audio to a cloud service or include it in diagnostic logs. The configuration file contains a custom vocabulary list with names, project terms, and abbreviations. When the model is unavailable, the app should explain the problem and keep the recording local. The transcription history remains searchable but can be deleted from Settings. Version 0.1 requires explicit recording controls, clear status, and an easy cancel action. If German and English appear in one sentence, retain both languages in order. The latency target is under 2.5 seconds for warm processing of ten seconds of speech. Nadia approved the final plan, but the network service remains disabled by default.",
+      "expected_text": "On Monday, Nadia reviewed the local dictation notes before the migration began. She said not to restart the backup service until the archive finished at six fifteen. The inventory lists 42 recordings, 7 drafts, and one encrypted configuration file. A local speech model converts microphone audio into text without contacting any network service. The product team approved the desktop release after testing German and Arabic dictation. During review, Omar changed the shortcut from Option Space to Control Space. The next backup runs at 18:45 on Thursday, unless the device is asleep. When the user stops speaking, the interface should insert only the final transcript. A correction model may repair punctuation, but it must preserve every name and number. If the audio contains silence, the app should return no text and show no error. The desktop microphone permission stays disabled until the user grants access. At 09:30, Leila confirmed that the long recording contained three separate decisions. The local cache stores temporary wave files and deletes them after transcription. In the benchmark, Whisper handled Arabic while Parakeet supported English and German. The meeting starts at 10:05, and the prototype review ends at 11:20. A highlighted word can be corrected manually before insertion into the focused application. Do not send private audio to a cloud service or include it in diagnostic logs. The configuration file contains a custom vocabulary list with names, project terms, and abbreviations. When the model is unavailable, the app should explain the problem and keep the recording local. The transcription history remains searchable but can be deleted from Settings. Version 0.1 requires explicit recording controls, clear status, and an easy cancel action. If German and English appear in one sentence, retain both languages in order. The latency target is under 2.5 seconds for warm processing of ten seconds of speech. Nadia approved the final plan, but the network service remains disabled by default.",
+      "critical_terms": ["Nadia", "not", "network service"]
+    }
+  ]
+}

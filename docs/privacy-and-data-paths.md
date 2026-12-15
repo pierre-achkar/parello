@@ -1,0 +1,49 @@
+# Privacy and data paths
+
+Parello transcribes, labels speakers and dictates on the Mac. This page lists where data is stored and every path
+that can use the network. `scripts/verify_no_network.py` checks the core claim on each run.
+
+## What stays on the Mac
+
+| Data | Where |
+| --- | --- |
+| Recordings, imported audio, transcripts, speaker labels, exports | `~/Documents/Parello` (or the output folder you chose) and the app's data folder under `~/Library/Application Support/Parello/` |
+| Live recording chunks for crash recovery | `.live-sessions` inside the app's data folder |
+| Settings, dictionary, snippets, dictation history | The app's data folder |
+| Speech and speaker models | Hugging Face cache, `~/.cache/huggingface/hub` |
+
+The app talks to its own backend on `127.0.0.1` with a per-launch token. Its interface loads no external
+scripts, fonts or images.
+
+## The only paths that use the network
+
+| Path | When | What is sent |
+| --- | --- | --- |
+| Model preparation | Only when you start it in setup or Settings › Models | The speech model from huggingface.co and the speaker model (a pinned copy, 33 MB) from github.com. No account or token is sent. `scripts/setup.sh` downloads the speaker model from huggingface.co with your token instead |
+| Local AI model download | Only when you include Local AI in setup or add a model in Settings › Models | Size lookup and model download requests to registry.ollama.ai, made by Parello and by Ollama |
+| Meeting brief or dictation clean-up with Ollama | When you use Local AI | Nothing leaves the Mac; Ollama runs on `127.0.0.1:11434`. The Mac app starts its own copy of Ollama when none is running, with Ollama's cloud features switched off (`OLLAMA_NO_CLOUD=1`) so it opens no connection while idle |
+
+There is no cloud fallback for transcription, speaker labelling or dictation, and no usage analytics.
+
+## Verified
+
+`python scripts/verify_no_network.py` makes a two-voice English/German recording, then runs the real transcription
+(the shipped default: Parakeet on pause-aligned pieces) and speaker labelling with all outbound traffic blocked by
+macOS (`sandbox-exec`). Python records every connection attempt, including ones a library would retry or hide. The
+script first proves that the block works, so a broken sandbox cannot produce a pass.
+
+The first run (2026-11-24) failed and found two leaks, both in the speaker-labelling library:
+
+- pyannote.audio sent usage metrics to `otel.pyannote.ai`. Parello now turns this off.
+- Loading the speaker model by its Hub name re-checked every model file with huggingface.co on each run, sending
+  the token and adding about two minutes of retries when offline. Parello now loads the cached copy from disk.
+
+After the fix the check passes with zero attempts, and speaker labelling on the test clip fell from about 2 minutes
+to 16 seconds offline.
+
+## Not covered by the check
+
+The Swift app layer, live recording, dictation and briefs are not run by the script; they use the same local
+backend and engines. The check covers one recording on one Mac, not every setting.
+
+Recording audio is kept by default. Settings > Recording audio can delete it after 30 days or once the final transcript is ready; transcripts always stay. It also removes the crash-recovery chunks in `.live-sessions` of the finished recording; interrupted recordings are never touched.

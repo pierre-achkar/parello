@@ -1,0 +1,452 @@
+/** The shell: loads local state once, owns the live session, and switches views. */
+
+import { useCallback, useEffect, useRef, useState } from "react";
+
+import { api } from "./api";
+import { BriefStatusBar } from "./components/BriefStatusBar";
+import { InterruptedRecordings } from "./components/InterruptedRecordings";
+import { LiveReturn } from "./components/LiveReturn";
+import { LivePanel } from "./components/LivePanel";
+import { SettingsModal } from "./components/SettingsModal";
+import { Sidebar } from "./components/Sidebar";
+import { nativeBridge } from "./dictation/nativeBridge";
+import type { DictationPreferences, NativeWorkspaceSnapshot } from "./dictation/types";
+import { liveRecordingBlockReason } from "./format";
+import { useJobs } from "./hooks/useJobs";
+import { useFlowBarMeeting } from "./hooks/useFlowBarMeeting";
+import { useLiveSession } from "./hooks/useLiveSession";
+import { useQuietStop } from "./hooks/useQuietStop";
+import { useAppearance } from "./hooks/useAppearance";
+import { useRoute } from "./hooks/useRoute";
+import { useLocalAiSetup } from "./hooks/useLocalAiSetup";
+import { useSpeechSetup } from "./hooks/useSpeechSetup";
+import { setParrotQuiet } from "./parrotSound";
+import { Dictionary } from "./views/Dictionary";
+import { Dictation } from "./views/Dictation";
+import { DictationSetup, Onboarding } from "./views/Onboarding";
+import { Home } from "./views/Home";
+import { Meetings } from "./views/Meetings";
+import { Reader } from "./views/Reader";
+import { Snippets } from "./views/Snippets";
+import { Templates } from "./views/Templates";
+import { Transforms } from "./views/Transforms";
+import type { Capabilities, DictionaryEntry, DictationCapabilities, Job, MeetingAudioSource, Settings, Snippet } from "./types";
+
+export default function App() {
+  const { route, settingsBackground, setView, openJob, openTemplates, closeSettings } = useRoute();
+  const { jobs, loading: jobsLoading, error: jobsError, refresh } = useJobs();
+  const appearance = useAppearance();
+
+  const [caps, setCaps] = useState<Capabilities | null>(null);
+  const [settings, setSettings] = useState<Settings | null>(null);
+  const [dictionary, setDictionary] = useState<DictionaryEntry[]>([]);
+  const [snippets, setSnippets] = useState<Snippet[]>([]);
+  const [recoveryRefresh, setRecoveryRefresh] = useState(0);
+  const [dictationPreferences, setDictationPreferences] = useState<DictationPreferences | null>(null);
+  const [dictationCapabilities, setDictationCapabilities] = useState<DictationCapabilities | null>(null);
+  const [dictationPreferencesError, setDictationPreferencesError] = useState("");
+  const [dictationCapabilitiesError, setDictationCapabilitiesError] = useState("");
+  const preferencesRefreshID = useRef(0);
+  const preferencesRevision = useRef(0);
+  const capabilitiesRefreshID = useRef(0);
+  const [nativeSnapshot, setNativeSnapshot] = useState<NativeWorkspaceSnapshot | null>(null);
+  const [resumeSetup, setResumeSetup] = useState(false);
+  const [dictationSetup, setDictationSetup] = useState<"permissions" | "shortcut" | null>(null);
+  // The meeting whose Brief tab sent the user to Templates; set when they come back to it.
+  const [briefReturn, setBriefReturn] = useState<string | null>(null);
+  useEffect(() => { if (route.view !== "reader") setBriefReturn(null); }, [route.view]);
+  const returnToBrief = (job: string) => { setBriefReturn(job); openJob(job); };
+  const [setupError, setSetupError] = useState("");
+  const [savingSetup, setSavingSetup] = useState(false);
+  const setupSave = useRef(false);
+
+  const reloadDictionary = useCallback(() => {
+    api.listDictionary().then(setDictionary).catch(() => setDictionary([]));
+  }, []);
+
+  const reloadSnippets = useCallback(() => {
+    api.listSnippets().then(setSnippets).catch(() => setSnippets([]));
+  }, []);
+
+  const refreshNativeSnapshot = useCallback(async () => {
+    try { setNativeSnapshot(await nativeBridge.snapshot()); }
+    catch { setNativeSnapshot(null); }
+  }, []);
+
+  // Try Accessibility first; it can also authorize the key listener.
+  async function fixDictationKey() {
+    try {
+      const permissions = nativeSnapshot?.permissions;
+      if (permissions?.accessibility !== "granted" && permissions?.accessibility !== "not_required") {
+        await nativeBridge.openSettings("accessibility");
+      } else if (permissions.input_monitoring !== "granted") {
+        setNativeSnapshot(await nativeBridge.requestInputMonitoring());
+      } else {
+        setNativeSnapshot(await nativeBridge.retryShortcuts());
+      }
+    } catch { /* the snapshot refresh on return reports the state */ }
+  }
+
+  const refreshDictationCapabilities = useCallback(async () => {
+    const requestID = ++capabilitiesRefreshID.current;
+    const revision = preferencesRevision.current;
+    try {
+      const next = await api.dictationCapabilities();
+      if (requestID !== capabilitiesRefreshID.current || revision !== preferencesRevision.current) return;
+      setDictationCapabilities(next);
+      setDictationCapabilitiesError("");
+    } catch (reason) {
+      if (requestID !== capabilitiesRefreshID.current || revision !== preferencesRevision.current) return;
+      setDictationCapabilities(null);
+      setDictationCapabilitiesError(reason instanceof Error ? reason.message : "Model status could not be loaded.");
+    }
+  }, []);
+
+  const refreshSpeechCapabilities = useCallback(() => {
+    void api.capabilities().then(setCaps).catch(() => {});
+    void refreshDictationCapabilities();
+  }, [refreshDictationCapabilities]);
+  const speech = useSpeechSetup(refreshSpeechCapabilities);
+  const reloadSpeech = speech.reload;
+  const localAi = useLocalAiSetup(speech.localAi);
+  // Tell the user when a background download finishes; only transitions seen in this session count.
+  const wasInstalling = useRef(localAi.installing);
+  const wasBusy = useRef(speech.busy);
+  useEffect(() => {
+    if (wasInstalling.current && localAi.installed) nativeBridge.notifyReady("local-ai");
+    wasInstalling.current = localAi.installing;
+  }, [localAi.installing, localAi.installed]);
+  useEffect(() => {
+    if (wasBusy.current && speech.ready) nativeBridge.notifyReady("speech");
+    wasBusy.current = speech.busy;
+  }, [speech.busy, speech.ready]);
+  useEffect(() => {
+    if (route.view === "settings" || route.view === "home") reloadSpeech();
+  }, [route.view, reloadSpeech]);
+
+  const refreshDictationPreferences = useCallback(async () => {
+    const requestID = ++preferencesRefreshID.current;
+    const revision = preferencesRevision.current;
+    try {
+      const next = await api.getDictationPreferences();
+      if (requestID !== preferencesRefreshID.current || revision !== preferencesRevision.current) return;
+      setDictationPreferences(next);
+      setDictationPreferencesError("");
+    } catch (reason) {
+      if (requestID !== preferencesRefreshID.current || revision !== preferencesRevision.current) return;
+      setDictationPreferencesError(reason instanceof Error ? reason.message : "Dictation settings could not be loaded.");
+    }
+  }, []);
+
+  const acceptDictationPreferences = useCallback((next: DictationPreferences) => {
+    preferencesRevision.current += 1;
+    preferencesRefreshID.current += 1;
+    setDictationPreferences(next);
+    setDictationPreferencesError("");
+  }, []);
+
+  useEffect(() => {
+    api.capabilities().then(setCaps).catch(() => {});
+    api.getSettings().then(setSettings).catch(() => {});
+    void refreshDictationPreferences();
+    void refreshDictationCapabilities();
+    reloadDictionary();
+    reloadSnippets();
+    void refreshNativeSnapshot();
+  }, [reloadDictionary, reloadSnippets, refreshDictationCapabilities, refreshDictationPreferences, refreshNativeSnapshot]);
+
+  useEffect(() => {
+    if (route.view !== "settings" && route.view !== "transforms") return;
+    void refreshDictationPreferences();
+    void refreshDictationCapabilities();
+    if (route.view === "settings") void refreshNativeSnapshot();
+  }, [route.view, refreshDictationPreferences, refreshDictationCapabilities, refreshNativeSnapshot]);
+
+  useEffect(() => {
+    const refreshOnReturn = () => { if (document.visibilityState === "visible") void refreshNativeSnapshot(); };
+    window.addEventListener("focus", refreshOnReturn);
+    document.addEventListener("visibilitychange", refreshOnReturn);
+    return () => {
+      window.removeEventListener("focus", refreshOnReturn);
+      document.removeEventListener("visibilitychange", refreshOnReturn);
+    };
+  }, [refreshNativeSnapshot]);
+
+  const saveDictationPreferences = useCallback(async (patch: Partial<DictationPreferences>) => {
+    const next = await api.updateDictationPreferences(patch);
+    acceptDictationPreferences(next);
+    await refreshDictationCapabilities();
+  }, [acceptDictationPreferences, refreshDictationCapabilities]);
+
+  async function leaveSpeechSetup() {
+    if (setupSave.current) return;
+    setupSave.current = true;
+    setSavingSetup(true);
+    setSetupError("");
+    try {
+      await saveDictationPreferences({ setup_version: 1, setup_skipped: !speech.ready });
+      setResumeSetup(false);
+      if (dictationPreferences?.setup_version === 0) setView("home");
+    } catch (reason) {
+      setSetupError(reason instanceof Error ? reason.message : "Setup status could not be saved.");
+    } finally {
+      setupSave.current = false;
+      setSavingSetup(false);
+    }
+  }
+
+  function openSpeechSetup() {
+    setSetupError("");
+    setResumeSetup(true);
+    reloadSpeech();
+  }
+
+  const showOnboarding = dictationPreferences?.setup_version === 0 || resumeSetup;
+  const speechNeedsAttention = !speech.ready && Boolean(speech.busy || speech.option || speech.statusError);
+  const setupStatus = speechNeedsAttention
+    ? speech.busy || speech.retry || speech.statusError || speech.option?.runtime_available === false
+      ? speech.status : "Offline speech isn’t set up yet."
+    : speech.speakers?.status === "downloading" ? "Downloading speaker labels…"
+      : speech.speakers?.status === "failed" ? "Speaker labels couldn’t download. Transcription still works."
+        : localAi.installing ? localAi.status.replace("Downloading…", "Downloading Local AI…")
+          : speech.ready && speech.speakers?.status === "missing" ? "Speaker labels are optional." : undefined;
+  const permissions = nativeSnapshot?.permissions;
+  const dictationPermissionProblem = !permissions ? null
+    : permissions.microphone !== "granted" ? "Allow microphone access to dictate."
+    : permissions.accessibility !== "granted" && permissions.accessibility !== "not_required"
+      ? "Allow Accessibility so Parello can type into the app you’re using."
+      : null;
+
+  const onLiveJob = useCallback((job: Job) => {
+    void refresh();
+    openJob(job.id);
+  }, [refresh, openJob]);
+  const onLiveInterrupted = useCallback(() => setRecoveryRefresh((value) => value + 1), []);
+  const { live, start, stop } = useLiveSession(onLiveJob, onLiveInterrupted);
+  const recordMeeting = useCallback((sources: MeetingAudioSource[]) => {
+    rememberMeetingSources(sources);
+    void start({
+      sources,
+      deviceID: nativeSnapshot?.selected_audio_device_id ?? null,
+      language: settings?.live_language ?? settings?.language ?? "auto",
+    });
+  }, [nativeSnapshot?.selected_audio_device_id, settings?.live_language, settings?.language, start]);
+  // The reminder shows for the whole recording unless dismissed; a new recording shows it again.
+  const [reminderDismissed, setReminderDismissed] = useState(false);
+  useEffect(() => { if (!live.active) setReminderDismissed(false); }, [live.active]);
+  useEffect(() => { setParrotQuiet(live.active); }, [live.active]);
+  const showReminder = live.active && !reminderDismissed && settings?.recording_reminder !== false;
+  const dismissReminder = useCallback(() => setReminderDismissed(true), []);
+  const { warning: quiet, keep: keepRecording } = useQuietStop(live, settings?.quiet_stop ?? "stop", stop);
+  useFlowBarMeeting({
+    live,
+    quiet,
+    onKeep: keepRecording,
+    reminder: settings?.recording_reminder !== false,
+    indicator: settings?.recording_indicator !== false,
+    suggestion: settings?.meeting_suggestion !== false,
+    startBlockedReason: liveRecordingBlockReason(caps, settings),
+    // The Flow Bar starts the same recording as the Record button, with the last sources chosen in the app.
+    onStart: () => recordMeeting(lastMeetingSources()),
+    onStop: stop,
+    onShowLive: () => setView("meetings"),
+  });
+  const generatingBriefs = jobs.filter(
+    (job) => job.brief_generating && !(route.view === "reader" && route.job === job.id),
+  );
+  const pageRoute = route.view === "settings" ? settingsBackground : route;
+  const sidebarView = route.view === "settings" ? "settings" : pageRoute.view;
+  useEffect(() => {
+    if (route.view !== "dictation") setDictationSetup(null);
+  }, [route.view]);
+
+  return (
+    <>
+      {showOnboarding && dictationPreferences ? (
+        <Onboarding
+          speech={speech}
+          localAi={localAi}
+          saving={savingSetup}
+          onSkip={() => { void leaveSpeechSetup(); }}
+          onFinish={() => { void leaveSpeechSetup(); }}
+          actionError={setupError}
+        />
+      ) : (
+        <div className="shell">
+          <Sidebar view={sidebarView} recording={live.active} onNavigate={setView} />
+          <main>
+            <InterruptedRecordings refreshToken={recoveryRefresh} onRecovered={onLiveJob} />
+            {live.active && pageRoute.view !== "meetings" && (
+              <LiveReturn startedAt={live.startedAt} onReturn={() => setView("meetings")} />
+            )}
+
+            {pageRoute.view === "home" && (
+              <Home
+                jobs={jobs}
+                jobsLoading={jobsLoading}
+                jobsError={jobsError}
+                setupStatus={setupStatus}
+                setupLabel={speech.busy || speech.speakers?.status === "downloading" || localAi.installing ? "View download"
+                  : speech.ready ? "Speaker label setup" : "Finish speech setup"}
+                speechFraction={speech.fraction}
+                onFinishSetup={openSpeechSetup}
+                onOpenJob={openJob}
+                onOpenDictation={() => setView("dictation")}
+                onRetryJobs={() => { void refresh(); }}
+              />
+            )}
+
+            {pageRoute.view === "meetings" && (
+              <Meetings
+                jobs={jobs}
+                jobsLoading={jobsLoading}
+                jobsError={jobsError}
+                capabilities={caps}
+                settings={settings}
+                recording={live.active}
+                live={live}
+                onStop={stop}
+                reminder={showReminder}
+                onDismissReminder={dismissReminder}
+                quiet={quiet}
+                onKeep={keepRecording}
+                recordingNotice={!live.active ? live.notice : null}
+                speechModel={speech.option?.label}
+                onOpenJob={openJob}
+                onRefreshJobs={refresh}
+                onRetryJobs={() => { void refresh(); }}
+                onRecord={recordMeeting}
+                onOpenSettings={() => setView("settings")}
+                onSettingsChange={setSettings}
+              />
+            )}
+
+            {pageRoute.view === "dictation" && (
+              <Dictation
+                capabilities={dictationCapabilities}
+                capabilitiesError={dictationCapabilitiesError}
+                dictationKey={nativeSnapshot?.shortcuts.key ?? null}
+                dictationKeyProblem={nativeSnapshot && !nativeSnapshot.shortcuts.running ? nativeSnapshot.shortcuts.error : null}
+                onFixDictationKey={() => void fixDictationKey()}
+                dictationKeyRecoveryLabel={permissions?.accessibility === "granted" && permissions.input_monitoring === "granted" ? "Retry shortcut" : undefined}
+                onChangeShortcut={() => setDictationSetup("shortcut")}
+                language={dictationPreferences?.language ?? null}
+                languages={caps?.languages ?? []}
+                onSaveLanguage={(language) => saveDictationPreferences({ language })}
+                setupNeedsAttention={speechNeedsAttention}
+                permissionProblem={dictationPermissionProblem}
+                onFinishSetup={openSpeechSetup}
+                onSetupPermissions={() => setDictationSetup("permissions")}
+              />
+            )}
+
+            {pageRoute.view === "reader" && pageRoute.job && (
+              <Reader jobId={pageRoute.job} jobs={jobs}
+                speakerPackReady={speech.speakers?.status === "ready"}
+                speakerPackMissing={speech.speakers?.status === "missing"}
+                      briefTemplate={settings?.brief_template}
+                      openBrief={briefReturn === pageRoute.job}
+                      onManageTemplates={() => openTemplates(pageRoute.job)}
+                       onBriefTemplate={(brief_template) => { if (settings) void api.updateSettings({ brief_template }).then(setSettings).catch(() => {}); }}
+                      onBack={() => setView("meetings")} onOpenJob={openJob} onRefresh={refresh} />
+            )}
+
+            {pageRoute.view === "templates" && (
+              <Templates
+                fromMeeting={Boolean(pageRoute.job)}
+                onBack={() => pageRoute.job && returnToBrief(pageRoute.job)}
+                onUse={(id) => {
+                  const job = pageRoute.job;
+                  if (!job) return;
+                  // Select the new template for the meeting's Brief tab; generating stays an explicit click.
+                  void api.updateSettings({ brief_template: id }).then(setSettings).catch(() => {})
+                    .then(() => returnToBrief(job));
+                }}
+              />
+            )}
+            {pageRoute.view === "dictionary" && <Dictionary entries={dictionary} onChanged={reloadDictionary} />}
+            {pageRoute.view === "snippets" && <Snippets entries={snippets} onChanged={reloadSnippets} />}
+            {pageRoute.view === "transforms" && (
+              <Transforms
+                preferences={dictationPreferences}
+                capabilities={dictationCapabilities}
+                preferencesError={dictationPreferencesError}
+                capabilitiesError={dictationCapabilitiesError}
+                onRetryPreferences={refreshDictationPreferences}
+                onRetryCapabilities={refreshDictationCapabilities}
+                onPreferencesChanged={acceptDictationPreferences}
+                onCapabilitiesChanged={setDictationCapabilities}
+              />
+            )}
+          </main>
+        </div>
+      )}
+
+      {!showOnboarding && route.view === "dictation" && dictationSetup && (
+        <DictationSetup
+          capabilities={dictationCapabilities}
+          snapshot={nativeSnapshot}
+          mode={dictationSetup}
+          onRequestMicrophone={async () => { setNativeSnapshot(await nativeBridge.requestMicrophone()); }}
+          onRequestInputMonitoring={async () => { setNativeSnapshot(await nativeBridge.requestInputMonitoring()); }}
+          onOpenSystemSettings={async (section) => { await nativeBridge.openSettings(section); }}
+          onRefreshSnapshot={refreshNativeSnapshot}
+          onSaveShortcuts={async (key) => { setNativeSnapshot(await nativeBridge.updateShortcuts(key)); }}
+          onArmPractice={nativeBridge.armPractice}
+          onDisarmPractice={nativeBridge.disarmPractice}
+          onPracticeScope={nativeBridge.practiceScope}
+          onFinish={() => setDictationSetup(null)}
+        />
+      )}
+
+      {!showOnboarding && settings && (
+        <SettingsModal
+          open={route.view === "settings"}
+          onClose={() => { reloadSpeech(); closeSettings(); }}
+          settings={settings}
+          preferences={dictationPreferences}
+          preferencesError={dictationPreferencesError}
+          onRetryPreferences={refreshDictationPreferences}
+          dictationCapabilities={dictationCapabilities}
+          capabilitiesError={dictationCapabilitiesError}
+          onRetryCapabilities={refreshDictationCapabilities}
+          onSpeechPreparationChanged={reloadSpeech}
+          nativeSnapshot={nativeSnapshot}
+          onSettingsSaved={setSettings}
+          onPreferencesChanged={acceptDictationPreferences}
+          onCapabilitiesChanged={setDictationCapabilities}
+          onNativeSnapshotChanged={setNativeSnapshot}
+          onSaveAudioDevice={(deviceID) => nativeBridge.updateAudioInputDevice(deviceID)}
+          onSaveFlowBarEdge={(edge) => nativeBridge.updateFlowBarEdge(edge)}
+          appearanceMode={appearance.mode}
+          appearanceError={appearance.error}
+          appearanceSaving={appearance.saving}
+          onAppearanceChange={appearance.updateAppearance}
+        />
+      )}
+
+      {live.active && pageRoute.view !== "meetings" && <LivePanel live={live}
+        speakerish={!!settings && settings.mode !== "transcribe" && caps?.diarization_available === true}
+        onStop={stop} reminder={showReminder} onDismissReminder={dismissReminder} quiet={quiet} onKeep={keepRecording} />}
+      <BriefStatusBar jobs={generatingBriefs} onOpen={openJob} />
+    </>
+  );
+}
+
+const MEETING_SOURCES_KEY = "parello.lastMeetingSources";
+
+/** Per-device convenience: the Flow Bar reuses whatever audio sources the user last recorded with. */
+function rememberMeetingSources(sources: MeetingAudioSource[]) {
+  try { localStorage.setItem(MEETING_SOURCES_KEY, JSON.stringify(sources)); } catch { /* storage unavailable */ }
+}
+
+export function lastMeetingSources(): MeetingAudioSource[] {
+  try {
+    const saved: unknown = JSON.parse(localStorage.getItem(MEETING_SOURCES_KEY) ?? "null");
+    if (Array.isArray(saved)) {
+      const valid = saved.filter((value): value is MeetingAudioSource => value === "microphone" || value === "system");
+      if (valid.length) return [...new Set(valid)];
+    }
+  } catch { /* storage unavailable or corrupt */ }
+  return ["microphone"];
+}

@@ -1,0 +1,195 @@
+"""Brief templates: generic generation, language, and the template store."""
+
+import json
+from types import SimpleNamespace
+
+import pytest
+
+from parello.api.stores.brief_templates import BUILTIN_IDS, BriefTemplateStore, sections_from_prompt
+from parello.api.stores.prefs import clean
+from parello.llm import brief
+from parello.llm.render import render_sections_markdown
+
+TEMPLATE = {"id": "t", "name": "Mine", "sections": [
+    {"title": "Done", "instruction": "what was done"},
+    {"title": "Blockers", "instruction": ""},
+]}
+
+
+class Fake:
+    def __init__(self, content):
+        self.content, self.system, self.schema = content, None, None
+
+    def complete(self, system, user, json_mode=False, schema=None):
+        self.system, self.schema = system, schema
+        return SimpleNamespace(content=self.content)
+
+
+def ctx(language="English"):
+    return brief.build_context("meeting.wav", 0, ["Ann", "Bob"], language)
+
+
+def test_sections_keep_requested_titles_in_order_and_drop_junk():
+    raw = {"sections": [
+        {"title": "blockers", "items": ["Waiting on infra", 3, "", None]},
+        {"title": "Invented", "items": ["x"]},
+        "nonsense",
+    ]}
+    record = brief.generate_sections(Fake(json.dumps(raw)), "Ann: hi", ctx(), TEMPLATE)
+    assert record["schema"] == "brief/sections-v1"
+    assert record["template"] == {"id": "t", "name": "Mine"}
+    assert record["sections"] == [{"title": "Done", "items": []},
+                                  {"title": "Blockers", "items": ["Waiting on infra"]}]
+    assert record["meeting"]["participants"] == ["Ann", "Bob"]
+
+
+@pytest.mark.parametrize("raw", [
+    {"Done": ["Shipped"], "blockers": ["Infra"]},                      # the asked shape
+    {"sections": {"Done": ["Shipped"], "Blockers": ["Infra"]}},        # keyed, nested
+])
+def test_sections_accept_title_keyed_shapes(raw):
+    record = brief.generate_sections(Fake(json.dumps(raw)), "t", ctx(), TEMPLATE)
+    assert record["sections"] == [{"title": "Done", "items": ["Shipped"]},
+                                  {"title": "Blockers", "items": ["Infra"]}]
+
+
+@pytest.mark.parametrize("content", ['{"sections": "x"}', '{"other": 1}', '{"sections": [null]}'])
+def test_malformed_section_output_degrades_to_empty_sections(content):
+    record = brief.generate_sections(Fake(content), "t", ctx(), TEMPLATE)
+    assert [s["items"] for s in record["sections"]] == [[], []]
+
+
+def test_non_json_output_raises_llm_error():
+    with pytest.raises(brief.LLMError):
+        brief.generate_sections(Fake("nope"), "t", ctx(), TEMPLATE)
+
+
+def test_prompt_lists_sections_and_uses_the_language_for_both_paths():
+    fake = Fake('{"sections": []}')
+    brief.generate_sections(fake, "t", ctx("German"), TEMPLATE)
+    assert "- Done: what was done" in fake.system and "Write in German." in fake.system
+    fake = Fake("{}")
+    brief.generate(fake, "t", ctx("German"))
+    assert "Write in German." in fake.system and "{language}" not in fake.system
+
+
+def test_language_selection():
+    assert brief.language_name("auto", "de") == "German"
+    assert brief.language_name("auto", "de-CH") == "German"
+    assert brief.language_name("auto", None) == "English"
+    assert brief.language_name("auto", "xx") == "English"
+    assert brief.language_name("en", "de") == "English"
+    assert brief.language_name("de", "en") == "German"
+
+
+def test_sections_markdown():
+    record = brief.generate_sections(Fake('{"sections": [{"title": "Done", "items": ["A"]}]}'),
+                                     "t", ctx(), TEMPLATE)
+    md = render_sections_markdown(record)
+    assert md.startswith("# Mine") and "## Done\n\n- A" in md
+    assert "## Blockers\n\n*Nothing reported.*" in md
+
+
+def test_prefs_clean_brief_settings():
+    assert clean({})["brief_template"] == "protocol" and clean({})["brief_language"] == "auto"
+    assert clean({"brief_language": "fr", "brief_template": 5})["brief_language"] == "auto"
+    assert clean({"brief_language": "de", "brief_template": "abc"})["brief_template"] == "abc"
+
+
+def test_store_crud_persists_and_protects_builtins(tmp_path):
+    path = tmp_path / "t.json"
+    store = BriefTemplateStore(path)
+    assert {t["id"] for t in store.list() if t["builtin"]} == BUILTIN_IDS
+    added = store.add("  Retro ", "## Went well\nx")
+    assert added["name"] == "Retro" and not added["builtin"]
+    assert BriefTemplateStore(path).get(added["id"])["prompt"] == "## Went well\nx"
+    store.update(added["id"], "Retro 2", "## A")
+    assert BriefTemplateStore(path).get(added["id"])["name"] == "Retro 2"
+    for builtin in BUILTIN_IDS:
+        with pytest.raises(ValueError):
+            store.remove(builtin)
+    store.remove(added["id"])
+    assert all(t["builtin"] for t in BriefTemplateStore(path).list())
+    assert json.loads(path.read_text())["version"] == 2
+
+
+def test_builtin_default_prompt_follows_the_prototype_format():
+    short = BriefTemplateStore(None).get("short-summary")
+    assert short["prompt"].startswith("## Summary\nTwo to four sentences")
+    assert BriefTemplateStore(None).get("protocol")["prompt"].count("## ") == 3
+
+
+def test_builtin_edit_is_an_override_and_restoring_the_default_drops_it(tmp_path):
+    path = tmp_path / "t.json"
+    store = BriefTemplateStore(path)
+    default = store.get("stand-up")
+    assert default["edited"] is False and default["default_name"] == "Stand-up"
+    edited = store.update("stand-up", "Daily", "## Done\nx")
+    assert (edited["name"], edited["prompt"], edited["edited"]) == ("Daily", "## Done\nx", True)
+    again = BriefTemplateStore(path).get("stand-up")
+    assert again["name"] == "Daily" and again["default_prompt"] == default["prompt"]
+    restored = store.update("stand-up", default["default_name"], default["default_prompt"])
+    assert restored["edited"] is False
+    assert json.loads(path.read_text())["builtin_overrides"] == {}
+
+
+def test_version_1_section_templates_load_as_prompts(tmp_path):
+    path = tmp_path / "t.json"
+    path.write_text(json.dumps({"version": 1, "templates": [
+        {"id": "old", "name": "Retro", "sections": [{"title": "Wins", "instruction": "good things"}]}]}))
+    store = BriefTemplateStore(path)
+    assert store.get("old")["prompt"] == "## Wins\ngood things"
+    store.add("New", "## A")
+    saved = json.loads(path.read_text())
+    assert saved["version"] == 2 and saved["templates"][0]["prompt"].endswith("## Wins\ngood things")
+
+
+@pytest.mark.parametrize("name,prompt", [
+    ("", "x"), ("x" * 61, "x"), ("ok", ""), ("ok", "   "), ("ok", "x" * 4001),
+    ("ok", "\n".join(f"## S{i}" for i in range(13))), ("ok", None),
+])
+def test_store_rejects_invalid_templates(tmp_path, name, prompt):
+    with pytest.raises(ValueError):
+        BriefTemplateStore(tmp_path / "t.json").add(name, prompt)
+
+
+def test_sections_from_prompt():
+    assert sections_from_prompt("Plain text") == ("", [{"title": "Brief", "instruction": "Plain text"}])
+    pre, sections = sections_from_prompt("Be brief.\n\n## A\nfirst\nline\n\n### B\n\n   # C\nlast")
+    assert pre == "Be brief."
+    assert sections == [{"title": "A", "instruction": "first\nline"},
+                        {"title": "B", "instruction": ""}, {"title": "C", "instruction": "last"}]
+
+
+def test_preamble_is_passed_as_additional_instructions_only_when_present():
+    fake = Fake("{}")
+    brief.generate_sections(fake, "t", ctx(), {**TEMPLATE, "preamble": "Be terse."})
+    assert "Additional instructions: Be terse." in fake.system
+    brief.generate_sections(fake, "t", ctx(), TEMPLATE)
+    assert "Additional instructions" not in fake.system
+    assert "using only what was said in the transcript" in fake.system
+
+
+def test_long_instructions_are_not_truncated():
+    fake = Fake("{}")
+    long = "x" * 3000
+    brief.generate_sections(fake, "t", ctx(), {"id": "t", "name": "n", "sections": [
+        {"title": "A", "instruction": long}]})
+    assert long in fake.system
+
+
+def test_sections_schema_requires_template_titles_in_order():
+    fake = Fake("{}")
+    brief.generate_sections(fake, "t", ctx(), TEMPLATE)
+    assert fake.schema["required"] == ["Done", "Blockers"] == list(fake.schema["properties"])
+    assert fake.schema["additionalProperties"] is False
+    assert fake.schema["properties"]["Done"] == {"type": "array", "items": {"type": "string"}}
+
+
+def test_protocol_schema_matches_the_fields_the_brief_reads():
+    fake = Fake("{}")
+    brief.generate(fake, "t", ctx())
+    assert fake.schema["required"] == ["location", "purpose", "absent", "summary", "topics", "decisions",
+                                       "actions", "risks", "next_steps", "next_meeting", "references"]
+    assert fake.schema["properties"]["decisions"]["items"]["properties"]["status"]["enum"] == ["Final", "Tentative"]
+    assert fake.schema["properties"]["actions"]["items"]["properties"]["owner"]["type"] == ["string", "null"]

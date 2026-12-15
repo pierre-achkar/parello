@@ -1,0 +1,611 @@
+import { act, cleanup, renderHook } from "@testing-library/react";
+import { afterEach, expect, it, vi } from "vitest";
+
+vi.mock("../dictation/nativeBridge", () => ({
+  nativeBridge: {
+    startMeetingCapture: vi.fn(async () => ({ started: true })),
+    stopMeetingCapture: vi.fn(async () => ({ stopped: true })),
+    cancelMeetingCapture: vi.fn(async () => undefined),
+  },
+}));
+
+import { nativeBridge } from "../dictation/nativeBridge";
+import { useLiveSession } from "./useLiveSession";
+
+afterEach(() => {
+  cleanup();
+  vi.useRealTimers();
+  vi.unstubAllGlobals();
+  vi.restoreAllMocks();
+  vi.clearAllMocks();
+  FakeWebSocket.instances = [];
+});
+
+class FakeWebSocket {
+  static readonly CONNECTING = 0;
+  static readonly OPEN = 1;
+  static readonly CLOSING = 2;
+  static readonly CLOSED = 3;
+  static instances: FakeWebSocket[] = [];
+
+  readyState = FakeWebSocket.CONNECTING;
+  binaryType = "";
+  onopen: ((event: Event) => void) | null = null;
+  onclose: ((event: CloseEvent) => void) | null = null;
+  onmessage: ((event: MessageEvent<string>) => void) | null = null;
+  onerror: ((event: Event) => void) | null = null;
+  sent: string[] = [];
+
+  constructor(_url: string) {
+    FakeWebSocket.instances.push(this);
+  }
+
+  send(data: string | ArrayBufferLike) {
+    if (typeof data === "string") this.sent.push(data);
+  }
+
+  close() {
+    this.readyState = FakeWebSocket.CLOSED;
+  }
+
+  open() {
+    this.readyState = FakeWebSocket.OPEN;
+    this.onopen?.(new Event("open"));
+  }
+
+  disconnect(code: number, reason = "") {
+    this.readyState = FakeWebSocket.CLOSED;
+    this.onclose?.(Object.assign(new Event("close"), { code, reason }) as CloseEvent);
+  }
+
+  message(data: unknown) {
+    this.onmessage?.(new MessageEvent("message", { data: JSON.stringify(data) }));
+  }
+
+  receive(message: unknown) {
+    this.onmessage?.(new MessageEvent("message", { data: JSON.stringify(message) }));
+  }
+
+  drop() {
+    this.disconnect(1006);
+  }
+}
+
+function captureReady() {
+  return {
+    type: "capture_ready",
+    session_id: "meeting-test",
+    source_ids: ["microphone", "system"],
+    protocol: 2,
+    capture_epoch: "test-epoch",
+    resumed: false,
+    next_sequences: { microphone: 0, system: 0 },
+  };
+}
+
+function sendNativeFrame(sequence: number, timestamp_s: number) {
+  const samples = new Float32Array([0.25, 0.5]);
+  const bytes = new Uint8Array(samples.buffer);
+  const binary = String.fromCharCode(...bytes);
+  window.dispatchEvent(new CustomEvent("parello:meeting-event", {
+    detail: {
+      type: "frame", source_id: "microphone", sequence, timestamp_s,
+      pcm_base64: btoa(binary),
+    },
+  }));
+}
+
+it("keeps an early recording connection failure visible with its close code", async () => {
+  FakeWebSocket.instances = [];
+  vi.stubGlobal("WebSocket", FakeWebSocket);
+  const { result } = renderHook(() => useLiveSession(vi.fn()));
+
+  await act(async () => {
+    await result.current.start({
+      sources: ["microphone"],
+      deviceID: null,
+      language: "auto",
+    });
+  });
+
+  act(() => FakeWebSocket.instances[0].open());
+  expect(result.current.live.active).toBe(true);
+
+  act(() => FakeWebSocket.instances[0].disconnect(1006));
+
+  expect(result.current.live.active).toBe(false);
+  expect(result.current.live.notice).toBeTruthy();
+  expect(String(result.current.live.notice)).toMatch(/connection closed before capture was ready/i);
+  expect(String(result.current.live.notice)).toContain("1006");
+});
+
+it("keeps a backend busy response visible after cleaning up the socket", async () => {
+  FakeWebSocket.instances = [];
+  vi.stubGlobal("WebSocket", FakeWebSocket);
+  vi.stubGlobal("alert", vi.fn());
+  const { result } = renderHook(() => useLiveSession(vi.fn()));
+
+  await act(async () => {
+    await result.current.start({
+      sources: ["microphone"],
+      deviceID: null,
+      language: "auto",
+    });
+  });
+
+  act(() => FakeWebSocket.instances[0].open());
+  act(() => FakeWebSocket.instances[0].message({ type: "busy", message: "A transcription job is running." }));
+
+  expect(result.current.live.active).toBe(false);
+  expect(result.current.live.notice).toBe("A transcription job is running.");
+});
+
+it("keeps capture active and explains that live transcription is catching up", async () => {
+  FakeWebSocket.instances = [];
+  vi.stubGlobal("WebSocket", FakeWebSocket);
+  const { result } = renderHook(() => useLiveSession(vi.fn()));
+
+  await act(async () => {
+    await result.current.start({
+      sources: ["microphone"],
+      deviceID: null,
+      language: "auto",
+    });
+  });
+
+  const socket = FakeWebSocket.instances[0];
+  await act(async () => socket.open());
+  await act(async () => socket.message(captureReady()));
+
+  expect(result.current.live.active).toBe(true);
+  expect(result.current.live.ready).toBe(true);
+  expect(result.current.live.transcriptionReady).toBe(false);
+  expect(result.current.live.notice).toMatch(/saving audio locally/i);
+  expect(result.current.live.notice).toMatch(/catch up/i);
+
+  await act(async () => socket.message({ type: "ready", backend: "parakeet", model: "fake-model" }));
+  expect(result.current.live.transcriptionReady).toBe(true);
+  await act(async () => socket.message({ type: "job", id: "job-1" }));
+});
+
+it("explains when another live recording owns the local model", async () => {
+  FakeWebSocket.instances = [];
+  vi.stubGlobal("WebSocket", FakeWebSocket);
+  const { result } = renderHook(() => useLiveSession(vi.fn()));
+
+  await act(async () => {
+    await result.current.start({
+      sources: ["microphone"],
+      deviceID: null,
+      language: "auto",
+    });
+  });
+
+  act(() => FakeWebSocket.instances[0].open());
+  act(() => FakeWebSocket.instances[0].message({
+    type: "busy", message: "Local inference is busy (live).",
+  }));
+
+  expect(result.current.live.active).toBe(false);
+  expect(result.current.live.notice).toMatch(/Stop it in the other Parello window/i);
+});
+
+it("keeps a backend startup error visible after cleaning up the socket", async () => {
+  FakeWebSocket.instances = [];
+  vi.stubGlobal("WebSocket", FakeWebSocket);
+  vi.stubGlobal("alert", vi.fn());
+  const { result } = renderHook(() => useLiveSession(vi.fn()));
+
+  await act(async () => {
+    await result.current.start({
+      sources: ["microphone"],
+      deviceID: null,
+      language: "auto",
+    });
+  });
+
+  act(() => FakeWebSocket.instances[0].open());
+  act(() => FakeWebSocket.instances[0].message({ type: "error", message: "The local model is unavailable." }));
+
+  expect(result.current.live.active).toBe(false);
+  expect(result.current.live.notice).toBe("The local model is unavailable.");
+});
+
+it("keeps a native microphone startup failure visible after cleaning up the socket", async () => {
+  FakeWebSocket.instances = [];
+  vi.stubGlobal("WebSocket", FakeWebSocket);
+  vi.spyOn(nativeBridge, "startMeetingCapture").mockRejectedValue(new Error("microphone unavailable"));
+  const { result } = renderHook(() => useLiveSession(vi.fn()));
+
+  await act(async () => {
+    await result.current.start({
+      sources: ["microphone"],
+      deviceID: null,
+      language: "auto",
+    });
+  });
+
+  act(() => FakeWebSocket.instances[0].open());
+  act(() => FakeWebSocket.instances[0].message(captureReady()));
+  await act(async () => { await Promise.resolve(); });
+
+  expect(result.current.live.active).toBe(false);
+  expect(result.current.live.notice).toMatch(/Could not start meeting audio capture: microphone unavailable/i);
+});
+
+it("does not restart a source already marked failed in the resumed journal", async () => {
+  FakeWebSocket.instances = [];
+  vi.stubGlobal("WebSocket", FakeWebSocket);
+  const startCapture = vi.spyOn(nativeBridge, "startMeetingCapture").mockResolvedValue({ started: true });
+  const { result } = renderHook(() => useLiveSession(vi.fn()));
+
+  await act(async () => result.current.start({
+    sources: ["microphone", "system"], deviceID: null, language: "auto",
+  }));
+  const socket = FakeWebSocket.instances[0];
+  act(() => socket.open());
+  await act(async () => socket.message({
+    ...captureReady(), session_id: "meeting-with-failed-mic", failed_sources: ["microphone"],
+  }));
+  await act(async () => { await Promise.resolve(); });
+
+  const start = JSON.parse(socket.sent[0]);
+  expect(start.sources.map((source: { id: string }) => source.id)).toEqual(["microphone", "system"]);
+  expect(startCapture).toHaveBeenCalledWith(["system"], null);
+  expect(result.current.live.sourceLabels.microphone).toBe("Microphone (stopped)");
+  expect(result.current.live.ready).toBe(true);
+  await act(async () => socket.message({ type: "job", id: "job-1" }));
+});
+
+it("resends Stop after reconnecting when the first Stop was not confirmed", async () => {
+  vi.useFakeTimers();
+  FakeWebSocket.instances = [];
+  vi.stubGlobal("WebSocket", FakeWebSocket as unknown as typeof WebSocket);
+  vi.spyOn(nativeBridge, "startMeetingCapture").mockResolvedValue({ started: true });
+  vi.spyOn(nativeBridge, "stopMeetingCapture").mockResolvedValue({ stopped: true });
+  const { result } = renderHook(() => useLiveSession(vi.fn()));
+
+  await act(async () => result.current.start({
+    sources: ["microphone"], deviceID: null, language: "en",
+  }));
+  const first = FakeWebSocket.instances[0];
+  await act(async () => first.open());
+  await act(async () => {
+    first.receive({ ...captureReady(), source_ids: ["microphone"] });
+    await Promise.resolve();
+  });
+  await act(async () => { result.current.stop(); await Promise.resolve(); });
+  expect(first.sent.map((item) => JSON.parse(item).type).filter((type) => type === "stop")).toHaveLength(1);
+  expect(result.current.live.stopping).toBe(true);
+
+  await act(async () => {
+    first.drop();
+    await vi.advanceTimersByTimeAsync(500);
+  });
+  const resumed = FakeWebSocket.instances[1];
+  await act(async () => resumed.open());
+  await act(async () => resumed.receive({
+    ...captureReady(), source_ids: ["microphone"], session_id: "meeting-test",
+    resumed: true, capture_epoch: "epoch-2", next_sequences: { microphone: 0 },
+  }));
+
+  expect(resumed.sent.map((item) => JSON.parse(item).type).filter((type) => type === "stop")).toHaveLength(1);
+  await act(async () => resumed.receive({ type: "job", id: "job-1" }));
+});
+
+it("retries a busy response during reconnect within the recovery window", async () => {
+  vi.useFakeTimers();
+  FakeWebSocket.instances = [];
+  vi.stubGlobal("WebSocket", FakeWebSocket as unknown as typeof WebSocket);
+  const onInterrupted = vi.fn();
+  const { result } = renderHook(() => useLiveSession(vi.fn(), onInterrupted));
+
+  await act(async () => result.current.start({
+    sources: ["microphone"], deviceID: null, language: "en",
+  }));
+  const first = FakeWebSocket.instances[0];
+  await act(async () => first.open());
+  await act(async () => first.receive({ ...captureReady(), source_ids: ["microphone"] }));
+  await act(async () => {
+    first.drop();
+    await vi.advanceTimersByTimeAsync(500);
+  });
+
+  const busySocket = FakeWebSocket.instances[1];
+  await act(async () => busySocket.open());
+  await act(async () => busySocket.receive({ type: "busy", message: "A live recording is already in progress." }));
+  expect(onInterrupted).not.toHaveBeenCalled();
+
+  await act(async () => { await vi.advanceTimersByTimeAsync(1_000); });
+  expect(FakeWebSocket.instances).toHaveLength(3);
+  await act(async () => FakeWebSocket.instances[2].receive({ type: "job", id: "job-1" }));
+});
+
+it("stops after every selected meeting audio source fails, even after reporting the first failure", async () => {
+  FakeWebSocket.instances = [];
+  vi.stubGlobal("WebSocket", FakeWebSocket);
+  vi.spyOn(nativeBridge, "startMeetingCapture").mockResolvedValue({ started: true });
+  const stopCapture = vi.spyOn(nativeBridge, "stopMeetingCapture").mockResolvedValue({ stopped: true });
+  const { result } = renderHook(() => useLiveSession(vi.fn()));
+
+  await act(async () => {
+    await result.current.start({
+      sources: ["microphone", "system"],
+      deviceID: null,
+      language: "auto",
+    });
+  });
+
+  const socket = FakeWebSocket.instances[0];
+  act(() => socket.open());
+  act(() => socket.message(captureReady()));
+  await act(async () => { await Promise.resolve(); });
+
+  act(() => window.dispatchEvent(new CustomEvent("parello:meeting-event", {
+    detail: { type: "source_error", source_id: "microphone", message: "Microphone disconnected" },
+  })));
+  expect(socket.sent.map((message) => JSON.parse(message).type)).toContain("source_failure");
+  act(() => socket.message({ type: "source_failure_ack", source_id: "microphone", capture_epoch: "test-epoch" }));
+  expect(stopCapture).not.toHaveBeenCalled();
+  expect(result.current.live.ready).toBe(true);
+  expect(result.current.live.notice).toMatch(/Other selected audio will continue/i);
+
+  const systemPcm = new Uint8Array(new Float32Array([0.5]).buffer);
+  let systemBinary = "";
+  for (const byte of systemPcm) systemBinary += String.fromCharCode(byte);
+  act(() => window.dispatchEvent(new CustomEvent("parello:meeting-event", {
+    detail: {
+      type: "frame", source_id: "system", sequence: 0, timestamp_s: 0,
+      pcm_base64: btoa(systemBinary), level: 0.5,
+    },
+  })));
+  expect(socket.sent.map((message) => JSON.parse(message)).filter((message) => message.type === "audio"))
+    .toContainEqual(expect.objectContaining({ type: "audio", source_id: "system" }));
+  act(() => socket.message({ type: "ack", source_id: "system", sequence: 0, capture_epoch: "test-epoch" }));
+  expect(stopCapture).not.toHaveBeenCalled();
+
+  act(() => window.dispatchEvent(new CustomEvent("parello:meeting-event", {
+    detail: { type: "source_error", source_id: "microphone", message: "Repeated microphone error" },
+  })));
+  expect(socket.sent.map((message) => JSON.parse(message).type).filter((type) => type === "source_failure")).toHaveLength(1);
+  act(() => socket.message({ type: "source_failure_ack", source_id: "microphone", capture_epoch: "test-epoch" }));
+
+  act(() => window.dispatchEvent(new CustomEvent("parello:meeting-event", {
+    detail: { type: "source_error", source_id: "system", message: "System audio stopped" },
+  })));
+  act(() => socket.message({ type: "source_failure_ack", source_id: "system", capture_epoch: "test-epoch" }));
+  await act(async () => { await Promise.resolve(); await Promise.resolve(); });
+
+  expect(stopCapture).toHaveBeenCalledTimes(1);
+  expect(socket.sent.map((message) => JSON.parse(message).type).filter((type) => type === "stop")).toHaveLength(1);
+  expect(result.current.live.notice).toMatch(/no selected audio sources remain/i);
+  expect(result.current.live.ready).toBe(false);
+});
+
+it("waits for a pending audio acknowledgement before reporting its source failure", async () => {
+  FakeWebSocket.instances = [];
+  vi.stubGlobal("WebSocket", FakeWebSocket);
+  vi.spyOn(nativeBridge, "startMeetingCapture").mockResolvedValue({ started: true });
+  vi.spyOn(nativeBridge, "stopMeetingCapture").mockResolvedValue({ stopped: true });
+  const { result } = renderHook(() => useLiveSession(vi.fn()));
+
+  await act(async () => {
+    await result.current.start({
+      sources: ["microphone"],
+      deviceID: null,
+      language: "auto",
+    });
+  });
+  const socket = FakeWebSocket.instances[0];
+  act(() => socket.open());
+  act(() => socket.message(captureReady()));
+  await act(async () => { await Promise.resolve(); });
+
+  const pcm = new Uint8Array(new Float32Array([0.25]).buffer);
+  let binary = "";
+  for (const byte of pcm) binary += String.fromCharCode(byte);
+  act(() => window.dispatchEvent(new CustomEvent("parello:meeting-event", {
+    detail: {
+      type: "frame", source_id: "microphone", sequence: 0, timestamp_s: 0,
+      pcm_base64: btoa(binary), level: 0.25,
+    },
+  })));
+  act(() => window.dispatchEvent(new CustomEvent("parello:meeting-event", {
+    detail: { type: "source_error", source_id: "microphone", message: "Microphone disconnected" },
+  })));
+  expect(socket.sent.map((message) => JSON.parse(message).type).filter((type) => type === "source_failure")).toHaveLength(0);
+
+  act(() => socket.message({ type: "ack", source_id: "microphone", sequence: 0, capture_epoch: "test-epoch" }));
+  expect(socket.sent.map((message) => JSON.parse(message).type).filter((type) => type === "source_failure")).toHaveLength(1);
+  act(() => socket.message({ type: "source_failure_ack", source_id: "microphone", capture_epoch: "test-epoch" }));
+});
+
+it("reports a source failure that races with Stop before sending the final stop message", async () => {
+  FakeWebSocket.instances = [];
+  vi.stubGlobal("WebSocket", FakeWebSocket);
+  vi.spyOn(nativeBridge, "startMeetingCapture").mockResolvedValue({ started: true });
+  let resolveStop!: (value: { stopped: boolean }) => void;
+  vi.spyOn(nativeBridge, "stopMeetingCapture").mockImplementation(() => new Promise((resolve) => {
+    resolveStop = resolve;
+  }));
+  const { result } = renderHook(() => useLiveSession(vi.fn()));
+
+  await act(async () => {
+    await result.current.start({
+      sources: ["microphone"],
+      deviceID: null,
+      language: "auto",
+    });
+  });
+  const socket = FakeWebSocket.instances[0];
+  act(() => socket.open());
+  act(() => socket.message(captureReady()));
+  await act(async () => { await new Promise((resolve) => setTimeout(resolve, 0)); });
+  expect(nativeBridge.startMeetingCapture).toHaveBeenCalledTimes(1);
+  expect(result.current.live.ready).toBe(true);
+  await act(async () => { result.current.stop(); await Promise.resolve(); await Promise.resolve(); });
+  expect(nativeBridge.stopMeetingCapture).toHaveBeenCalledTimes(1);
+
+  act(() => window.dispatchEvent(new CustomEvent("parello:meeting-event", {
+    detail: { type: "source_error", source_id: "microphone", message: "Microphone disconnected during Stop" },
+  })));
+  const beforeStopCompletes = socket.sent.map((message) => JSON.parse(message).type);
+  expect(beforeStopCompletes).toContain("source_failure");
+  expect(beforeStopCompletes).not.toContain("stop");
+
+  act(() => socket.message({ type: "source_failure_ack", source_id: "microphone", capture_epoch: "test-epoch" }));
+  await act(async () => { resolveStop({ stopped: true }); await Promise.resolve(); });
+  const sentTypes = socket.sent.map((message) => JSON.parse(message).type);
+  expect(sentTypes.lastIndexOf("source_failure")).toBeLessThan(sentTypes.lastIndexOf("stop"));
+});
+
+it("ignores late live partials after the completed job has replaced the draft", async () => {
+  FakeWebSocket.instances = [];
+  vi.stubGlobal("WebSocket", FakeWebSocket);
+  vi.spyOn(nativeBridge, "startMeetingCapture").mockResolvedValue({ started: true });
+  vi.spyOn(nativeBridge, "stopMeetingCapture").mockResolvedValue({ stopped: true });
+  const onJob = vi.fn();
+  const { result } = renderHook(() => useLiveSession(onJob));
+
+  await act(async () => {
+    await result.current.start({
+      sources: ["microphone"],
+      deviceID: null,
+      language: "auto",
+    });
+  });
+  const socket = FakeWebSocket.instances[0];
+  act(() => socket.open());
+  act(() => socket.message(captureReady()));
+  await act(async () => { await Promise.resolve(); });
+  await act(async () => { result.current.stop(); await Promise.resolve(); await Promise.resolve(); });
+
+  const pcm = new Uint8Array(new Float32Array([0.25]).buffer);
+  let binary = "";
+  for (const byte of pcm) binary += String.fromCharCode(byte);
+  act(() => window.dispatchEvent(new CustomEvent("parello:meeting-event", {
+    detail: {
+      type: "frame", source_id: "microphone", sequence: 0, timestamp_s: 0,
+      pcm_base64: btoa(binary), level: 0.25,
+    },
+  })));
+  expect(socket.sent.map((message) => JSON.parse(message).type).filter((type) => type === "audio")).toHaveLength(0);
+
+  act(() => socket.message({ type: "job", id: "job-1" }));
+  expect(onJob).toHaveBeenCalledTimes(1);
+
+  act(() => socket.message({ type: "partial", finalized: "late transcript", draft: "late draft" }));
+  expect(result.current.live.finalized).toBe("");
+  expect(result.current.live.draft).toBe("");
+});
+
+it("resumes the same meeting and replays only frames the server has not saved", async () => {
+  vi.useFakeTimers();
+  FakeWebSocket.instances = [];
+  vi.stubGlobal("WebSocket", FakeWebSocket as unknown as typeof WebSocket);
+  const onJob = vi.fn();
+  const onInterrupted = vi.fn();
+  const { result } = renderHook(() => useLiveSession(onJob, onInterrupted));
+  await act(async () => result.current.start({
+    sources: ["microphone"], deviceID: null, language: "en",
+  }));
+
+  const first = FakeWebSocket.instances[0];
+  await act(async () => first.open());
+  expect(JSON.parse(first.sent[0]).resume_session_id).toBeUndefined();
+  await act(async () => {
+    first.receive({ type: "capture_ready", session_id: "meeting-1", source_ids: ["microphone"],
+      protocol: 2, capture_epoch: "epoch-1", resumed: false, next_sequences: { microphone: 0 } });
+    await Promise.resolve();
+  });
+  await act(async () => {
+    sendNativeFrame(0, 0);
+    sendNativeFrame(1, 0.25);
+  });
+  const firstAudioHeader = first.sent
+    .map((item) => JSON.parse(item))
+    .find((item) => item.type === "audio");
+  expect(firstAudioHeader.capture_epoch).toBe("epoch-1");
+
+  await act(async () => {
+    first.drop();
+    await vi.advanceTimersByTimeAsync(500);
+  });
+  const resumed = FakeWebSocket.instances[1];
+  await act(async () => resumed.open());
+  expect(JSON.parse(resumed.sent[0]).resume_session_id).toBe("meeting-1");
+
+  await act(async () => resumed.receive({
+    type: "capture_ready", session_id: "meeting-1", source_ids: ["microphone"],
+    protocol: 2, capture_epoch: "epoch-2", resumed: true, next_sequences: { microphone: 1 },
+  }));
+  const replayedHeaders = resumed.sent
+    .map((item) => JSON.parse(item))
+    .filter((item) => item.type === "audio");
+  expect(replayedHeaders.map((item) => item.sequence)).toEqual([1]);
+  expect(replayedHeaders[0].capture_epoch).toBe("epoch-2");
+
+  await act(async () => resumed.receive({
+    type: "ack", source_id: "microphone", sequence: 1, durable: true, capture_epoch: "epoch-2",
+  }));
+  await act(async () => {
+    result.current.stop();
+    await Promise.resolve();
+  });
+  expect(resumed.sent.map((item) => JSON.parse(item).type)).toContain("stop");
+  await act(async () => resumed.receive({ type: "job", id: "job-1" }));
+  expect(onJob).toHaveBeenCalledOnce();
+  expect(onInterrupted).not.toHaveBeenCalled();
+});
+
+it("retries a source failure after reconnect until the journal acknowledges it", async () => {
+  vi.useFakeTimers();
+  FakeWebSocket.instances = [];
+  vi.stubGlobal("WebSocket", FakeWebSocket as unknown as typeof WebSocket);
+  const { result } = renderHook(() => useLiveSession(vi.fn()));
+  await act(async () => result.current.start({
+    sources: ["microphone"], deviceID: null, language: "en",
+  }));
+
+  const first = FakeWebSocket.instances[0];
+  await act(async () => first.open());
+  await act(async () => {
+    first.receive({ ...captureReady(), session_id: "meeting-1", capture_epoch: "epoch-1" });
+    await Promise.resolve();
+  });
+  act(() => window.dispatchEvent(new CustomEvent("parello:meeting-event", {
+    detail: { type: "source_error", source_id: "microphone", message: "Microphone disconnected" },
+  })));
+  expect(first.sent.map((item) => JSON.parse(item)).filter((item) => item.type === "source_failure"))
+    .toHaveLength(1);
+
+  await act(async () => {
+    first.drop();
+    await vi.advanceTimersByTimeAsync(500);
+  });
+  const resumed = FakeWebSocket.instances[1];
+  await act(async () => resumed.open());
+  await act(async () => resumed.receive({
+    ...captureReady(), session_id: "meeting-1", capture_epoch: "epoch-2", resumed: true,
+  }));
+  const retried = resumed.sent.map((item) => JSON.parse(item)).filter((item) => item.type === "source_failure");
+  expect(retried).toHaveLength(1);
+  expect(retried[0]).toMatchObject({
+    type: "source_failure", source_id: "microphone", message: "Microphone disconnected",
+    capture_epoch: "epoch-2",
+  });
+
+  await act(async () => {
+    resumed.receive({ type: "source_failure_ack", source_id: "microphone", capture_epoch: "epoch-2" });
+    resumed.drop();
+    await vi.advanceTimersByTimeAsync(500);
+  });
+  const reconnected = FakeWebSocket.instances[2];
+  await act(async () => reconnected.open());
+  await act(async () => reconnected.receive({
+    ...captureReady(), session_id: "meeting-1", capture_epoch: "epoch-3", resumed: true,
+  }));
+  expect(reconnected.sent.map((item) => JSON.parse(item)).filter((item) => item.type === "source_failure"))
+    .toHaveLength(0);
+  await act(async () => reconnected.receive({ type: "job", id: "job-1" }));
+});

@@ -1,0 +1,107 @@
+{
+  "version": 1,
+  "session_id": "00000000-0000-4000-8000-000000000001",
+  "limits": {
+    "sample_rate": 16000,
+    "max_samples_per_frame": 16000,
+    "max_queued_samples": 80000,
+    "max_session_samples": 1920000,
+    "max_control_bytes": 65536,
+    "max_result_event_bytes": 262144,
+    "max_sequence": 9007199254740991
+  },
+  "commands": ["start", "stop", "cancel"],
+  "server_events": ["loading", "ready", "partial", "transcribing", "cleaning", "result", "cancelled", "error"],
+  "internal_events": ["audio", "inserted"],
+  "states": ["idle", "loading", "ready", "capturing", "transcribing", "cleaning", "inserting", "completed", "cancelled", "failed"],
+  "terminal_states": ["completed", "cancelled", "failed"],
+  "transitions": [
+    {"state": "idle", "event": "start", "next": "loading"},
+    {"state": "idle", "event": "loading", "next": "loading"},
+    {"state": "loading", "event": "loading", "next": "loading"},
+    {"state": "loading", "event": "ready", "next": "ready"},
+    {"state": "ready", "event": "audio", "next": "capturing"},
+    {"state": "capturing", "event": "audio", "next": "capturing"},
+    {"state": "capturing", "event": "partial", "next": "capturing"},
+    {"state": "capturing", "event": "stop", "next": "transcribing"},
+    {"state": "capturing", "event": "transcribing", "next": "transcribing"},
+    {"state": "transcribing", "event": "transcribing", "next": "transcribing"},
+    {"state": "transcribing", "event": "cleaning", "next": "cleaning"},
+    {"state": "transcribing", "event": "result", "next": "inserting"},
+    {"state": "cleaning", "event": "result", "next": "inserting"},
+    {"state": "inserting", "event": "inserted", "next": "completed"},
+    {"state": "loading", "event": "cancel", "next": "cancelled"},
+    {"state": "ready", "event": "cancel", "next": "cancelled"},
+    {"state": "capturing", "event": "cancel", "next": "cancelled"},
+    {"state": "transcribing", "event": "cancel", "next": "cancelled"},
+    {"state": "cleaning", "event": "cancel", "next": "cancelled"},
+    {"state": "inserting", "event": "cancel", "next": "cancelled"},
+    {"state": "loading", "event": "error", "next": "failed"},
+    {"state": "ready", "event": "error", "next": "failed"},
+    {"state": "capturing", "event": "error", "next": "failed"}
+  ],
+  "invalid_transitions": [
+    {"state": "idle", "event": "stop"},
+    {"state": "loading", "event": "audio"},
+    {"state": "ready", "event": "stop"},
+    {"state": "capturing", "event": "start"},
+    {"state": "transcribing", "event": "stop"},
+    {"state": "inserting", "event": "result"},
+    {"state": "unknown", "event": "start"},
+    {"state": "idle", "event": "not-an-event"}
+  ],
+  "command_cases": [
+    {"name": "start", "valid": true, "raw": {"version": 1, "session_id": "00000000-0000-4000-8000-000000000001", "seq": 0, "type": "start", "payload": {}}},
+    {"name": "stop", "valid": true, "raw": {"version": 1, "session_id": "00000000-0000-4000-8000-000000000001", "seq": 2, "type": "stop", "payload": {}}},
+    {"name": "cancel", "valid": true, "raw": {"version": 1, "session_id": "00000000-0000-4000-8000-000000000001", "seq": 3, "type": "cancel", "payload": {}}},
+    {"name": "wrong version", "valid": false, "raw": {"version": 2, "session_id": "00000000-0000-4000-8000-000000000001", "seq": 0, "type": "start", "payload": {}}},
+    {"name": "fractional version token", "valid": false, "wire": "{\"version\":1.0,\"session_id\":\"00000000-0000-4000-8000-000000000001\",\"seq\":0,\"type\":\"start\",\"payload\":{}}", "raw": {"version": 1.0, "session_id": "00000000-0000-4000-8000-000000000001", "seq": 0, "type": "start", "payload": {}}},
+    {"name": "fractional sequence token", "valid": false, "wire": "{\"version\":1,\"session_id\":\"00000000-0000-4000-8000-000000000001\",\"seq\":1.0,\"type\":\"start\",\"payload\":{}}", "raw": {"version": 1, "session_id": "00000000-0000-4000-8000-000000000001", "seq": 1.0, "type": "start", "payload": {}}},
+    {"name": "malformed UUID", "valid": false, "raw": {"version": 1, "session_id": "not-a-uuid", "seq": 0, "type": "start", "payload": {}}},
+    {"name": "compact UUID", "valid": false, "raw": {"version": 1, "session_id": "00000000000040008000000000000001", "seq": 0, "type": "start", "payload": {}}},
+    {"name": "negative sequence", "valid": false, "raw": {"version": 1, "session_id": "00000000-0000-4000-8000-000000000001", "seq": -1, "type": "start", "payload": {}}},
+    {"name": "boolean sequence is not an integer", "valid": false, "raw": {"version": 1, "session_id": "00000000-0000-4000-8000-000000000001", "seq": true, "type": "start", "payload": {}}},
+    {"name": "unsupported command", "valid": false, "raw": {"version": 1, "session_id": "00000000-0000-4000-8000-000000000001", "seq": 0, "type": "result", "payload": {}}},
+    {"name": "payload must be an object", "valid": false, "raw": {"version": 1, "session_id": "00000000-0000-4000-8000-000000000001", "seq": 0, "type": "start", "payload": []}}
+  ],
+  "sequence_cases": [
+    {"name": "strictly increasing", "sequences": [0, 1, 3], "valid": true},
+    {"name": "duplicate sequence", "sequences": [0, 1, 1], "valid": false},
+    {"name": "decreasing sequence", "sequences": [0, 2, 1], "valid": false},
+    {"name": "maximum JavaScript safe sequence", "sequences": [9007199254740991], "valid": true},
+    {"name": "sequence above JavaScript safe integer", "sequences": [9007199254740992], "valid": false},
+    {"name": "sequences are scoped by session", "session_ids": ["00000000-0000-4000-8000-000000000001", "00000000-0000-4000-8000-000000000002", "00000000-0000-4000-8000-000000000001"], "sequences": [0, 0, 1], "valid": true}
+  ],
+  "audio_frame_cases": [
+    {"name": "one sample", "sample_count": 1, "sample_value": 0.25, "valid": true},
+    {"name": "little endian samples and nonzero sequence", "sample_count": 3, "sample_values": [0.25, -0.5, 0.125], "sequence": 7, "valid": true},
+    {"name": "sequence above JavaScript safe integer", "sample_count": 1, "sample_value": 0.25, "sequence": 9007199254740992, "valid": false},
+    {"name": "one second", "sample_count": 16000, "sample_value": -0.5, "valid": true},
+    {"name": "more than one second", "sample_count": 16001, "sample_value": 0.0, "valid": false},
+    {"name": "empty audio", "sample_count": 0, "sample_value": 0.0, "valid": false},
+    {"name": "NaN sample", "sample_count": 1, "sample_value": "nan", "valid": false},
+    {"name": "infinite sample", "sample_count": 1, "sample_value": "infinity", "valid": false},
+    {"name": "truncated sample bytes", "sample_count": 1, "sample_value": 0.0, "trailing_bytes": 1, "valid": false}
+  ],
+  "control_size_cases": [
+    {"name": "below control limit", "payload_bytes": 65400, "valid": true},
+    {"name": "above control limit", "payload_bytes": 65600, "valid": false}
+  ],
+  "event_size_cases": [
+    {"name": "result larger than control limit", "type": "result", "text_bytes": 70000, "valid": true},
+    {"name": "result below result limit", "type": "result", "text_bytes": 262000, "valid": true},
+    {"name": "result above result limit", "type": "result", "text_bytes": 262200, "valid": false}
+  ],
+  "budget_cases": [
+    {"name": "five queued seconds", "frames": 5, "drain_between": false, "error": null},
+    {"name": "sixth queued second overflows", "frames": 6, "drain_between": false, "error": "audio_queue_overflow"},
+    {"name": "120 accepted seconds", "frames": 120, "drain_between": true, "error": null},
+    {"name": "121st accepted second exceeds session cap", "frames": 121, "drain_between": true, "error": "session_audio_limit"}
+  ],
+  "status_names": {
+    "language_outcomes": ["detected", "explicit", "unsupported", "unknown"],
+    "model_statuses": ["loading", "ready", "missing", "unsupported", "failed"],
+    "cleanup_statuses": ["skipped", "completed", "failed", "pending"],
+    "paste_statuses": ["not_attempted", "dispatched", "verified", "copied", "failed"]
+  }
+}

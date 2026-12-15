@@ -1,0 +1,123 @@
+import { cleanup, render, screen, waitFor } from "@testing-library/react";
+import userEvent from "@testing-library/user-event";
+import { afterEach, expect, it, vi } from "vitest";
+
+import { api } from "../api";
+import type { LocalModelCheck, LocalModelInstall } from "../types";
+import { ModelPicker } from "./ModelPicker";
+import { overview } from "./modelsFixture";
+
+afterEach(() => { cleanup(); vi.restoreAllMocks(); });
+
+const report = (patch: Partial<LocalModelCheck> = {}): LocalModelCheck => ({
+  model: "llama3:8b", installed: false, size_bytes: 3.4 * 2 ** 30, need_gb: 5.1, memory_gb: 16, free_disk_gb: 200,
+  fit: "fits", disk: "ok", ollama: "running", can_download: true, message: "", ...patch,
+});
+const install = (patch: Partial<LocalModelInstall> = {}): LocalModelInstall => ({
+  state: "downloading", model: "llama3:8b", completed: 0, total: 100, message: "", ...patch,
+});
+
+const picker = () => document.getElementById("model-local_ai") as HTMLSelectElement;
+
+async function openDialog(user: ReturnType<typeof userEvent.setup>, data = overview()) {
+  vi.spyOn(api, "getModels").mockResolvedValue(data);
+  render(<ModelPicker onRetryCapabilities={vi.fn().mockResolvedValue(undefined)} />);
+  const select = await screen.findByRole("combobox", { name: "Local AI model" }) as HTMLSelectElement;
+  await user.selectOptions(select, "Add model…");
+  expect(await screen.findByRole("dialog", { name: "Add Ollama model" })).toBeTruthy();
+  expect(picker().value).toBe("");
+  return select;
+}
+
+async function check(user: ReturnType<typeof userEvent.setup>, result: LocalModelCheck) {
+  vi.spyOn(api, "checkLocalModel").mockResolvedValue(result);
+  await user.type(screen.getByLabelText("Ollama model ID"), "llama3:8b");
+  await user.click(screen.getByRole("button", { name: "Check" }));
+}
+
+it("opens Add model… in a dialog and keeps the selection when it is cancelled", async () => {
+  const user = userEvent.setup();
+  await openDialog(user);
+  await user.click(screen.getByRole("button", { name: "Cancel" }));
+  expect(screen.queryByRole("dialog")).toBeNull();
+  expect(picker().value).toBe("");
+  await user.selectOptions(picker(), "Add model…");
+  expect(await screen.findByRole("dialog", { name: "Add Ollama model" })).toBeTruthy();
+});
+
+it.each([
+  [{}, "Should run well on this Mac."],
+  [{ fit: "tight" as const }, "May run slowly; close other apps while using it."],
+  [{ fit: "too_large" as const, can_download: false }, "Too large for this Mac's memory."],
+  [{ fit: "unknown" as const, size_bytes: null, need_gb: null }, "Fit can't be determined for this model."],
+])("shows the fit verdict %#", async (patch, verdict) => {
+  const user = userEvent.setup();
+  await openDialog(user);
+  await check(user, report(patch));
+  expect(await screen.findByText(verdict)).toBeTruthy();
+  const button = screen.getByRole("button", { name: "Download and use" }) as HTMLButtonElement;
+  expect(button.disabled).toBe((patch as { can_download?: boolean }).can_download === false);
+});
+
+it("describes the download and memory estimate", async () => {
+  const user = userEvent.setup();
+  await openDialog(user);
+  await check(user, report());
+  expect(await screen.findByText("About 3.4 GB download · needs about 5.1 GB of memory (estimate). This Mac has 16 GB.")).toBeTruthy();
+});
+
+it("says when Ollama is not running and blocks the download", async () => {
+  const user = userEvent.setup();
+  await openDialog(user);
+  await check(user, report({ ollama: "not_running", fit: "unknown", can_download: false, message: "Start Ollama, then check again." }));
+  expect(await screen.findByText("Start Ollama, then check again.")).toBeTruthy();
+  expect((screen.getByRole("button", { name: "Download and use" }) as HTMLButtonElement).disabled).toBe(true);
+});
+
+it("shows progress, then closes and selects the new model only once the backend says ready", async () => {
+  const user = userEvent.setup();
+  const data = overview();
+  await openDialog(user, data);
+  await check(user, report());
+  const states = [install({ completed: 42 }), install({ state: "loading" }), install({ state: "ready" })];
+  vi.spyOn(api, "installLocalModel").mockResolvedValue(install());
+  vi.spyOn(api, "getLocalInstall").mockImplementation(async () => states.length > 1 ? states.shift()! : states[0]);
+  await user.click(await screen.findByRole("button", { name: "Download and use" }));
+  expect(await screen.findByText("Downloading… 0%")).toBeTruthy();
+  expect(await screen.findByText("Downloading… 42%")).toBeTruthy();
+  expect(await screen.findByText("Loading in Ollama…")).toBeTruthy();
+  expect(screen.queryByText(/Ready/)).toBeNull();
+  vi.mocked(api.getModels).mockResolvedValue(overview({}, { local_ai: {
+    selected: { model: "llama3:8b", family: "ollama", custom: true },
+    options: [{ ...data.roles[2].options[0], id: "llama3:8b", label: "llama3:8b" }],
+  } }));
+  await waitFor(() => expect(screen.queryByRole("dialog")).toBeNull());
+  await waitFor(() => expect(picker().value).toBe("llama3:8b"));
+});
+
+it("keeps the old model and shows an alert when the install fails", async () => {
+  const user = userEvent.setup();
+  await openDialog(user);
+  await check(user, report());
+  vi.spyOn(api, "installLocalModel").mockResolvedValue(install());
+  vi.spyOn(api, "getLocalInstall").mockResolvedValue(install({ state: "failed", message: "Ollama could not load this model." }));
+  await user.click(await screen.findByRole("button", { name: "Download and use" }));
+  expect((await screen.findByRole("alert")).textContent).toBe("Ollama could not load this model.");
+  expect(screen.getByRole("dialog")).toBeTruthy();
+  expect(picker().value).toBe("");
+});
+
+it("cancels a running install and keeps the old model", async () => {
+  const user = userEvent.setup();
+  await openDialog(user);
+  await check(user, report());
+  vi.spyOn(api, "installLocalModel").mockResolvedValue(install());
+  vi.spyOn(api, "getLocalInstall").mockResolvedValue(install());
+  const cancel = vi.spyOn(api, "cancelLocalInstall").mockResolvedValue(install({ state: "cancelled" }));
+  await user.click(await screen.findByRole("button", { name: "Download and use" }));
+  await screen.findByText("Downloading… 0%");
+  await user.click(screen.getByRole("button", { name: "Cancel" }));
+  expect(cancel).toHaveBeenCalled();
+  expect(screen.queryByRole("dialog")).toBeNull();
+  expect(picker().value).toBe("");
+});

@@ -1,0 +1,1290 @@
+import { cleanup, fireEvent, render, screen, waitFor, within } from "@testing-library/react";
+import { afterEach, expect, it, vi } from "vitest";
+
+import { api } from "../api";
+import { nativeBridge } from "../dictation/nativeBridge";
+import type { Brief, Job } from "../types";
+import { Reader, relatedVersions } from "./Reader";
+
+vi.mock("../api", () => ({
+  api: {
+    getJob: vi.fn(), transcript: vi.fn(), retryJob: vi.fn(),
+    audioUrl: vi.fn((id: string) => `/api/jobs/${id}/audio`),
+    renameSpeakers: vi.fn(), setLineSpeaker: vi.fn(), resetSpeakers: vi.fn(),
+    polishTranscript: vi.fn(),
+    getBrief: vi.fn(), generateBrief: vi.fn(), fileText: vi.fn(), listBriefTemplates: vi.fn(async () => ({ templates: [] })),
+  },
+}));
+
+function makeReaderJob(overrides: Partial<Job> = {}): Job {
+  return {
+    id: "reader-job",
+    filename: "meeting.wav",
+    mode: "transcribe",
+    language: "auto",
+    detected_language: null,
+    transcript_language: null,
+    num_speakers: null,
+    status: "done",
+    stage: "done",
+    stage_label: "Finished",
+    indeterminate: false,
+    error: null,
+    duration: 90,
+    speakers: [],
+    created_at: 1,
+    elapsed: 1,
+    eta: null,
+    progress: 1,
+    outputs: [],
+    cancellable: false,
+    retryable: false,
+    retry_of: null,
+    brief_generating: false,
+    origin: "live",
+    asr_backend: "parakeet",
+    asr_model: "final-model",
+    diarization_model: null,
+    live_backend: "parakeet",
+    live_model: "live-model",
+    ...overrides,
+  };
+}
+
+function makeBrief(title: string, sourceStatus: "current" | "stale" | "unknown" = "current"): Brief {
+  return {
+    schema: "brief/v1",
+    generated_at: "2026-11-13T10:00:00",
+    provider: "local",
+    model: "test-model",
+    meeting: { title, date: "2026-11-13", time: "10:00", participants: [], diarized: false,
+      location: null, purpose: null, absent: [] },
+    summary: [], topics: [], decisions: [], actions: [], risks: [], next_steps: [],
+    next_meeting: { date: null, purpose: null, expected_inputs: [] },
+    references: [],
+    transcript_source: { job_id: "reader-job", sha256: "a".repeat(64) },
+    source_status: sourceStatus,
+  } as Brief;
+}
+
+it("finds sibling retries but excludes unrelated jobs with the same filename", () => {
+  const root = makeReaderJob({ id: "a", retry_of: null, created_at: 1 });
+  const first = makeReaderJob({ id: "b", retry_of: "a", created_at: 2 });
+  const second = makeReaderJob({ id: "c", retry_of: "a", created_at: 3 });
+  const other = makeReaderJob({ id: "x", retry_of: null, created_at: 4 });
+
+  expect(relatedVersions([root, first, second, other], "b").map((job) => job.id))
+    .toEqual(["a", "b", "c"]);
+});
+
+it("bounds version traversal for cycles and ignores missing ancestors", () => {
+  const first = makeReaderJob({ id: "a", retry_of: "c", created_at: 1 });
+  const second = makeReaderJob({ id: "b", retry_of: "a", created_at: 2 });
+  const third = makeReaderJob({ id: "c", retry_of: "b", created_at: 3 });
+  const orphan = makeReaderJob({ id: "orphan", retry_of: "missing", created_at: 4 });
+
+  expect(relatedVersions([first, second, third], "b").map((job) => job.id))
+    .toEqual(["a", "b", "c"]);
+  expect(relatedVersions([orphan], "orphan").map((job) => job.id)).toEqual(["orphan"]);
+  expect(relatedVersions([orphan], "missing")).toEqual([]);
+});
+
+afterEach(() => {
+  cleanup();
+  vi.restoreAllMocks();
+  vi.unstubAllGlobals();
+  vi.resetAllMocks();
+});
+
+it("keeps recovered audio gap locations visible in the transcript reader", async () => {
+  const job = {
+    id: "recovered-job",
+    filename: "meeting.wav",
+    mode: "transcribe",
+    language: "auto",
+    detected_language: null,
+    transcript_language: null,
+    num_speakers: null,
+    status: "queued",
+    stage: "queued",
+    stage_label: "Waiting",
+    indeterminate: false,
+    error: null,
+    duration: 2.3,
+    speakers: [],
+    created_at: 1,
+    elapsed: 0,
+    eta: null,
+    progress: 0,
+    outputs: [],
+    cancellable: false,
+    brief_generating: false,
+    origin: "live",
+    asr_backend: null,
+    asr_model: null,
+    diarization_model: null,
+    live_backend: "test",
+    live_model: "test-model",
+    capture: {
+      recovered: true,
+      gaps: [
+        { source_id: "microphone", reason: "timestamp_gap", from_timestamp_s: 0,
+          to_timestamp_s: 0.137762041608803, duration_seconds: 0.137762041608803 },
+        { source_id: "microphone", reason: "timestamp_gap", from_timestamp_s: 3.0807657083421947,
+          to_timestamp_s: 3.152025666625239, duration_seconds: 0.07125995828304443 },
+        { source_id: "microphone", reason: "timestamp_gap", from_timestamp_s: 6.095034999990836,
+          to_timestamp_s: 6.159101749988273, duration_seconds: 0.064066749997437 },
+        { source_id: "microphone", reason: "timestamp_gap", from_timestamp_s: 61,
+          to_timestamp_s: 62, duration_seconds: 1 },
+        { source_id: "microphone", reason: "storage_limit", timestamp_s: 62,
+          message: "The local recording limit was reached; saved audio is preserved." },
+      ],
+    },
+  } as Job;
+  vi.mocked(api.getJob).mockResolvedValue(job);
+  vi.mocked(api.transcript).mockResolvedValue({ kind: "none", lines: [], speakers: [] });
+
+  render(<Reader jobId={job.id} jobs={[job]} onBack={vi.fn()} onRefresh={vi.fn()} />);
+
+  expect((await screen.findByRole("alert", { name: /recording gaps/i })).textContent)
+    .toMatch(/Microphone: missing audio from 1:01\.000 to 1:02\.000/i);
+  expect(screen.getByRole("alert", { name: /recording gaps/i }).textContent)
+    .toMatch(/Microphone: missing audio from 0:00\.000 to 0:00\.138/i);
+  expect(screen.getByRole("alert", { name: /recording gaps/i }).textContent)
+    .toMatch(/Microphone: missing audio from 0:03\.081 to 0:03\.152/i);
+  expect(screen.getByRole("alert", { name: /recording gaps/i }).textContent)
+    .toMatch(/Microphone: missing audio from 0:06\.095 to 0:06\.159/i);
+  expect(screen.getByRole("alert", { name: /recording gaps/i }).textContent)
+    .toMatch(/local recording limit was reached; saved audio is preserved/i);
+});
+
+it("keeps a live draft visible until the refined transcript replaces it", async () => {
+  const job = {
+    id: "live-job",
+    filename: "meeting.wav",
+    mode: "transcribe",
+    language: "auto",
+    detected_language: null,
+    transcript_language: null,
+    num_speakers: null,
+    status: "queued",
+    stage: "queued",
+    stage_label: "Preparing",
+    indeterminate: false,
+    error: null,
+    duration: 4,
+    speakers: [],
+    created_at: 1,
+    elapsed: 0,
+    eta: null,
+    progress: 0,
+    outputs: [{ name: "meeting.live.json", label: "Live transcript (JSON)", rank: 9, size: 20 }],
+    cancellable: true,
+    brief_generating: false,
+    origin: "live",
+    asr_backend: "parakeet",
+    asr_model: "parakeet-tdt-0.6b-v3",
+    diarization_model: null,
+    live_backend: "parakeet",
+    live_model: "parakeet-tdt-0.6b-v3",
+    capture: null,
+    log: [],
+  } as Job;
+  const finalJob = { ...job, status: "done", cancellable: false } as Job;
+  let finishFinal: ((value: { kind: "plain"; lines: Array<{
+    start: number; end: number; speaker: string | null; text: string;
+  }>; speakers: string[] }) => void) | undefined;
+  vi.mocked(api.getJob).mockResolvedValueOnce(job).mockResolvedValueOnce(finalJob);
+  let finalCalls = 0;
+  vi.mocked(api.transcript).mockImplementation((_id, version) => {
+    if (version === "draft") return Promise.resolve({ kind: "draft", lines: [
+      { start: 0, end: 2, speaker: null, text: "Live draft stays here." },
+    ], speakers: [] });
+    finalCalls++;
+    if (finalCalls === 1) return Promise.resolve({ kind: "live", lines: [
+      { start: 0, end: 2, speaker: null, text: "Live draft stays here." },
+    ], speakers: [] });
+    return new Promise((resolve) => { finishFinal = resolve; });
+  });
+
+  const view = render(<Reader jobId={job.id} jobs={[job]}
+    onBack={vi.fn()} onRefresh={vi.fn()} />);
+
+  expect(await screen.findByText("Live draft stays here.")).toBeTruthy();
+  expect(view.container.querySelector(".reader-state strong")?.textContent).toBe("Refining the transcript…");
+  expect(view.container.querySelector(".col.wide > .provenance")).not.toBeNull();
+  expect(view.container.querySelector(".log-details")?.hasAttribute("open")).toBe(false);
+  expect(view.container.querySelector(".log-details .provenance")).toBeNull();
+  expect(screen.queryByText(/check the terminal/i)).toBeNull();
+  expect(screen.queryByText(/Live transcript \(JSON\)/)).toBeNull();
+  expect(view.container.querySelector(".tabs")).toBeNull();
+  expect(view.container.querySelector(".page-head .danger")).toBeNull();
+  expect(view.container.querySelector(".log-details button")?.textContent).toBe("Cancel");
+  const transcriptBox = view.container.querySelector<HTMLElement>(".script");
+  expect(transcriptBox).not.toBeNull();
+  if (transcriptBox) transcriptBox.scrollTop = 37;
+
+  view.rerender(<Reader jobId={job.id} jobs={[finalJob]}
+    onBack={vi.fn()} onRefresh={vi.fn()} />);
+  await waitFor(() => expect(api.transcript).toHaveBeenCalledTimes(3));
+  expect(screen.getByText("Live draft stays here.")).toBeTruthy();
+  finishFinal?.({ kind: "plain", lines: [
+    { start: 0, end: 2, speaker: null, text: "Refined transcript replaces it." },
+  ], speakers: [] });
+
+  expect(await screen.findByText("Refined transcript replaces it.")).toBeTruthy();
+  expect(view.container.querySelector(".reader-state strong")?.textContent).toBe("Final");
+  expect(screen.queryByText("Live draft stays here.")).toBeNull();
+  expect(view.container.querySelector(".script")?.scrollTop).toBe(37);
+});
+
+it("shows speaker-identification progress while keeping the live draft visible", async () => {
+  const job = makeReaderJob({
+    id: "speaker-meeting", status: "running", stage: "diarizing",
+    stage_label: "Identifying speakers", duration: 60, elapsed: 12, eta: 20,
+    progress: 0.5, cancellable: true,
+    outputs: [{ name: "meeting.live.json", label: "Live transcript (JSON)", rank: 9, size: 20 }],
+  });
+  vi.mocked(api.getJob).mockResolvedValue(job);
+  vi.mocked(api.transcript).mockResolvedValue({ kind: "live", lines: [
+    { start: 0, end: 3, speaker: null, text: "Draft stays available." },
+  ], speakers: [] });
+
+  const view = render(<Reader jobId={job.id} jobs={[job]}
+    onBack={vi.fn()} onRefresh={vi.fn()} />);
+
+  expect(await screen.findByText("Draft stays available.")).toBeTruthy();
+  expect(view.container.querySelector(".reader-state strong")?.textContent).toBe("Identifying speakers…");
+  expect(view.container.querySelector(".reader-state")?.textContent)
+    .toMatch(/Live draft remains available while refinement runs/i);
+});
+
+it("refreshes active progress from the polled job list", async () => {
+  const initial = makeReaderJob({
+    status: "running", stage: "transcribing", stage_label: "Transcribing",
+    duration: 3_600, elapsed: 2, eta: 440, progress: 0.01, cancellable: true, origin: "upload",
+  });
+  const updated = { ...initial, elapsed: 190, eta: 252, progress: 0.42 };
+  vi.mocked(api.getJob).mockResolvedValue(initial);
+  const onBack = vi.fn();
+  const onRefresh = vi.fn();
+  const view = render(<Reader jobId={initial.id} jobs={[initial]}
+    onBack={onBack} onRefresh={onRefresh} />);
+
+  expect(await screen.findByText(/Transcribing… 1% complete/)).toBeTruthy();
+  view.rerender(<Reader jobId={initial.id} jobs={[updated]}
+    onBack={onBack} onRefresh={onRefresh} />);
+
+  expect(screen.getByText(/Transcribing… 42% complete/)).toBeTruthy();
+  expect(api.getJob).toHaveBeenCalledTimes(1);
+});
+
+it("does not roll completed details back to an older polled status", async () => {
+  const completed = makeReaderJob({ origin: "upload", elapsed: 190 });
+  const staleRunning = {
+    ...completed, status: "running", stage: "transcribing", stage_label: "Transcribing",
+    elapsed: 2, progress: 0.01,
+  } as Job;
+  vi.mocked(api.getJob)
+    .mockResolvedValueOnce(completed)
+    .mockImplementationOnce(() => new Promise(() => {}));
+  vi.mocked(api.transcript).mockResolvedValue({ kind: "plain", lines: [
+    { start: 0, end: 2, speaker: null, text: "Completed transcript." },
+  ], speakers: [] });
+  const onBack = vi.fn();
+  const onRefresh = vi.fn();
+  const view = render(<Reader jobId={completed.id} jobs={[completed]}
+    onBack={onBack} onRefresh={onRefresh} />);
+
+  expect(await screen.findByText("Completed transcript.")).toBeTruthy();
+  expect(screen.getByText("Final")).toBeTruthy();
+  view.rerender(<Reader jobId={completed.id} jobs={[staleRunning]}
+    onBack={onBack} onRefresh={onRefresh} />);
+
+  expect(screen.getByText("Final")).toBeTruthy();
+  expect(screen.queryByText(/Transcribing… 1% complete/)).toBeNull();
+});
+
+it("shows a saved live draft after finalization fails and opens a new retry version", async () => {
+  const job = {
+    id: "failed-meeting",
+    filename: "meeting.wav",
+    mode: "transcribe",
+    language: "de",
+    detected_language: null,
+    transcript_language: null,
+    num_speakers: null,
+    status: "error",
+    stage: "failed",
+    stage_label: "Failed",
+    indeterminate: false,
+    error: "The final model stopped.",
+    duration: 20,
+    speakers: [],
+    created_at: 1,
+    elapsed: 2,
+    eta: null,
+    progress: 0,
+    outputs: [],
+    cancellable: false,
+    retryable: true,
+    retry_of: null,
+    brief_generating: false,
+    origin: "live",
+    asr_backend: "parakeet",
+    asr_model: "final-model",
+    diarization_model: null,
+    live_backend: "parakeet",
+    live_model: "live-model",
+  } as Job;
+  const openJob = vi.fn();
+  const onRefresh = vi.fn();
+  vi.mocked(api.getJob).mockResolvedValue(job);
+  vi.mocked(api.transcript).mockResolvedValue({
+    kind: "draft",
+    lines: [{ start: 0, end: 2, speaker: null, text: "Draft words survived." }],
+    speakers: [],
+    file_name: "meeting.live.json",
+  });
+  vi.mocked(api.retryJob).mockResolvedValue({ ...job, id: "retry-meeting", status: "queued" });
+
+  render(<Reader jobId={job.id} jobs={[job]} onBack={vi.fn()}
+    onOpenJob={openJob} onRefresh={onRefresh} />);
+
+  expect(await screen.findByText("Draft words survived.")).toBeTruthy();
+  expect(document.querySelector(".reader-state strong")?.textContent).toBe("Draft");
+  expect(screen.getByRole("status").textContent).toMatch(/saved live draft/i);
+  fireEvent.click(screen.getByRole("button", { name: "Retry" }));
+
+  await waitFor(() => expect(api.retryJob).toHaveBeenCalledWith(job.id));
+  expect(onRefresh).toHaveBeenCalledOnce();
+  expect(openJob).toHaveBeenCalledWith("retry-meeting");
+});
+
+it("ignores a late final transcript after the live job is cancelled", async () => {
+  const running = {
+    id: "cancelled-meeting",
+    filename: "meeting.wav",
+    mode: "transcribe",
+    language: "en",
+    detected_language: null,
+    transcript_language: null,
+    num_speakers: null,
+    status: "running",
+    stage: "transcribing",
+    stage_label: "Transcribing",
+    indeterminate: false,
+    error: null,
+    duration: 20,
+    speakers: [],
+    created_at: 1,
+    elapsed: 2,
+    eta: 15,
+    progress: 0.3,
+    outputs: [],
+    cancellable: true,
+    retryable: false,
+    retry_of: null,
+    brief_generating: false,
+    origin: "live",
+    asr_backend: "parakeet",
+    asr_model: "final-model",
+    diarization_model: null,
+    live_backend: "parakeet",
+    live_model: "live-model",
+  } as Job;
+  const cancelled = {
+    ...running, status: "cancelled", stage: "cancelled", cancellable: false, retryable: true,
+  } as Job;
+  let finishLate: ((value: {
+    kind: "plain";
+    lines: Array<{ start: number; end: number; speaker: string | null; text: string }>;
+    speakers: string[];
+  }) => void) | undefined;
+  const onBack = vi.fn();
+  const onRefresh = vi.fn();
+  vi.mocked(api.getJob).mockResolvedValueOnce(running).mockResolvedValueOnce(cancelled);
+  vi.mocked(api.transcript)
+    .mockImplementationOnce(() => new Promise((resolve) => { finishLate = resolve; }))
+    .mockResolvedValueOnce({ kind: "draft", lines: [
+      { start: 0, end: 2, speaker: null, text: "Saved draft after cancellation." },
+    ], speakers: [], file_name: "meeting.live.json" });
+
+  const view = render(<Reader jobId={running.id} jobs={[running]}
+    onBack={onBack} onRefresh={onRefresh} />);
+  await waitFor(() => expect(api.transcript).toHaveBeenCalledTimes(1));
+
+  view.rerender(<Reader jobId={cancelled.id} jobs={[cancelled]}
+    onBack={onBack} onRefresh={onRefresh} />);
+  expect(await screen.findByText("Saved draft after cancellation.")).toBeTruthy();
+  finishLate?.({ kind: "plain", lines: [
+    { start: 0, end: 2, speaker: null, text: "Late final result must stay hidden." },
+  ], speakers: [] });
+
+  await waitFor(() => expect(screen.queryByText("Late final result must stay hidden.")).toBeNull());
+  expect(screen.getByText("Saved draft after cancellation.")).toBeTruthy();
+});
+
+it("shows a transcript fetch failure and retries without leaving the reader", async () => {
+  const job = makeReaderJob();
+  vi.mocked(api.getJob).mockResolvedValue(job);
+  vi.mocked(api.transcript)
+    .mockRejectedValueOnce(new Error("Backend is offline."))
+    .mockResolvedValueOnce({ kind: "plain", lines: [
+      { start: 3, end: 4, speaker: null, text: "Back online." },
+    ], speakers: [] });
+  const onBack = vi.fn();
+
+  render(<Reader jobId={job.id} jobs={[job]} onBack={onBack}
+    onRefresh={vi.fn()} />);
+
+  expect((await screen.findByRole("alert")).textContent).toMatch(/could not load.*backend is offline/i);
+  fireEvent.click(screen.getByRole("button", { name: /retry loading transcript/i }));
+
+  expect(await screen.findByText("Back online.")).toBeTruthy();
+  expect(api.transcript).toHaveBeenCalledTimes(2);
+  expect(onBack).not.toHaveBeenCalled();
+});
+
+it("shows a job fetch failure and retries instead of navigating away", async () => {
+  const job = makeReaderJob();
+  vi.mocked(api.getJob)
+    .mockRejectedValueOnce(new Error("Backend is offline."))
+    .mockResolvedValueOnce(job);
+  vi.mocked(api.transcript).mockResolvedValue({
+    kind: "plain", lines: [{ start: 0, end: 1, speaker: null, text: "Loaded meeting." }], speakers: [],
+  });
+  const onBack = vi.fn();
+
+  render(<Reader jobId={job.id} jobs={[job]} onBack={onBack}
+    onRefresh={vi.fn()} />);
+
+  expect((await screen.findByRole("alert")).textContent).toMatch(/could not load this meeting.*backend is offline/i);
+  fireEvent.click(screen.getByRole("button", { name: /retry loading meeting/i }));
+
+  expect(await screen.findByText("Loaded meeting.")).toBeTruthy();
+  expect(api.getJob).toHaveBeenCalledTimes(2);
+  expect(onBack).not.toHaveBeenCalled();
+});
+
+it("hides the previous meeting until the newly selected job has loaded", async () => {
+  const first = makeReaderJob({ id: "first-meeting", filename: "first.wav" });
+  const second = makeReaderJob({ id: "second-meeting", filename: "second.wav" });
+  let finishFirst: ((value: { kind: "plain"; lines: Array<{
+    start: number; end: number; speaker: string | null; text: string;
+  }>; speakers: string[] }) => void) | undefined;
+  let finishSecond: ((value: { kind: "plain"; lines: Array<{
+    start: number; end: number; speaker: string | null; text: string;
+  }>; speakers: string[] }) => void) | undefined;
+  let finishSecondJob: ((value: Job) => void) | undefined;
+  vi.mocked(api.getJob).mockImplementation((id) => id === first.id
+    ? Promise.resolve(first)
+    : new Promise((resolve) => { finishSecondJob = resolve; }));
+  vi.mocked(api.transcript).mockImplementation((id) => new Promise((resolve) => {
+    if (id === first.id) finishFirst = resolve;
+    else finishSecond = resolve;
+  }));
+
+  const view = render(<Reader jobId={first.id} jobs={[first, second]}
+    onBack={vi.fn()} onRefresh={vi.fn()} />);
+  await waitFor(() => expect(finishFirst).toBeDefined());
+  finishFirst?.({ kind: "plain", lines: [
+    { start: 0, end: 1, speaker: null, text: "First meeting text." },
+  ], speakers: [] });
+  expect(await screen.findByText("First meeting text.")).toBeTruthy();
+
+  view.rerender(<Reader jobId={second.id} jobs={[first, second]}
+    onBack={vi.fn()} onRefresh={vi.fn()} />);
+  expect(screen.queryByText("First meeting text.")).toBeNull();
+  expect(view.container.querySelector("audio")).toBeNull();
+
+  finishSecondJob?.(second);
+  await waitFor(() => expect(finishSecond).toBeDefined());
+  finishSecond?.({ kind: "plain", lines: [
+    { start: 0, end: 1, speaker: null, text: "Second meeting text." },
+  ], speakers: [] });
+  expect(await screen.findByText("Second meeting text.")).toBeTruthy();
+  expect(screen.queryByText("First meeting text.")).toBeNull();
+  expect(api.audioUrl).toHaveBeenLastCalledWith(second.id);
+});
+
+it("explains when a completed meeting has no saved transcript", async () => {
+  const job = makeReaderJob();
+  vi.mocked(api.getJob).mockResolvedValue(job);
+  vi.mocked(api.transcript).mockResolvedValue({ kind: "none", lines: [], speakers: [] });
+
+  render(<Reader jobId={job.id} jobs={[job]} onBack={vi.fn()}
+    onRefresh={vi.fn()} />);
+
+  expect(await screen.findByText("No saved transcript yet.")).toBeTruthy();
+});
+
+it("navigates linked versions without auto-switching when a retry appears", async () => {
+  const root = makeReaderJob({ id: "root-job", created_at: 1, retry_of: null,
+    outputs: [{ name: "meeting.srt", label: "Subtitles", rank: 7, size: 12 }] });
+  const selected = makeReaderJob({ id: "selected-job", created_at: 2, retry_of: root.id });
+  const later = makeReaderJob({ id: "later-job", created_at: 3, retry_of: root.id });
+  vi.mocked(api.getJob).mockImplementation(async (id) => id === root.id ? root : selected);
+  vi.mocked(api.transcript).mockImplementation(async (id) => ({
+    kind: "plain", lines: [{ start: 61, end: 62, speaker: null, text: `${id} transcript.` }], speakers: [],
+  }));
+  const onOpenJob = vi.fn();
+  const onBack = vi.fn();
+  const view = render(<Reader jobId={selected.id} jobs={[root, selected]}
+    onBack={onBack} onOpenJob={onOpenJob} onRefresh={vi.fn()} />);
+
+  const versionPicker = await screen.findByRole("combobox", { name: "Transcript version" }) as HTMLSelectElement;
+  expect(versionPicker.value).toBe(selected.id);
+  expect(versionPicker.options).toHaveLength(2);
+  expect(view.container.querySelector(".provenance")?.textContent).toContain(selected.id);
+
+  view.rerender(<Reader jobId={selected.id} jobs={[root, selected, later]}
+    onBack={onBack} onOpenJob={onOpenJob} onRefresh={vi.fn()} />);
+  expect(versionPicker.value).toBe(selected.id);
+  expect(onOpenJob).not.toHaveBeenCalled();
+  expect(versionPicker.options).toHaveLength(3);
+
+  fireEvent.change(versionPicker, { target: { value: root.id } });
+  expect(onOpenJob).toHaveBeenCalledWith(root.id);
+  view.rerender(<Reader jobId={root.id} jobs={[root, selected, later]}
+    onBack={onBack} onOpenJob={onOpenJob} onRefresh={vi.fn()} />);
+
+  expect(await screen.findByText(`${root.id} transcript.`)).toBeTruthy();
+  expect(view.container.querySelector("audio")?.getAttribute("src"))
+    .toBe(`/api/jobs/${root.id}/audio`);
+  expect(api.transcript).toHaveBeenLastCalledWith(root.id);
+  expect(api.audioUrl).toHaveBeenLastCalledWith(root.id);
+});
+
+it("disables version selection when no navigation callback is available", async () => {
+  const root = makeReaderJob({ id: "root-job", retry_of: null });
+  const retry = makeReaderJob({ id: "retry-job", retry_of: root.id, created_at: 2 });
+  vi.mocked(api.getJob).mockResolvedValue(retry);
+  vi.mocked(api.transcript).mockResolvedValue({ kind: "plain", lines: [], speakers: [] });
+
+  render(<Reader jobId={retry.id} jobs={[root, retry]}
+    onBack={vi.fn()} onRefresh={vi.fn()} />);
+
+  expect(await screen.findByRole("combobox", { name: "Transcript version" })).toHaveProperty("disabled", true);
+});
+
+it("searches Unicode and seeks to absolute timestamps with click and keyboard", async () => {
+  const job = makeReaderJob();
+  vi.mocked(api.getJob).mockResolvedValue(job);
+  vi.mocked(api.transcript).mockResolvedValue({ kind: "plain", speakers: [], lines: [
+    { start: 3661.25, end: 3662.5, speaker: "Jörg", text: "Nicht 13, sondern 30 Grüße." },
+    { start: 3700, end: 3701, speaker: null, text: "Other words." },
+  ] });
+  const view = render(<Reader jobId={job.id} jobs={[job]}
+    onBack={vi.fn()} onRefresh={vi.fn()} />);
+  const search = await screen.findByPlaceholderText(/find in transcript/i);
+  fireEvent.change(search, { target: { value: "Grüße" } });
+
+  const matchingLine = view.container.querySelector('.ln[data-i="0"]') as HTMLElement;
+  const hiddenLine = view.container.querySelector('.ln[data-i="1"]') as HTMLElement;
+  expect(matchingLine.className).not.toContain("hidden");
+  expect(hiddenLine.className).toContain("hidden");
+  const audio = view.container.querySelector("audio") as HTMLAudioElement;
+  vi.spyOn(HTMLMediaElement.prototype, "play").mockResolvedValue(undefined);
+
+  fireEvent.click(matchingLine);
+  expect(audio.currentTime).toBeCloseTo(3661.25);
+
+  // A native <button>: Enter and Space activate it as a click in the web view.
+  const seekButton = screen.getByRole("button", { name: /seek to .*nicht 13, sondern 30 grüße/i });
+  expect(seekButton.tagName).toBe("BUTTON");
+  audio.currentTime = 0;
+  fireEvent.click(seekButton);
+  expect(audio.currentTime).toBeCloseTo(3661.25);
+});
+
+it("switches to a saved live draft and seeks through the speaker ribbon on long recordings", async () => {
+  const job = makeReaderJob({ duration: 90 * 60, outputs: [
+    { name: "meeting.live.json", label: "Live transcript (JSON)", rank: 9, size: 128 },
+  ] });
+  const final = { kind: "diarized" as const, speakers: ["A", "B"], lines: [
+    { start: 0, end: 300, speaker: "A", text: "Final opening." },
+    { start: 2700, end: 3000, speaker: "B", text: "Final middle." },
+    { start: 5100, end: 5400, speaker: "A", text: "Final ending." },
+  ] };
+  const draft = { kind: "draft" as const, speakers: [], lines: [
+    { start: 0, end: 301, speaker: null, text: "Live opening." },
+  ] };
+  vi.mocked(api.getJob).mockResolvedValue(job);
+  vi.mocked(api.transcript).mockImplementation((_id, version) =>
+    Promise.resolve(version === "draft" ? draft : final));
+  const view = render(<Reader jobId={job.id} jobs={[job]}
+    onBack={vi.fn()} onRefresh={vi.fn()} />);
+
+  fireEvent.click(await screen.findByRole("button", { name: "Live Draft" }));
+  expect(await screen.findByText("Live opening.")).toBeTruthy();
+  fireEvent.click(screen.getByRole("button", { name: "Final" }));
+  expect(await screen.findByText("Final middle.")).toBeTruthy();
+
+  const ribbon = view.container.querySelector('[role="slider"][aria-label="Speaker timeline"]') as HTMLElement;
+  expect(ribbon).toBeTruthy();
+  const middleTurn = ribbon.querySelector('[data-speaker="B"]') as HTMLElement;
+  expect(middleTurn.style.left).toBe("50%");
+
+  const audio = view.container.querySelector("audio") as HTMLAudioElement;
+  vi.spyOn(ribbon, "getBoundingClientRect").mockReturnValue({
+    x: 0, y: 0, left: 0, right: 600, top: 0, bottom: 12, width: 600, height: 12,
+    toJSON: () => ({}),
+  });
+  fireEvent.click(ribbon, { clientX: 300, clientY: 10 });
+  expect(audio.currentTime).toBe(2700);
+});
+
+it("opens the same transcription folder for the live draft and final transcript", async () => {
+  const job = makeReaderJob({ outputs: [
+    { name: "meeting.diarized.txt", label: "Speaker transcript", rank: 1, size: 80 },
+    { name: "meeting.live.json", label: "Live transcript (JSON)", rank: 9, size: 128 },
+  ] });
+  const final = { kind: "diarized" as const, speakers: ["Speaker 1"], lines: [
+    { start: 0, end: 2, speaker: "Speaker 1", text: "Final transcript." },
+  ] };
+  const draft = { kind: "draft" as const, file_name: "meeting.live.json", speakers: [], lines: [
+    { start: 0, end: 2, speaker: null, text: "Live draft." },
+  ] };
+  vi.mocked(api.getJob).mockResolvedValue(job);
+  vi.mocked(api.transcript).mockImplementation((_id, version) =>
+    Promise.resolve(version === "draft" ? draft : final));
+  const reveal = vi.spyOn(nativeBridge, "openOutputFolder").mockResolvedValue({ revealed: true });
+  render(<Reader jobId={job.id} jobs={[job]}
+    onBack={vi.fn()} onRefresh={vi.fn()} />);
+
+  fireEvent.click(await screen.findByRole("button", { name: "Live Draft" }));
+  expect(await screen.findByText("Live draft.")).toBeTruthy();
+  fireEvent.click(screen.getByRole("button", { name: "Open in Finder" }));
+
+  await waitFor(() => expect(reveal).toHaveBeenCalledWith(job.id));
+  fireEvent.click(screen.getByRole("button", { name: "Final" }));
+  expect(await screen.findByText("Final transcript.")).toBeTruthy();
+  fireEvent.click(screen.getByRole("button", { name: "Open in Finder" }));
+  await waitFor(() => expect(reveal).toHaveBeenCalledTimes(2));
+  expect(reveal).toHaveBeenLastCalledWith(job.id);
+});
+
+it("puts transcript tabs, search and Open in Finder in the reader toolbar", async () => {
+  const job = makeReaderJob({ outputs: [
+    { name: "meeting.diarized.txt", label: "Speaker transcript", rank: 1, size: 80 },
+    { name: "meeting.srt", label: "Subtitles", rank: 2, size: 40 },
+  ] });
+  vi.mocked(api.getJob).mockResolvedValue(job);
+  vi.mocked(api.transcript).mockResolvedValue({ kind: "diarized", speakers: [], lines: [
+    { start: 0, end: 1, speaker: null, text: "A transcript line." },
+  ] });
+  const view = render(<Reader jobId={job.id} jobs={[job]}
+    onBack={vi.fn()} onRefresh={vi.fn()} />);
+
+  const toolbar = await screen.findByRole("group", { name: "Transcript tools" });
+  expect(screen.getByRole("searchbox", { name: "Find in transcript" })).toBeTruthy();
+  expect(within(toolbar).getByRole("button", { name: "Open in Finder" })).toBeTruthy();
+  expect(toolbar.querySelector(".reader-export")).toBeNull();
+  expect(view.container.querySelector("a[download]")).toBeNull();
+  expect(screen.getByRole("button", { name: "Transcript" })).toBeTruthy();
+  expect(screen.getByRole("button", { name: "Brief" })).toBeTruthy();
+});
+
+it("keeps Open in Finder in the toolbar and keeps audio and search across tabs", async () => {
+  const job = makeReaderJob({ outputs: [
+    { name: "meeting.diarized.txt", label: "Speaker transcript", rank: 1, size: 80 },
+  ] });
+  vi.mocked(api.getJob).mockResolvedValue(job);
+  vi.mocked(api.transcript).mockResolvedValue({ kind: "diarized", speakers: [], lines: [
+    { start: 0, end: 1, speaker: null, text: "A transcript line." },
+  ] });
+  vi.mocked(api.getBrief).mockResolvedValue(null as never);
+  const view = render(<Reader jobId={job.id} jobs={[job]}
+    onBack={vi.fn()} onRefresh={vi.fn()} />);
+
+  const toolbar = await screen.findByRole("group", { name: "Transcript tools" });
+  expect(toolbar.contains(screen.getByRole("button", { name: "Open in Finder" }))).toBe(true);
+  expect(toolbar.querySelector(".reader-export")).toBeNull();
+  expect(screen.getByRole("heading", { name: "Transcript" })).toBeTruthy();
+  const audio = view.container.querySelector("audio");
+  fireEvent.change(screen.getByRole("searchbox", { name: "Find in transcript" }), { target: { value: "line" } });
+
+  const briefTab = screen.getByRole("button", { name: "Brief" });
+  briefTab.focus();
+  fireEvent.click(briefTab);
+  expect(screen.getByRole("heading", { name: "Meeting Brief" })).toBeTruthy();
+  expect(view.container.querySelector("audio")).toBe(audio);
+  expect(document.activeElement).toBe(briefTab);
+  expect(screen.queryByRole("searchbox", { name: "Find in transcript" })).toBeNull();
+
+  fireEvent.click(screen.getByRole("button", { name: "Transcript" }));
+  expect(view.container.querySelector("audio")).toBe(audio);
+  expect((screen.getByRole("searchbox", { name: "Find in transcript" }) as HTMLInputElement).value).toBe("line");
+});
+
+it("shows speaker rename failures inline and keeps the editor usable", async () => {
+  const job = makeReaderJob({ speakers: ["Speaker 1"] });
+  vi.mocked(api.getJob).mockResolvedValue(job);
+  vi.mocked(api.transcript).mockResolvedValue({
+    kind: "diarized", speakers: ["Speaker 1"], lines: [
+      { start: 0, end: 1, speaker: "Speaker 1", text: "Hello." },
+    ],
+  });
+  vi.mocked(api.renameSpeakers).mockRejectedValue(new Error("That speaker name is already used."));
+  const alert = vi.fn();
+  vi.stubGlobal("alert", alert);
+
+  render(<Reader jobId={job.id} jobs={[job]}
+    onBack={vi.fn()} onRefresh={vi.fn()} />);
+  fireEvent.click(await screen.findByRole("button", { name: "Speaker 1" }));
+  const editor = screen.getByRole("textbox", { name: "Rename Speaker 1" });
+  fireEvent.change(editor, { target: { value: "Jörg" } });
+  fireEvent.keyDown(editor, { key: "Enter" });
+
+  expect((await screen.findByRole("alert")).textContent)
+    .toContain("That speaker name is already used.");
+  expect(alert).not.toHaveBeenCalled();
+  expect(await screen.findByRole("button", { name: "Speaker 1" })).toBeTruthy();
+});
+
+it("marks stale briefs and regenerates only after an explicit request", async () => {
+  const job = makeReaderJob();
+  vi.mocked(api.getJob).mockResolvedValue(job);
+  vi.mocked(api.transcript).mockResolvedValue({ kind: "plain", speakers: [], lines: [
+    { start: 0, end: 1, speaker: null, text: "Transcript text." },
+  ] });
+  vi.mocked(api.getBrief).mockResolvedValue(makeBrief("Older meeting brief", "stale"));
+  vi.mocked(api.generateBrief).mockResolvedValue(makeBrief("Updated meeting brief"));
+  const view = render(<Reader jobId={job.id} jobs={[job]}
+    onBack={vi.fn()} onRefresh={vi.fn()} />);
+
+  fireEvent.click(await screen.findByRole("button", { name: "Brief" }));
+  expect(await screen.findByText("This brief uses an older transcript. Regenerate to update it.")).toBeTruthy();
+  expect(screen.getByText("Older meeting brief")).toBeTruthy();
+  expect(api.generateBrief).not.toHaveBeenCalled();
+
+  fireEvent.click(screen.getByRole("button", { name: "Regenerate brief" }));
+
+  expect(api.generateBrief).toHaveBeenCalledWith(job.id, "protocol", "auto");
+  expect(await screen.findByText("Updated meeting brief")).toBeTruthy();
+  expect(view.container.textContent).not.toContain("This brief uses an older transcript.");
+});
+
+it("explains unverified legacy briefs and leaves them readable", async () => {
+  const job = makeReaderJob();
+  vi.mocked(api.getJob).mockResolvedValue(job);
+  vi.mocked(api.transcript).mockResolvedValue({ kind: "plain", speakers: [], lines: [
+    { start: 0, end: 1, speaker: null, text: "Transcript text." },
+  ] });
+  vi.mocked(api.getBrief).mockResolvedValue(makeBrief("Legacy meeting brief", "unknown"));
+  const view = render(<Reader jobId={job.id} jobs={[job]}
+    onBack={vi.fn()} onRefresh={vi.fn()} />);
+
+  fireEvent.click(await screen.findByRole("button", { name: "Brief" }));
+
+  expect(await screen.findByText("Transcript source could not be verified.")).toBeTruthy();
+  expect(screen.getByText("Legacy meeting brief")).toBeTruthy();
+  expect(view.container.textContent).not.toContain("older transcript");
+});
+
+it("does not show another version's brief while the selected version loads", async () => {
+  const first = makeReaderJob({ id: "first-version", retry_of: null });
+  const second = makeReaderJob({ id: "second-version", retry_of: first.id, created_at: 2 });
+  vi.mocked(api.getJob).mockImplementation(async (id) => id === first.id ? first : second);
+  vi.mocked(api.transcript).mockImplementation(async (id) => ({ kind: "plain", speakers: [], lines: [
+    { start: 0, end: 1, speaker: null, text: `${id} transcript.` },
+  ] }));
+  let finishFirst: ((brief: Brief | null) => void) | undefined;
+  let finishSecond: ((brief: Brief | null) => void) | undefined;
+  vi.mocked(api.getBrief).mockImplementation((id) => new Promise((resolve) => {
+    if (id === first.id) finishFirst = resolve;
+    else finishSecond = resolve;
+  }));
+
+  const view = render(<Reader jobId={first.id} jobs={[first, second]}
+    onBack={vi.fn()} onRefresh={vi.fn()} />);
+  fireEvent.click(await screen.findByRole("button", { name: "Brief" }));
+  await waitFor(() => expect(finishFirst).toBeDefined());
+  view.rerender(<Reader jobId={second.id} jobs={[first, second]}
+    onBack={vi.fn()} onRefresh={vi.fn()} />);
+  await waitFor(() => expect(finishSecond).toBeDefined());
+
+  finishSecond?.(makeBrief("Second version brief"));
+  expect(await screen.findByText("Second version brief")).toBeTruthy();
+  finishFirst?.(makeBrief("First version brief"));
+
+  await waitFor(() => expect(screen.queryByText("First version brief")).toBeNull());
+  expect(screen.getByText("Second version brief")).toBeTruthy();
+});
+
+it("shows the empty brief action without importing a sibling's brief", async () => {
+  const first = makeReaderJob({ id: "first-version", retry_of: null });
+  const second = makeReaderJob({ id: "second-version", retry_of: first.id, created_at: 2 });
+  vi.mocked(api.getJob).mockImplementation(async (id) => id === first.id ? first : second);
+  vi.mocked(api.transcript).mockResolvedValue({ kind: "plain", speakers: [], lines: [
+    { start: 0, end: 1, speaker: null, text: "Transcript text." },
+  ] });
+  vi.mocked(api.getBrief).mockImplementation(async (id) => id === first.id
+    ? makeBrief("First version brief") : null);
+  const view = render(<Reader jobId={first.id} jobs={[first, second]}
+    onBack={vi.fn()} onRefresh={vi.fn()} />);
+  fireEvent.click(await screen.findByRole("button", { name: "Brief" }));
+  expect(await screen.findByText("First version brief")).toBeTruthy();
+
+  view.rerender(<Reader jobId={second.id} jobs={[first, second]}
+    onBack={vi.fn()} onRefresh={vi.fn()} />);
+
+  expect(await screen.findByText("No brief yet. Generate one from the transcript and the speaker labels above.")).toBeTruthy();
+  expect(screen.queryByText("First version brief")).toBeNull();
+  expect(api.generateBrief).not.toHaveBeenCalled();
+});
+
+it("refreshes brief staleness after a speaker rename while the brief tab is open", async () => {
+  const job = makeReaderJob({ speakers: ["Speaker 1"] });
+  vi.mocked(api.getJob).mockResolvedValue(job);
+  vi.mocked(api.transcript).mockResolvedValue({ kind: "diarized", speakers: ["Speaker 1"], lines: [
+    { start: 0, end: 1, speaker: "Speaker 1", text: "Transcript text." },
+  ] });
+  vi.mocked(api.getBrief)
+    .mockResolvedValueOnce(makeBrief("Current brief"))
+    .mockResolvedValueOnce(makeBrief("Current brief", "stale"));
+  vi.mocked(api.renameSpeakers).mockResolvedValue({ ok: true, speakers: ["Jörg"] });
+  render(<Reader jobId={job.id} jobs={[job]}
+    onBack={vi.fn()} onRefresh={vi.fn()} />);
+
+  fireEvent.click(await screen.findByRole("button", { name: "Brief" }));
+  expect(await screen.findByText("Current brief")).toBeTruthy();
+  fireEvent.click(screen.getByRole("button", { name: "Speaker 1" }));
+  const editor = screen.getByRole("textbox", { name: "Rename Speaker 1" });
+  fireEvent.change(editor, { target: { value: "Jörg" } });
+  fireEvent.keyDown(editor, { key: "Enter" });
+
+  expect(await screen.findByText("This brief uses an older transcript. Regenerate to update it.")).toBeTruthy();
+  expect(api.getBrief).toHaveBeenCalledTimes(2);
+  expect(api.generateBrief).not.toHaveBeenCalled();
+});
+
+function speakerTranscript(edits = false) {
+  return { kind: "diarized" as const, speakers: ["Speaker 1", "Speaker 2"], speaker_edits: edits, lines: [
+    { start: 0, end: 1, speaker: "Speaker 1", text: "First.", index: 0 },
+    { start: 1, end: 2, speaker: "Speaker 2", text: "Second.", index: 1 },
+  ] };
+}
+
+async function renderSpeakerReader(edits = false) {
+  const job = makeReaderJob({ speakers: ["Speaker 1", "Speaker 2"] });
+  vi.mocked(api.getJob).mockResolvedValue(job);
+  vi.mocked(api.transcript).mockResolvedValue(speakerTranscript(edits));
+  render(<Reader jobId={job.id} jobs={[job]} onBack={vi.fn()} onRefresh={vi.fn()} />);
+  await screen.findByText("First.");
+  return job;
+}
+
+function typeNewName(from: string, to: string) {
+  fireEvent.click(screen.getByRole("button", { name: from }));
+  const editor = screen.getByRole("textbox", { name: `Rename ${from}` });
+  fireEvent.change(editor, { target: { value: to } });
+  fireEvent.keyDown(editor, { key: "Enter" });
+}
+
+it("asks before merging a speaker into another and merges on confirm", async () => {
+  const job = await renderSpeakerReader();
+  vi.mocked(api.renameSpeakers).mockResolvedValue({ ok: true, speakers: ["Speaker 2"] });
+  const confirm = vi.spyOn(window, "confirm").mockReturnValue(true);
+  typeNewName("Speaker 1", "Speaker 2");
+  await waitFor(() => expect(api.renameSpeakers).toHaveBeenCalledWith(job.id, { "Speaker 1": "Speaker 2" }, true));
+  expect(confirm.mock.calls[0][0]).toMatch(/Merge Speaker 1 into Speaker 2\?/);
+});
+
+it("changes nothing when the merge is cancelled", async () => {
+  await renderSpeakerReader();
+  vi.spyOn(window, "confirm").mockReturnValue(false);
+  typeNewName("Speaker 1", "Speaker 2");
+  await Promise.resolve();
+  expect(api.renameSpeakers).not.toHaveBeenCalled();
+});
+
+it("renames without merge flag when the name is new", async () => {
+  const job = await renderSpeakerReader();
+  vi.mocked(api.renameSpeakers).mockResolvedValue({ ok: true, speakers: ["Anna", "Speaker 2"] });
+  typeNewName("Speaker 1", "Anna");
+  await waitFor(() => expect(api.renameSpeakers).toHaveBeenCalledWith(job.id, { "Speaker 1": "Anna" }, false));
+});
+
+it("moves one line to another speaker without seeking", async () => {
+  const job = await renderSpeakerReader();
+  vi.mocked(api.setLineSpeaker).mockResolvedValue({ ok: true, speakers: ["Speaker 1", "Speaker 2"] });
+  // Clicking anywhere else closes the menu without changing the speaker.
+  fireEvent.click(screen.getAllByRole("button", { name: "Change speaker for this line" })[0]);
+  expect(screen.getByRole("menu", { name: "Speakers" })).toBeTruthy();
+  fireEvent.pointerDown(document.body);
+  expect(screen.queryByRole("menu", { name: "Speakers" })).toBeNull();
+
+  fireEvent.click(screen.getAllByRole("button", { name: "Change speaker for this line" })[0]);
+  fireEvent.click(screen.getByRole("menuitem", { name: "Speaker 2" }));
+  await waitFor(() => expect(api.setLineSpeaker).toHaveBeenCalledWith(job.id, 0, "Speaker 2"));
+});
+
+it("offers a new speaker for a line", async () => {
+  const job = await renderSpeakerReader();
+  vi.mocked(api.setLineSpeaker).mockResolvedValue({ ok: true, speakers: [] });
+  vi.spyOn(window, "prompt").mockReturnValue(" Maya ");
+  fireEvent.click(screen.getAllByRole("button", { name: "Change speaker for this line" })[1]);
+  fireEvent.click(screen.getByRole("menuitem", { name: "New speaker…" }));
+  await waitFor(() => expect(api.setLineSpeaker).toHaveBeenCalledWith(job.id, 1, "Maya"));
+});
+
+it("shows Reset speakers only after edits and confirms before resetting", async () => {
+  await renderSpeakerReader(false);
+  expect(screen.queryByRole("button", { name: "Reset speakers" })).toBeNull();
+  cleanup();
+  const job = await renderSpeakerReader(true);
+  vi.mocked(api.resetSpeakers).mockResolvedValue({ ok: true, speakers: [] });
+  const confirm = vi.spyOn(window, "confirm").mockReturnValueOnce(false).mockReturnValueOnce(true);
+  fireEvent.click(screen.getByRole("button", { name: "Reset speakers" }));
+  await Promise.resolve();
+  expect(api.resetSpeakers).not.toHaveBeenCalled();
+  fireEvent.click(screen.getByRole("button", { name: "Reset speakers" }));
+  await waitFor(() => expect(api.resetSpeakers).toHaveBeenCalledWith(job.id));
+  expect(confirm).toHaveBeenCalledTimes(2);
+});
+
+it("keeps speaker color slots through renames, merges and new speakers", async () => {
+  const { speakerColors } = await import("./Reader");
+  let slots = speakerColors(new Map(), ["Speaker 1", "Speaker 2"]);
+  expect([...slots]).toEqual([["Speaker 1", 0], ["Speaker 2", 1]]);
+  // Line 1 moves to a new speaker who now appears first: nobody else changes color.
+  slots = speakerColors(slots, ["Speaker 3", "Speaker 2", "Speaker 1"]);
+  expect(slots.get("Speaker 1")).toBe(0);
+  expect(slots.get("Speaker 2")).toBe(1);
+  expect(slots.get("Speaker 3")).toBe(2);
+  // Merge Speaker 3 back: its slot is freed, the others keep theirs.
+  slots = speakerColors(slots, ["Speaker 1", "Speaker 2"]);
+  expect([...slots.values()]).toEqual([0, 1]);
+  // A later new speaker reuses the lowest free slot.
+  expect(speakerColors(slots, ["Speaker 1", "Speaker 2", "Ana"]).get("Ana")).toBe(2);
+});
+
+it("shows a note instead of the player when the retention setting deleted the audio", async () => {
+  const job = makeReaderJob({ audio_deleted_at: 1_700_000_000, retryable: false });
+  vi.mocked(api.getJob).mockResolvedValue(job);
+  vi.mocked(api.transcript).mockResolvedValue({ kind: "none", lines: [], speakers: [] });
+  const { container } = render(<Reader jobId={job.id} jobs={[job]} onBack={vi.fn()} onRefresh={vi.fn()} />);
+  expect(await screen.findByText("Audio deleted by your retention setting.")).toBeTruthy();
+  expect(container.querySelector("audio")).toBeNull();
+});
+
+it("sends the chosen brief template, remembers it, and renders a sections brief", async () => {
+  const job = makeReaderJob();
+  vi.mocked(api.getJob).mockResolvedValue(job);
+  vi.mocked(api.transcript).mockResolvedValue({ kind: "plain", speakers: [], lines: [
+    { start: 0, end: 1, speaker: null, text: "Transcript text." },
+  ] });
+  vi.mocked(api.getBrief).mockResolvedValue(null);
+  vi.mocked(api.listBriefTemplates).mockResolvedValue({ templates: [
+    { id: "protocol", name: "Meeting protocol", prompt: "", builtin: true },
+    { id: "stand-up", name: "Stand-up", prompt: "", builtin: true },
+  ] });
+  vi.mocked(api.generateBrief).mockResolvedValue({
+    ...makeBrief("Standup"), schema: "brief/sections-v1", template: { id: "stand-up", name: "Stand-up" },
+    sections: [{ title: "Blockers", items: ["Waiting on infra"] }, { title: "Done", items: [] }],
+  });
+  const remember = vi.fn();
+  render(<Reader jobId={job.id} jobs={[job]} onBriefTemplate={remember}
+    onBack={vi.fn()} onRefresh={vi.fn()} />);
+
+  fireEvent.click(await screen.findByRole("button", { name: "Brief" }));
+  const select = await screen.findByLabelText("Template");
+  await screen.findByRole("option", { name: "Stand-up" });
+  fireEvent.change(select, { target: { value: "stand-up" } });
+  expect(remember).toHaveBeenCalledWith("stand-up");
+  expect(api.generateBrief).not.toHaveBeenCalled();   // picking a template never generates
+  fireEvent.click(screen.getByRole("button", { name: "Generate brief" }));
+
+  expect(api.generateBrief).toHaveBeenCalledWith(job.id, "stand-up", "auto");
+  expect(await screen.findByText("Waiting on infra")).toBeTruthy();
+  expect(screen.getByRole("heading", { name: "Blockers" })).toBeTruthy();
+  expect(screen.getByRole("heading", { name: "Done" })).toBeTruthy();
+
+  // A template saved in Settings shows up without leaving the Brief tab.
+  vi.mocked(api.listBriefTemplates).mockResolvedValue({ templates: [
+    { id: "protocol", name: "Meeting protocol", prompt: "", builtin: true },
+    { id: "retro", name: "Retro", prompt: "", builtin: false },
+  ] });
+  window.dispatchEvent(new Event("brief-templates-changed"));
+  expect(await screen.findByRole("option", { name: "Retro" })).toBeTruthy();
+});
+
+function slotOf(element: Element | null) {
+  return /slot-(\d)/.exec(element?.closest("[class*='slot-']")?.className ?? "")?.[1];
+}
+
+it("colours line names and chips with the ribbon's slots, stable through a rename", async () => {
+  const job = makeReaderJob({ speakers: ["Ann", "Ben"] });
+  vi.mocked(api.getJob).mockResolvedValue(job);
+  const lines = (a: string) => [
+    { start: 0, end: 10, speaker: a, text: "One." },
+    { start: 10, end: 20, speaker: "Ben", text: "Two." },
+    { start: 20, end: 30, speaker: a, text: "Three." },
+  ];
+  vi.mocked(api.transcript).mockResolvedValueOnce({ kind: "diarized", speakers: ["Ann", "Ben"], lines: lines("Ann") });
+  vi.mocked(api.transcript).mockResolvedValue({ kind: "diarized", speakers: ["Jörg", "Ben"], lines: lines("Jörg") });
+  vi.mocked(api.renameSpeakers).mockResolvedValue({ ok: true, speakers: ["Jörg", "Ben"] });
+
+  const { container } = render(<Reader jobId={job.id} jobs={[job]}
+    onBack={vi.fn()} onRefresh={vi.fn()} />);
+  const chip = await screen.findByRole("button", { name: "Ann" });
+  const ribbon = () => [...container.querySelectorAll(".speaker-turn")]
+    .map((turn) => /speaker-turn--(\d)/.exec(turn.className)?.[1]);
+  const names = () => [...container.querySelectorAll(".ln .who")].map(slotOf);
+
+  expect(names()).toEqual(ribbon());
+  expect(names()).toEqual(["0", "1", "0"]);
+  expect(slotOf(chip)).toBe("0");
+  expect(chip.querySelector(".dot")?.getAttribute("aria-hidden")).toBe("true");
+  expect(slotOf(screen.getByRole("button", { name: "Ben" }))).toBe("1");
+
+  fireEvent.click(chip);
+  const editor = screen.getByRole("textbox", { name: "Rename Ann" });
+  fireEvent.change(editor, { target: { value: "Jörg" } });
+  fireEvent.keyDown(editor, { key: "Enter" });
+
+  expect(slotOf(await screen.findByRole("button", { name: "Jörg" }))).toBe("0");
+  expect(names()).toEqual(["0", "1", "0"]);
+  expect(ribbon()).toEqual(["0", "1", "0"]);
+});
+
+it("reuses the four colours in order for a fifth speaker, everywhere alike", async () => {
+  const job = makeReaderJob({ speakers: ["A", "B", "C", "D", "E"] });
+  vi.mocked(api.getJob).mockResolvedValue(job);
+  vi.mocked(api.transcript).mockResolvedValue({
+    kind: "diarized", speakers: ["A", "B", "C", "D", "E"],
+    lines: ["A", "B", "C", "D", "E"].map((speaker, i) => ({ start: i * 10, end: i * 10 + 10, speaker, text: speaker })),
+  });
+  const { container } = render(<Reader jobId={job.id} jobs={[job]}
+    onBack={vi.fn()} onRefresh={vi.fn()} />);
+  await screen.findByRole("button", { name: "E" });
+
+  expect([...container.querySelectorAll(".ln .who")].map(slotOf)).toEqual(["0", "1", "2", "3", "0"]);
+  expect([...container.querySelectorAll(".speaker-turn")]
+    .map((turn) => /speaker-turn--(\d)/.exec(turn.className)?.[1]))
+    .toEqual(["0", "1", "2", "3", "4"].map((slot) => String(Number(slot) % 4)));
+});
+
+it("transcribes again with the shared model", async () => {
+  const job = makeReaderJob({ retryable: true });
+  vi.mocked(api.getJob).mockResolvedValue(job);
+  vi.mocked(api.transcript).mockResolvedValue({ kind: "plain", speakers: [], lines: [
+    { start: 0, end: 1, speaker: null, text: "Text." }] });
+  vi.mocked(api.retryJob).mockResolvedValue({ ...job, id: "new-version" });
+  const onOpenJob = vi.fn();
+  render(<Reader jobId={job.id} jobs={[job]} onBack={vi.fn()}
+    onRefresh={vi.fn()} onOpenJob={onOpenJob} />);
+
+  fireEvent.click(await screen.findByRole("button", { name: "Transcribe again" }));
+
+  await waitFor(() => expect(api.retryJob).toHaveBeenCalledWith(job.id));
+  expect(onOpenJob).toHaveBeenCalledWith("new-version");
+});
+
+it("hides Transcribe again when the audio is gone; the note says why", async () => {
+  const job = makeReaderJob({ retryable: false, audio_deleted_at: 5 });
+  vi.mocked(api.getJob).mockResolvedValue(job);
+  vi.mocked(api.transcript).mockResolvedValue({ kind: "plain", speakers: [], lines: [
+    { start: 0, end: 1, speaker: null, text: "Text." }] });
+  render(<Reader jobId={job.id} jobs={[job]} onBack={vi.fn()} onRefresh={vi.fn()} />);
+
+  expect(await screen.findByText("Audio deleted by your retention setting.")).toBeTruthy();
+  expect(screen.queryByRole("button", { name: "Transcribe again" })).toBeNull();
+  expect(screen.queryByRole("button", { name: /run transcription again|retry from saved audio/i })).toBeNull();
+});
+
+const polishFinal = { kind: "diarized" as const, speakers: ["A"], lines: [
+  { start: 0, end: 2, speaker: "A", text: "um hello there", index: 0 },
+] };
+const polishedCopy = { ...polishFinal, kind: "polished" as const, lines: [
+  { start: 0, end: 2, speaker: "A", text: "Hello there.", index: 0 },
+] };
+
+function mockPolish(polished: typeof polishedCopy | null) {
+  vi.mocked(api.transcript).mockImplementation((_id, version) => Promise.resolve(
+    version === "polished"
+      ? (polished ?? { kind: "none" as const, lines: [], speakers: [] })
+      : polishFinal));
+}
+
+it("offers Polish transcript, then Polish again once a polished copy exists", async () => {
+  const job = makeReaderJob({ origin: "upload" });
+  vi.mocked(api.getJob).mockResolvedValue(job);
+  mockPolish(null);
+  const first = render(<Reader jobId={job.id} jobs={[job]} onBack={vi.fn()} onRefresh={vi.fn()} />);
+  expect(await screen.findByRole("button", { name: "Polish transcript" })).toBeTruthy();
+  expect(screen.queryByRole("button", { name: "Polished" })).toBeNull();
+  first.unmount();
+
+  mockPolish(polishedCopy);
+  const withFile = makeReaderJob({ origin: "upload", outputs: [
+    { name: "meeting.polished.json", label: "Polished transcript (JSON)", rank: 10, size: 9 }] });
+  vi.mocked(api.getJob).mockResolvedValue(withFile);
+  render(<Reader jobId={job.id} jobs={[withFile]} onBack={vi.fn()} onRefresh={vi.fn()} />);
+  expect(await screen.findByRole("button", { name: "Polish again" })).toBeTruthy();
+  expect(screen.getByRole("button", { name: "Original" })).toBeTruthy();
+});
+
+it("shows Polishing from the polled job flag and disables the button", async () => {
+  const job = makeReaderJob({ origin: "upload" });
+  vi.mocked(api.getJob).mockResolvedValue(job);
+  mockPolish(null);
+  render(<Reader jobId={job.id} jobs={[{ ...job, polish_generating: true }]}
+    onBack={vi.fn()} onRefresh={vi.fn()} />);
+  const button = await screen.findByRole("button", { name: "Polishing…" }) as HTMLButtonElement;
+  expect(button.disabled).toBe(true);
+  expect(screen.getByRole("status").textContent).toMatch(/Polishing/);
+});
+
+it("adds the Original and Polished toggle after success and keeps the selected version", async () => {
+  const job = makeReaderJob({ origin: "upload" });
+  vi.mocked(api.getJob).mockResolvedValue(job);
+  mockPolish(null);
+  vi.mocked(api.polishTranscript).mockResolvedValue(polishedCopy);
+  render(<Reader jobId={job.id} jobs={[job]} onBack={vi.fn()} onRefresh={vi.fn()} />);
+
+  fireEvent.click(await screen.findByRole("button", { name: "Polish transcript" }));
+  const polished = await screen.findByRole("button", { name: "Polished" });
+  expect(screen.getByText("um hello there")).toBeTruthy();
+  expect(screen.getByRole("button", { name: "Original" }).getAttribute("aria-pressed")).toBe("true");
+  expect(screen.getByLabelText("Transcript state").textContent).toContain("Original");
+  fireEvent.click(polished);
+  expect(await screen.findByText("Hello there.")).toBeTruthy();
+  expect(screen.getByLabelText("Transcript state").textContent).toContain("Polished");
+});
+
+it("keeps the original visible and shows the error when polishing fails", async () => {
+  const job = makeReaderJob({ origin: "upload" });
+  vi.mocked(api.getJob).mockResolvedValue(job);
+  mockPolish(null);
+  vi.mocked(api.polishTranscript).mockRejectedValue(new Error("Ollama is not running"));
+  render(<Reader jobId={job.id} jobs={[job]} onBack={vi.fn()} onRefresh={vi.fn()} />);
+
+  fireEvent.click(await screen.findByRole("button", { name: "Polish transcript" }));
+  expect((await screen.findByRole("alert")).textContent).toBe("Ollama is not running");
+  expect(screen.getByText("um hello there")).toBeTruthy();
+  expect(screen.queryByRole("button", { name: "Polished" })).toBeNull();
+});
+
+it("sends one polish request for a double click", async () => {
+  const job = makeReaderJob({ origin: "upload" });
+  vi.mocked(api.getJob).mockResolvedValue(job);
+  mockPolish(null);
+  vi.mocked(api.polishTranscript).mockClear();
+  vi.mocked(api.polishTranscript).mockReturnValue(new Promise(() => {}));
+  render(<Reader jobId={job.id} jobs={[job]} onBack={vi.fn()} onRefresh={vi.fn()} />);
+
+  const button = await screen.findByRole("button", { name: "Polish transcript" });
+  fireEvent.click(button);
+  fireEvent.click(button);
+  expect(api.polishTranscript).toHaveBeenCalledTimes(1);
+});
+
+async function openBriefTab(brief: Brief | null, overrides: Partial<Job> = {}, props: Record<string, unknown> = {}) {
+  const job = makeReaderJob(overrides);
+  vi.mocked(api.getJob).mockResolvedValue(job);
+  vi.mocked(api.transcript).mockResolvedValue({ kind: "plain", speakers: [], lines: [
+    { start: 0, end: 1, speaker: null, text: "Transcript text." },
+  ] });
+  vi.mocked(api.getBrief).mockResolvedValue(brief);
+  render(<Reader jobId={job.id} jobs={[job]} onBack={vi.fn()} onRefresh={vi.fn()} {...props} />);
+  return job;
+}
+
+const sectionsBrief = (): Brief => ({
+  ...makeBrief("Standup"), schema: "brief/sections-v1", template: { id: "stand-up", name: "Stand-up" },
+  sections: [{ title: "Blockers", items: ["Waiting on infra"] }, { title: "Done", items: ["Shipped it"] }],
+});
+
+it("sends the chosen brief language and never generates on a choice change", async () => {
+  const job = await openBriefTab(null);
+  vi.mocked(api.generateBrief).mockResolvedValue(sectionsBrief());
+  fireEvent.click(await screen.findByRole("button", { name: "Brief" }));
+  const language = await screen.findByLabelText("Brief language");
+  expect((language as HTMLSelectElement).selectedOptions[0].textContent).toBe("Same as the transcript");
+  fireEvent.change(language, { target: { value: "de" } });
+  expect(api.generateBrief).not.toHaveBeenCalled();
+  fireEvent.click(screen.getByRole("button", { name: "Generate brief" }));
+  expect(api.generateBrief).toHaveBeenCalledWith(job.id, "protocol", "de");
+  expect(await screen.findByText("Template used: Stand-up")).toBeTruthy();
+});
+
+it("lists brief lines that may have lost a negation", async () => {
+  await openBriefTab(null);
+  vi.mocked(api.generateBrief).mockResolvedValue({ ...sectionsBrief(), negation_warnings: ["Shipping is on Monday."] });
+  fireEvent.click(await screen.findByRole("button", { name: "Brief" }));
+  fireEvent.click(await screen.findByRole("button", { name: "Generate brief" }));
+  expect(await screen.findByText(/may have lost a “not”/)).toBeTruthy();
+  expect(screen.getAllByText("Shipping is on Monday.").length).toBeGreaterThan(0);
+});
+
+it("offers Manage templates and returns with the picker focused on the chosen template", async () => {
+  vi.mocked(api.listBriefTemplates).mockResolvedValue({ templates: [
+    { id: "protocol", name: "Meeting protocol", prompt: "", builtin: true },
+    { id: "retro", name: "Retro", prompt: "", builtin: false },
+  ] });
+  const manage = vi.fn();
+  await openBriefTab(null, {}, { openBrief: true, briefTemplate: "retro", onManageTemplates: manage });
+  const picker = await screen.findByLabelText("Template") as HTMLSelectElement;
+  await screen.findByRole("option", { name: "Retro" });
+  await waitFor(() => expect(document.activeElement).toBe(picker));
+  expect(picker.value).toBe("retro");
+  expect(api.generateBrief).not.toHaveBeenCalled();
+  fireEvent.click(screen.getByRole("button", { name: "Manage templates" }));
+  expect(manage).toHaveBeenCalled();
+});
+
+it("searches the brief, hiding sections that do not match", async () => {
+  await openBriefTab(sectionsBrief());
+  fireEvent.click(await screen.findByRole("button", { name: "Brief" }));
+  const find = await screen.findByRole("searchbox", { name: "Find in brief" });
+  fireEvent.change(find, { target: { value: "infra" } });
+  expect(screen.getByRole("heading", { name: "Blockers" })).toBeTruthy();
+  expect(screen.queryByRole("heading", { name: "Done" })).toBeNull();   // hidden sections leave the accessibility tree
+  expect(screen.queryByText("No matches. Try a different search.")).toBeNull();
+  fireEvent.change(find, { target: { value: "zzz" } });
+  expect(await screen.findByText("No matches. Try a different search.")).toBeTruthy();
+});
+
+it("copies the saved brief text and reports failure clearly", async () => {
+  const outputs = [{ name: "meeting.brief.md", label: "Meeting brief", rank: 0, size: 60 }];
+  const job = await openBriefTab(sectionsBrief(), { outputs });
+  vi.mocked(api.fileText).mockResolvedValue({ text: "# Standup brief" });
+  const writeText = vi.fn().mockResolvedValue(undefined);
+  Object.defineProperty(navigator, "clipboard", { value: { writeText }, configurable: true });
+  fireEvent.click(await screen.findByRole("button", { name: "Brief" }));
+  fireEvent.click(await screen.findByRole("button", { name: "Copy brief" }));
+  expect(await screen.findByText("Brief copied.")).toBeTruthy();
+  expect(api.fileText).toHaveBeenCalledWith(job.id, "meeting.brief.md");
+  expect(writeText).toHaveBeenCalledWith("# Standup brief");
+
+  writeText.mockRejectedValue(new Error("denied"));
+  fireEvent.click(screen.getByRole("button", { name: "Copy brief" }));
+  expect(await screen.findByText(/Could not copy the brief/)).toBeTruthy();
+});
+
+it("explains a recording with no speech and offers no Brief or Polish", async () => {
+  const job = makeReaderJob({ no_speech: true });
+  vi.mocked(api.getJob).mockResolvedValue(job);
+  vi.mocked(api.transcript).mockResolvedValue({ kind: "none", lines: [], speakers: [] });
+
+  render(<Reader jobId={job.id} jobs={[job]} onBack={vi.fn()} onRefresh={vi.fn()} />);
+
+  expect(await screen.findByText("No speech was detected in this recording. The audio is saved.")).toBeTruthy();
+  expect(screen.queryByRole("button", { name: /brief/i })).toBeNull();
+  expect(screen.queryByRole("button", { name: /polish/i })).toBeNull();
+});
+
+it("says why a transcript has no speaker labels while the download is missing", async () => {
+  const job = makeReaderJob({ id: "no-labels", status: "done", mode: "transcribe" });
+  vi.mocked(api.getJob).mockResolvedValue(job);
+  vi.mocked(api.transcript).mockResolvedValue({ kind: "none", lines: [], speakers: [] });
+
+  const view = render(<Reader jobId={job.id} jobs={[job]} onBack={vi.fn()} onRefresh={vi.fn()} speakerPackMissing />);
+  expect(await screen.findByText(/Download speaker labels from Home/)).toBeTruthy();
+
+  view.rerender(<Reader jobId={job.id} jobs={[job]} onBack={vi.fn()} onRefresh={vi.fn()} />);
+  expect(screen.queryByText(/Download speaker labels from Home/)).toBeNull();
+});

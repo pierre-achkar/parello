@@ -1,0 +1,54 @@
+import type { ModelPreparation } from "../types";
+
+// Adapted from Handy's download-state priority and unknown-rate handling:
+// cjpais/Handy src/lib/models/downloadState.ts @ 7bfb2e2c934b798bcf6e3627653aed2439996f89.
+
+export type PreparationDisplay = {
+  label: string;
+  busy: boolean;
+  canCancel: boolean;
+  canRetry: boolean;
+  fraction: number | null;
+  etaSeconds: number | null;
+};
+
+const PHASE_LABELS: Partial<Record<NonNullable<ModelPreparation["phase"]>, string>> = {
+  connecting: "Connecting…",
+  downloading: "Downloading model…",
+  checking: "Verifying model files…",
+  cancelling: "Cancelling…",
+};
+
+export function isPreparationBusy(value: ModelPreparation | null | undefined): boolean {
+  if (!value || value.status !== "downloading") return false;
+  return value.phase !== "cancelled" && value.phase !== "failed" && value.phase !== "ready";
+}
+
+export function projectPreparation(value: ModelPreparation): PreparationDisplay {
+  const busy = isPreparationBusy(value);
+  const downloaded = value.downloaded_bytes;
+  const total = value.total_bytes;
+  const rate = value.bytes_per_sec;
+  const hasMeasuredSize = typeof downloaded === "number" && Number.isFinite(downloaded)
+    && downloaded >= 0 && typeof total === "number" && Number.isFinite(total) && total > 0;
+  const fraction = hasMeasuredSize ? Math.min(1, Math.max(0, downloaded / total)) : null;
+  const etaSeconds = hasMeasuredSize && typeof rate === "number" && Number.isFinite(rate) && rate > 0
+    ? Math.max(0, (total - downloaded) / rate)
+    : null;
+
+  let label = value.phase ? PHASE_LABELS[value.phase] ?? "Not prepared" : "Not prepared";
+  if (value.status === "ready" || value.phase === "ready") label = "Ready";
+  else if (value.status === "failed" || value.phase === "failed") label = "Preparation failed";
+  else if (value.phase === "cancelled") label = "Cancelled";
+  else if (busy && !value.phase) label = "Preparing model…";
+  else if (value.status === "downloading" && (!value.phase || !PHASE_LABELS[value.phase])) label = "Preparing model…";
+
+  return {
+    label,
+    busy,
+    canCancel: busy && Boolean(value.request_id) && value.phase !== "cancelling",
+    canRetry: value.status === "failed" || value.phase === "cancelled",
+    fraction,
+    etaSeconds,
+  };
+}

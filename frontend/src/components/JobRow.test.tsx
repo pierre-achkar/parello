@@ -1,0 +1,77 @@
+import { cleanup, render, screen, waitFor } from "@testing-library/react";
+import userEvent from "@testing-library/user-event";
+import { afterEach, expect, it, vi } from "vitest";
+
+import type { Job } from "../types";
+import { metaLine } from "../format";
+import { JobRow } from "./JobRow";
+
+afterEach(cleanup);
+
+function job(overrides: Partial<Job>): Job {
+  return {
+    id: "meeting-1", filename: "sync.wav", title: "Product sync", mode: "transcribe",
+    language: "en", detected_language: null, transcript_language: null, num_speakers: null, status: "running",
+    stage: "transcribing", stage_label: "Transcribing", indeterminate: false, error: null,
+    duration: null, speakers: [], created_at: 1, elapsed: 1, eta: null, progress: 0.42,
+    outputs: [], cancellable: true, retryable: false, retry_of: null, brief_generating: false,
+    origin: "upload", asr_backend: null, asr_model: null, diarization_model: null,
+    live_backend: null, live_model: null,
+    ...overrides,
+  } as Job;
+}
+
+it("shows real progress and lets the user cancel an active meeting", async () => {
+  const user = userEvent.setup();
+  const onCancel = vi.fn(async () => {});
+  render(<JobRow job={job({})} onOpen={vi.fn()} onRemove={vi.fn()} onRename={vi.fn()}
+    onCancel={onCancel} onRetry={vi.fn()} />);
+
+  expect((screen.getByRole("progressbar", { name: "Product sync progress" }) as HTMLProgressElement).value)
+    .toBe(0.42);
+  await user.click(screen.getByRole("button", { name: "Cancel transcription" }));
+  await waitFor(() => expect(onCancel).toHaveBeenCalledOnce());
+});
+
+it("offers retry when a failed meeting can be retried", async () => {
+  const user = userEvent.setup();
+  const onRetry = vi.fn(async () => {});
+  render(<JobRow job={job({ status: "error", cancellable: false, retryable: true,
+    error: "Audio decoder failed." })} onOpen={vi.fn()} onRemove={vi.fn()} onRename={vi.fn()}
+    onCancel={vi.fn()} onRetry={onRetry} />);
+
+  expect(screen.getByText(/Audio decoder failed/)).toBeTruthy();
+  await user.click(screen.getByRole("button", { name: "Retry" }));
+  await waitFor(() => expect(onRetry).toHaveBeenCalledOnce());
+});
+
+it("labels the retry button Transcribe again on a finished meeting", () => {
+  render(<JobRow job={job({ status: "done", cancellable: false, retryable: true })} onOpen={vi.fn()}
+    onRemove={vi.fn()} onRename={vi.fn()} onCancel={vi.fn()} onRetry={vi.fn()} />);
+  expect(screen.getByRole("button", { name: "Transcribe again" })).toBeTruthy();
+});
+
+it("starts a finished row's meta with live or imported, then the language", () => {
+  const done: Partial<Job> = { status: "done", mode: "both", duration: 65, speakers: ["A", "B"] };
+  expect(metaLine(job({ ...done, origin: "live", transcript_language: "de" })))
+    .toBe("Recorded live · Transcript + speakers · 1:05 · 2 speakers · German");
+  expect(metaLine(job({ ...done, origin: "upload", transcript_language: "de+en" })))
+    .toBe("Imported · Transcript + speakers · 1:05 · 2 speakers · German/English");
+  expect(metaLine(job({ ...done, origin: "upload", detected_language: "fr" })))
+    .toBe("Imported · Transcript + speakers · 1:05 · 2 speakers · FR");
+  expect(metaLine(job({ ...done, origin: "upload" })))
+    .toBe("Imported · Transcript + speakers · 1:05 · 2 speakers");
+});
+
+it("keeps row actions in the tab order and groups them for the hover and focus-within reveal", async () => {
+  const user = userEvent.setup();
+  render(<JobRow job={job({ status: "done", retryable: true })} onOpen={vi.fn()} onRemove={vi.fn()}
+    onRename={vi.fn()} onCancel={vi.fn()} onRetry={vi.fn()} />);
+  await user.tab();
+  expect(document.activeElement?.className).toContain("trow-open");
+  await user.tab();
+  expect(document.activeElement).toBe(screen.getByRole("button", { name: /^Rename/ }));
+  await user.tab();
+  expect(document.activeElement).toBe(screen.getByRole("button", { name: "Transcribe again" }));
+  expect(document.activeElement?.closest(".acts")).toBeTruthy();
+});

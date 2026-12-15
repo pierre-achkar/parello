@@ -1,0 +1,42 @@
+[build-system]
+requires = ["setuptools>=68"]
+build-backend = "setuptools.build_meta"
+
+[project]
+name = "parello"
+version = "0.1.0"
+description = "Local dictation, transcription and speaker diarization for Apple Silicon"
+readme = "README.md"
+license = { text = "Apache-2.0" }
+requires-python = ">=3.10"
+dependencies = [
+    "huggingface-hub>=0.34.0,<1.0",
+    "pyannote.audio>=4.0.0",
+    "torch>=2.2.0",
+]
+
+[project.optional-dependencies]
+# The local API the Mac app talks to. `websockets` backs the live-recording
+# socket at /api/live.
+ui = ["fastapi>=0.110", "uvicorn>=0.27", "python-multipart>=0.0.9", "websockets>=12"]
+# Speech recognition on the Apple GPU: 25 European languages, final
+# transcripts and streaming live recording.
+parakeet = ["parakeet-mlx>=0.3.0"]
+# Test suite.
+dev = ["pytest>=8.0", "httpx>=0.27"]
+# Long-form meeting benchmark scoring.
+benchmark = ["rapidfuzz>=3.9.0", "pyarrow>=15"]
+
+[tool.setuptools]
+license-files = ["LICENSE*", "COPYING*", "NOTICE*", "AUTHORS*", "THIRD_PARTY_NOTICES.md"]
+
+[tool.setuptools.packages.find]
+where = ["backend"]
+
+[tool.setuptools.package-data]
+parello = ["api/static/*", "api/static/assets/*"]
+
+[tool.pytest.ini_options]
+testpaths = ["tests"]
+addopts = "-q"
+filterwarnings = ["ignore::DeprecationWarning"]

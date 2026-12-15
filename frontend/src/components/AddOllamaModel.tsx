@@ -1,0 +1,104 @@
+import { useEffect, useRef, useState } from "react";
+
+import { api } from "../api";
+import type { LocalModelCheck, LocalModelInstall } from "../types";
+import { Button } from "./ui/Button";
+import { Modal } from "./ui/Modal";
+
+const POLL_MS = 500;
+const GB = 2 ** 30;
+const VERDICT: Record<LocalModelCheck["fit"], string> = {
+  fits: "Should run well on this Mac.",
+  tight: "May run slowly; close other apps while using it.",
+  too_large: "Too large for this Mac's memory.",
+  unknown: "Fit can't be determined for this model.",
+};
+const message = (reason: unknown, fallback: string) => reason instanceof Error ? reason.message : fallback;
+const gb = (value: number) => (Math.round(value * 10) / 10).toString();
+
+function summary(r: LocalModelCheck): string {
+  const parts = [r.size_bytes === null ? "Size unknown"
+    : r.installed ? `Already installed in Ollama (${gb(r.size_bytes / GB)} GB)` : `About ${gb(r.size_bytes / GB)} GB download`];
+  if (r.need_gb !== null) parts.push(`needs about ${gb(r.need_gb)} GB of memory (estimate)`);
+  return `${parts.join(" · ")}.${r.memory_gb !== null ? ` This Mac has ${r.memory_gb} GB.` : ""}`;
+}
+
+interface Props { open: boolean; onClose: () => void; onInstalled: () => void }
+
+export function AddOllamaModel({ open, onClose, onInstalled }: Props) {
+  const [model, setModel] = useState("");
+  const [report, setReport] = useState<LocalModelCheck | null>(null);
+  const [install, setInstall] = useState<LocalModelInstall | null>(null);
+  const [busy, setBusy] = useState(false);
+  const [error, setError] = useState("");
+  const installing = install?.state === "downloading" || install?.state === "loading";
+  const done = useRef(onInstalled);
+  done.current = onInstalled;
+
+  useEffect(() => {
+    if (!installing) return;
+    let stopped = false;
+    const timer = window.setInterval(async () => {
+      try {
+        const next = await api.getLocalInstall();
+        if (stopped) return;
+        if (next.state === "ready") done.current();
+        else if (next.state === "failed") setError(next.message || "The model could not be added.");
+        setInstall(next);
+      } catch (reason) {
+        if (!stopped) setError(message(reason, "Install status is unavailable."));
+      }
+    }, POLL_MS);
+    return () => { stopped = true; window.clearInterval(timer); };
+  }, [installing]);
+
+  function close() {
+    if (installing) void api.cancelLocalInstall().catch(() => undefined);
+    onClose();
+  }
+
+  async function run(action: () => Promise<void>, fallback: string) {
+    setError("");
+    setBusy(true);
+    try { await action(); } catch (reason) { setError(message(reason, fallback)); } finally { setBusy(false); }
+  }
+
+  const progress = install?.state === "downloading"
+    ? `Downloading…${install.total > 0 ? ` ${Math.floor(install.completed / install.total * 100)}%` : ""}`
+    : install?.state === "loading" ? "Loading in Ollama…" : "";
+
+  return (
+    <Modal open={open} onClose={close} size="compact" title="Add Ollama model">
+      <div className="list-editor">
+        <label htmlFor="ollama-model-id">Ollama model ID</label>
+        <div style={{ display: "flex", gap: 8 }}>
+          <input id="ollama-model-id" style={{ flex: 1 }} data-autofocus value={model} placeholder="model:tag" disabled={installing}
+            onChange={(event) => { setModel(event.currentTarget.value); setReport(null); setInstall(null); setError(""); }} />
+          <Button variant="secondary" disabled={busy || installing || !model.trim()}
+            onClick={() => void run(async () => {
+              setReport(null);
+              setReport(await api.checkLocalModel(model.trim()));
+            }, "The model could not be checked.")}>Check</Button>
+        </div>
+        {report && <div role="status">
+          {report.ollama === "not_running" ? <p>{report.message}</p> : <>
+            <p>{summary(report)}</p>
+            <p>{VERDICT[report.fit]}</p>
+            {report.disk === "insufficient" && <p>Not enough free disk space ({report.free_disk_gb} GB free).</p>}
+          </>}
+        </div>}
+        {progress && <p role="status">{progress}</p>}
+        {error && <p className="is-error" role="alert">{error}</p>}
+        <div className="list-editor-actions">
+          <Button variant="ghost" onClick={close}>Cancel</Button>
+          <Button variant="primary" disabled={!report?.can_download || busy || installing}
+            onClick={() => void run(async () => {
+              setInstall(await api.installLocalModel(report!.model));
+            }, "The download could not start.")}>
+            {report?.installed ? "Use model" : "Download and use"}
+          </Button>
+        </div>
+      </div>
+    </Modal>
+  );
+}

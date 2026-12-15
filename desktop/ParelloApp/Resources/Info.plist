@@ -1,0 +1,42 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<!DOCTYPE plist PUBLIC "-//Apple//DTD PLIST 1.0//EN" "http://www.apple.com/DTDs/PropertyList-1.0.dtd">
+<plist version="1.0">
+<dict>
+	<key>CFBundleDevelopmentRegion</key>
+	<string>en</string>
+	<key>CFBundleExecutable</key>
+	<string>ParelloDesktop</string>
+	<key>CFBundleIdentifier</key>
+	<string>app.parello.desktop</string>
+	<key>CFBundleInfoDictionaryVersion</key>
+	<string>6.0</string>
+	<key>CFBundleName</key>
+	<string>Parello</string>
+	<key>CFBundleDisplayName</key>
+	<string>Parello</string>
+	<key>CFBundleIconFile</key>
+	<string>AppIcon</string>
+	<key>CFBundlePackageType</key>
+	<string>APPL</string>
+	<key>CFBundleShortVersionString</key>
+	<string>0.1.0</string>
+	<key>CFBundleVersion</key>
+	<string>0.1.0</string>
+	<key>SUFeedURL</key>
+	<string>https://github.com/pierre-achkar/parello/releases/latest/download/appcast.xml</string>
+	<key>SUPublicEDKey</key>
+	<string>qmt0ZOKpri0c3MuHQwUh9sa9ewsWusNV20jT22+u4HY=</string>
+	<key>SUEnableAutomaticChecks</key>
+	<false/>
+	<key>LSMinimumSystemVersion</key>
+	<string>14.0</string>
+	<key>NSHighResolutionCapable</key>
+	<true/>
+	<key>NSMicrophoneUsageDescription</key>
+	<string>Parello uses your microphone to transcribe dictation locally on this Mac.</string>
+	<key>NSAudioCaptureUsageDescription</key>
+	<string>Parello captures meeting audio from selected apps or the system so it can transcribe locally on this Mac.</string>
+	<key>NSScreenCaptureUsageDescription</key>
+	<string>Parello uses macOS ScreenCaptureKit to receive selected meeting audio. It does not save screen images.</string>
+</dict>
+</plist>

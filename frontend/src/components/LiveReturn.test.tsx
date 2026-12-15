@@ -1,0 +1,22 @@
+import { act, cleanup, render, screen } from "@testing-library/react";
+import { afterEach, expect, it, vi } from "vitest";
+
+import { LiveReturn } from "./LiveReturn";
+
+afterEach(() => {
+  cleanup();
+  vi.useRealTimers();
+});
+
+it("shows the live recording duration and returns to Meetings", async () => {
+  vi.useFakeTimers();
+  vi.setSystemTime(100_000);
+  const onReturn = vi.fn();
+  render(<LiveReturn startedAt={80_000} onReturn={onReturn} />);
+
+  expect(screen.getByRole("button", { name: "Recording 0:20 · Return" })).toBeTruthy();
+  await act(async () => { await vi.advanceTimersByTimeAsync(22_000); });
+  expect(screen.getByRole("button", { name: "Recording 0:42 · Return" })).toBeTruthy();
+  screen.getByRole("button", { name: "Recording 0:42 · Return" }).click();
+  expect(onReturn).toHaveBeenCalledOnce();
+});

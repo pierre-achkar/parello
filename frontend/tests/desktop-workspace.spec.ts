@@ -1,0 +1,1375 @@
+import { expect, test, type Page } from "@playwright/test";
+
+const settings = {
+  mode: "transcribe",
+  language: "auto",
+  num_speakers: null,
+  min_speakers: null,
+  max_speakers: null,
+  speaker_names: "",
+  initial_prompt: "",
+  timestamps: true,
+  llm_local_model: "qwen3.5:4b",
+};
+
+const preferences = {
+  version: 1,
+  setup_version: 1,
+  setup_skipped: false,
+  history_enabled: true,
+  audio_retention: "never",
+  language: "auto",
+  stt_profile: "fast",
+  cleanup_enabled: true,
+  local_model: "qwen3.5:4b",
+};
+
+const capabilities = {
+  version: "fixture",
+  asr_backend: "parakeet",
+  asr_error: null,
+  asr_model: "parakeet-local",
+  asr_cached: true,
+  diarization_available: false,
+  diarization_error: null,
+  diarization_model: "",
+  diarization_cached: false,
+  languages: [{ code: "auto", label: "Detect automatically" }, { code: "en", label: "English" }, { code: "de", label: "German" }],
+  audio_extensions: [".wav"],
+  live: { available: false, error: null, backend: null, model: "", cached: false },
+  dictation_stt: { profiles: [] },
+  llm: {
+    local: { available: false, model: "qwen3.5:4b", context_length: null, error: "Ollama is unavailable." },
+  },
+};
+
+const dictationCapabilities = {
+  stt: {
+    status: "ready",
+    backend: "parakeet",
+    model: "parakeet-local",
+    cached: true,
+    profile: "fast",
+    language: "auto",
+    language_compatible: true,
+    partials: false,
+    error: null,
+  },
+  cleanup: {
+    status: "unavailable",
+    model: "qwen3.5:4b",
+    size_bytes: null,
+    context_length: null,
+    error: "Ollama is unavailable.",
+    latency_profile: null,
+    memory_profile: null,
+  },
+};
+
+const transforms = {
+  transforms: [
+    { id: "minimal-cleanup", name: "Minimal cleanup", prompt: "Preserve the speaker's words.", is_builtin: true },
+    { id: "concise-rewrite", name: "Concise rewrite", prompt: "Make it concise.", is_builtin: true },
+  ],
+  selected_transform_id: "minimal-cleanup",
+};
+
+async function installFixtures(page: Page, setupVersion = 1, options: {
+  liveAvailable?: boolean;
+  liveCached?: boolean;
+  asrCached?: boolean;
+  mode?: string;
+  diarizationAvailable?: boolean;
+  jobs?: { jobs: unknown[] };
+  dictations?: { items: unknown[]; next_cursor: string | null };
+  jobsError?: string;
+  speechReady?: () => boolean;
+  speakerPackMissing?: boolean;
+  beforeSpeechDownload?: () => Promise<void>;
+  localAi?: boolean;
+} = {}) {
+  // The app only runs inside the Mac app's web view, which always provides this bridge.
+  // Tests that script native calls add their own over it.
+  await page.addInitScript(() => {
+    const snapshot = {
+      permissions: { microphone: "granted", accessibility: "granted", input_monitoring: "not_required" },
+      shortcuts: { key: "fn", label: "fn", running: true, error: null },
+      audio_devices: [],
+      selected_audio_device_id: null,
+    };
+    Object.defineProperty(window, "webkit", {
+      configurable: true,
+      value: { messageHandlers: { parello: { postMessage: async ({ type }: { type: string }) => ({
+        ok: true,
+        value: type.startsWith("meeting.capture.") ? { started: true, stopped: true, cancelled: true } : snapshot,
+      }) } } },
+    });
+  });
+  let dictationPreferences = { ...preferences, setup_version: setupVersion };
+  const parakeet = {
+    id: "mlx-community/parakeet-tdt-0.6b-v3", family: "parakeet", label: "Parakeet TDT v3",
+    languages: "25 European languages", size_bytes: 2_500_000_000, size_label: "2.5 GB", custom: false,
+    runtime_available: true, ready: false, disk_warning: null,
+  };
+  const modelRow = (role: string, title: string) => ({
+    role, title, recommended: { model: parakeet.id, reason: "Recommended: fastest and keeps English and German when you switch." },
+    selected: null, effective: { model: parakeet.id, family: "parakeet" }, ready: false,
+    options: [parakeet],
+  });
+  const modelsOverview: Record<string, any> = {
+    machine: { chip: "Apple M4 Pro", memory_gb: 24, free_disk_gb: 312 },
+    roles: [
+      modelRow("dictation", "Dictation speech"),
+      {
+        ...modelRow("meeting", "Meeting transcription"),
+        live_info: { model: parakeet.id, label: parakeet.label, size_label: "2.5 GB", size_bytes: 2_500_000_000,
+          runtime_available: true, ready: false, disk_warning: null },
+      },
+    ],
+    operation: { status: "idle", backend: null, model: null, error: null, phase: "idle", request_id: null },
+    ...(options.speakerPackMissing && { speaker_pack: { status: "missing" } }),
+  };
+  if (options.localAi) {
+    modelsOverview.roles.push({
+      role: "local_ai", title: "Local AI", recommended: { model: "gemma4:e4b", reason: "Recommended." },
+      selected: null, effective: { model: "gemma4:e4b", family: "gemma" }, ready: false,
+      options: [{ id: "gemma4:e4b", family: "gemma", label: "Gemma 4 E4B (Ollama)", ready: false }],
+    });
+  }
+  await page.route("**/api/**", async (route) => {
+    const path = new URL(route.request().url()).pathname;
+    const speechReady = options.speechReady?.();
+    if (path === "/api/dictation-preferences" && route.request().method() === "POST") {
+      dictationPreferences = { ...dictationPreferences, ...route.request().postDataJSON() };
+    }
+    if (speechReady) {
+      for (const row of modelsOverview.roles) row.ready = true;
+      parakeet.ready = true;
+      modelsOverview.roles[1].live_info.ready = true;
+      modelsOverview.operation = { ...modelsOverview.operation, status: "ready", phase: "ready" };
+    }
+    const values: Record<string, unknown> = {
+      "/api/capabilities": {
+        ...capabilities,
+        asr_cached: speechReady ?? options.asrCached ?? capabilities.asr_cached,
+        diarization_available: options.diarizationAvailable ?? capabilities.diarization_available,
+        live: {
+          ...capabilities.live,
+          available: options.liveAvailable ?? capabilities.live.available,
+          cached: speechReady ?? options.liveCached ?? capabilities.live.cached,
+        },
+      },
+      "/api/settings": { ...settings, mode: options.mode ?? settings.mode },
+      "/api/jobs": options.jobs ?? { jobs: [] },
+      "/api/live/recoveries": { sessions: [] },
+      "/api/dictionary": { entries: [] },
+      "/api/snippets": { snippets: [] },
+      "/api/dictation-history": options.dictations ?? { items: [], next_cursor: null },
+      "/api/dictation-preferences": dictationPreferences,
+      "/api/dictation-capabilities": speechReady === false
+        ? { ...dictationCapabilities, stt: { ...dictationCapabilities.stt, status: "unavailable", cached: false } }
+        : dictationCapabilities,
+      "/api/dictation-models/download": options.speechReady
+        ? modelsOverview.operation
+        : { status: "ready", backend: "parakeet", model: "parakeet-local", error: null },
+      "/api/meeting-models": {
+        roles: [
+          { role: "live", backend: "parakeet", model: "mlx-community/parakeet-tdt-0.6b-v3", cached: false, preparation: null },
+          { role: "final", backend: "parakeet", model: "mlx-community/parakeet-tdt-0.6b-v3", cached: false, preparation: null },
+        ],
+      },
+      "/api/models": modelsOverview,
+      "/api/transforms": transforms,
+      "/api/insights": {
+        total_hours: 0,
+        jobs_done: 0,
+        jobs_transcript_only: 0,
+        jobs_with_speakers: 0,
+        avg_speed: null,
+        origin: { live: 0, upload: 0 },
+        daily: [],
+        streak: { current: 0, longest: 0 },
+        week: { dictation_words: 0, dictation_seconds: 0, wpm: null, transcribed_hours: 0, meetings: 0, imports: 0 },
+        daily14: [],
+      },
+    };
+    if (path === "/api/models/dictation/download" && route.request().method() === "POST") {
+      await options.beforeSpeechDownload?.();
+      modelsOverview.operation = {
+        status: "downloading", backend: "parakeet", model: "mlx-community/parakeet-tdt-0.6b-v3",
+        error: null, request_id: "preparation-1", role: "final", revision: null,
+        phase: "downloading", downloaded_bytes: 500, total_bytes: 1000, bytes_per_sec: 10,
+      };
+      await route.fulfill({ status: 202, contentType: "application/json", body: JSON.stringify(modelsOverview.operation) });
+      return;
+    }
+    if (path === "/api/meeting-models/download" && route.request().method() === "POST") {
+      await route.fulfill({
+        status: 202,
+        contentType: "application/json",
+        body: JSON.stringify({
+          status: "downloading", backend: "parakeet", model: "mlx-community/parakeet-tdt-0.6b-v3",
+          error: null, request_id: "preparation-1", role: "live", revision: null,
+          phase: "downloading", downloaded_bytes: null, total_bytes: null, bytes_per_sec: null,
+        }),
+      });
+      return;
+    }
+    if (path === "/api/model-preparation/cancel" && route.request().method() === "POST") {
+      modelsOverview.operation = { ...modelsOverview.operation, status: "idle", phase: "cancelled" };
+      await route.fulfill({
+        status: 200,
+        contentType: "application/json",
+        body: JSON.stringify({
+          status: "idle", backend: "parakeet", model: "mlx-community/parakeet-tdt-0.6b-v3",
+          error: null, request_id: "preparation-1", role: "live", revision: null,
+          phase: "cancelled", downloaded_bytes: null, total_bytes: null, bytes_per_sec: null,
+        }),
+      });
+      return;
+    }
+    const body = path === "/api/jobs" && options.jobsError
+      ? { detail: options.jobsError }
+      : values[path] ?? {};
+    await route.fulfill({
+      status: path === "/api/jobs" && options.jobsError ? 503 : 200,
+      contentType: "application/json",
+      body: JSON.stringify(body),
+    });
+  });
+}
+
+test("Home is the workspace start while navigation, legacy routes, and browser history keep working", async ({ page }, testInfo) => {
+  await installFixtures(page);
+
+  await page.setViewportSize({ width: 1350, height: 850 });
+  await page.goto("/");
+  await expect(page.getByRole("heading", { name: /Good (morning|afternoon|evening)/ })).toBeVisible();
+  await page.screenshot({ path: testInfo.outputPath("home-1350x850.png"), fullPage: true });
+
+  const sidebar = page.locator(".sidebar");
+  await page.keyboard.press("Tab");
+  await expect(sidebar.locator(".brand")).toBeFocused();
+
+  const dictation = sidebar.getByRole("button", { name: "Dictation", exact: true });
+  const home = sidebar.getByRole("button", { name: "Home", exact: true });
+  const meetings = sidebar.getByRole("button", { name: "Transcribe", exact: true });
+  await expect(home).toHaveAttribute("aria-current", "page");
+  await expect(dictation).not.toHaveAttribute("aria-current", "page");
+
+  const dictationPaths = await dictation.locator("svg path").evaluateAll((paths) => paths.map((path) => path.getAttribute("d")));
+  const homePaths = await home.locator("svg path").evaluateAll((paths) => paths.map((path) => path.getAttribute("d")));
+  expect(homePaths).not.toEqual(dictationPaths);
+
+  await meetings.click();
+  await expect(page.getByRole("heading", { name: "Transcribe", exact: true })).toBeVisible();
+  await expect(meetings).toHaveAttribute("aria-current", "page");
+  await expect(page).toHaveURL(/\?view=meetings$/);
+
+  await dictation.click();
+  await expect(page.getByRole("heading", { name: "Dictation", exact: true })).toBeVisible();
+  await expect(page).toHaveURL(/\?view=dictation$/);
+
+  await sidebar.getByRole("button", { name: "Parello", exact: true }).click();
+  await expect(page.getByRole("heading", { name: /Good (morning|afternoon|evening)/ })).toBeVisible();
+  await expect(page).toHaveURL(/\?view=home$/);
+
+  await page.goBack();
+  await expect(page.getByRole("heading", { name: "Dictation", exact: true })).toBeVisible();
+  await page.goForward();
+  await expect(page.getByRole("heading", { name: /Good (morning|afternoon|evening)/ })).toBeVisible();
+
+  await page.goto("/?view=settings");
+  await expect(page.getByRole("dialog")).toBeVisible();
+  await page.keyboard.press("Escape");
+  await expect(page.getByRole("heading", { name: /Good (morning|afternoon|evening)/ })).toBeVisible();
+  await expect(page).toHaveURL(/\?view=home$/);
+
+  await page.goto("/?view=transcribe");
+  await expect(page.getByRole("heading", { name: "Transcribe", exact: true })).toBeVisible();
+  await expect(meetings).toHaveAttribute("aria-current", "page");
+  await page.goto("/?view=history");
+  await expect(page.getByRole("heading", { name: "Transcribe", exact: true })).toBeVisible();
+
+  await page.setViewportSize({ width: 1000, height: 700 });
+  await page.goto("/");
+  await expect(page.getByRole("heading", { name: /Good (morning|afternoon|evening)/ })).toBeVisible();
+  await page.screenshot({ path: testInfo.outputPath("home-1000x700.png"), fullPage: true });
+});
+
+test("permission denial keeps navigation and file transcription available", async ({ page }, testInfo) => {
+  await installFixtures(page, 0, { speechReady: () => true, speakerPackMissing: true });
+  await page.addInitScript(() => {
+    const snapshot = {
+      permissions: { microphone: "denied", accessibility: "denied", input_monitoring: "denied" },
+      shortcuts: { key: "fn", label: "fn", running: false, error: null },
+      audio_devices: [],
+      selected_audio_device_id: null,
+    };
+    const actions: string[] = [];
+    Object.defineProperty(window, "parelloPermissionTestActions", { value: actions });
+    Object.defineProperty(window, "parelloPermissionTestSnapshot", { value: snapshot });
+    Object.defineProperty(window, "webkit", {
+      configurable: true,
+      value: { messageHandlers: { parello: { postMessage: async ({ type }: { type: string }) => {
+        actions.push(type);
+        return { ok: true, value: snapshot };
+      } } } },
+    });
+  });
+
+  await page.setViewportSize({ width: 720, height: 540 });
+  await page.emulateMedia({ colorScheme: "dark", reducedMotion: "reduce" });
+  await page.goto("/");
+  await expect(page.getByText("Ready on this Mac")).toBeVisible();
+  await expect(page.getByRole("heading", { name: "Set up offline speech" })).toBeFocused();
+  await expect(page.getByRole("button", { name: "Open Parello" })).toBeInViewport();
+  await page.screenshot({ path: testInfo.outputPath("setup-narrow-dark.png") });
+  await page.emulateMedia({ colorScheme: "light" });
+  await expect(page.locator("html")).toHaveAttribute("data-color-scheme", "light");
+  await page.screenshot({ path: testInfo.outputPath("setup-narrow-light.png") });
+  await page.getByRole("button", { name: "Open Parello" }).click();
+  await expect(page.getByRole("heading", { name: /Good (morning|afternoon|evening)/ })).toBeVisible();
+  await expect(page.locator(".home-setup")).toHaveCount(1);
+  await expect(page.getByText("Speaker labels are optional.")).toBeVisible();
+  await page.getByRole("button", { name: "Speaker label setup" }).click();
+  await expect(page.getByRole("button", { name: "Download speaker labels" })).toBeVisible();
+  await page.getByRole("button", { name: "Open Parello" }).click();
+  await expect(page.getByText(/in any app to dictate/)).toHaveCount(0);
+
+  const sidebar = page.locator(".sidebar");
+  await sidebar.getByRole("button", { name: "Transcribe", exact: true }).click();
+  await expect(page.getByRole("button", { name: "Choose file…" })).toBeEnabled();
+  await expect(page.getByRole("textbox", { name: "Practice dictation" })).toHaveCount(0);
+  const upload = page.waitForRequest((request) => request.method() === "POST" && request.url().endsWith("/api/jobs"));
+  await page.locator('input[type="file"]').setInputFiles({ name: "sample.wav", mimeType: "audio/wav", buffer: Buffer.from("fixture audio") });
+  expect((await upload).postData()).toContain("sample.wav");
+  const beforeDictation = await page.evaluate(() => Reflect.get(window, "parelloPermissionTestActions"));
+  expect(beforeDictation).not.toContain("permissions.request");
+  expect(beforeDictation).not.toContain("settings.open");
+  expect(beforeDictation).not.toContain("practice.scope");
+  await page.evaluate(() => {
+    const snapshot = Reflect.get(window, "parelloPermissionTestSnapshot");
+    snapshot.permissions.microphone = "granted";
+    snapshot.shortcuts.running = true;
+    window.dispatchEvent(new Event("focus"));
+  });
+  await sidebar.getByRole("button", { name: "Dictation", exact: true }).click();
+  await expect(page.getByRole("heading", { name: "Dictation", exact: true })).toBeVisible();
+  await expect(page.getByText("Allow Accessibility so Parello can type into the app you’re using.")).toBeVisible();
+  expect(await page.evaluate(() => Reflect.get(window, "parelloPermissionTestActions"))).not.toContain("settings.open");
+  await page.getByRole("button", { name: "Set up dictation" }).click();
+  const accessibility = page.getByRole("button", { name: "Open System Settings for Accessibility" });
+  await expect(accessibility).toBeVisible();
+  await accessibility.click();
+  await expect.poll(() => page.evaluate(() => Reflect.get(window, "parelloPermissionTestActions"))).toContain("settings.open");
+  await expect(page.getByRole("heading", { name: "Set up dictation" })).toBeVisible();
+  await page.getByRole("button", { name: "Done" }).click();
+  await sidebar.getByRole("button", { name: "Parello", exact: true }).click();
+  await expect(page.getByRole("heading", { name: /Good (morning|afternoon|evening)/ })).toBeVisible();
+  expect(await page.evaluate(() => Reflect.get(window, "parelloPermissionTestActions"))).not.toContain("permissions.request");
+});
+
+test("Home shows the latest transcript and recent dictations to pick up", async ({ page }, testInfo) => {
+  const meeting = {
+    id: "synthetic-home-meeting", filename: "planning.wav", title: "Quarterly planning",
+    mode: "both", language: "en", detected_language: "English", num_speakers: 2,
+    status: "done", stage: "done", stage_label: "Finished", indeterminate: false,
+    error: null, duration: 1200, speakers: ["Speaker 1"], created_at: Date.now() / 1000,
+    elapsed: 4, eta: null, progress: 1, outputs: [], cancellable: false, retryable: false,
+    retry_of: null, brief_generating: false, origin: "upload", asr_backend: "parakeet",
+    asr_model: "fixture", diarization_model: "fixture", live_backend: null, live_model: null,
+  };
+  const dictation = {
+    id: "synthetic-home-dictation", session_id: "fixture-session", created_at: new Date().toISOString(),
+    raw_text: "Review the budget", final_text: "Review the travel budget before Friday.",
+    language: "en", backend: "parakeet", model_id: "fixture", duration_s: 8,
+    timing_ms: {}, cleanup_status: "completed", cleanup_model: null, cleanup_warning: null,
+    paste_status: "verified", paste_reason: null, paste_at: null,
+  };
+  await installFixtures(page, 1, {
+    jobs: { jobs: [meeting] },
+    dictations: { items: [dictation], next_cursor: null },
+  });
+
+  await page.setViewportSize({ width: 720, height: 540 });
+  await page.goto("/");
+  await expect(page.getByRole("button", { name: /Quarterly planning/ })).toBeVisible();
+  await expect(page.getByRole("button", { name: /Review the travel budget before Friday/ })).toBeVisible();
+  await expect(page.getByRole("searchbox")).toHaveCount(0);
+  for (const colorScheme of ["light", "dark"] as const) {
+    await page.emulateMedia({ colorScheme });
+    await expect(page.locator("html")).toHaveAttribute("data-color-scheme", colorScheme);
+    await expect(page.getByRole("heading", { name: "This week" })).toBeInViewport();
+    await page.screenshot({ path: testInfo.outputPath(`home-narrow-${colorScheme}.png`) });
+  }
+});
+
+test("dark recovery links use the approved high-contrast accent", async ({ page }) => {
+  await installFixtures(page, 1, { jobsError: "The meeting list is unavailable." });
+  await page.emulateMedia({ colorScheme: "dark" });
+  await page.goto("/");
+
+  await expect(page.getByRole("alert")).toContainText("The meeting list is unavailable.");
+  const retry = page.getByRole("button", { name: "Try again" });
+  await expect(retry).toBeVisible();
+  expect(await retry.evaluate((button) => getComputedStyle(button).color)).toBe("rgb(111, 224, 179)");
+});
+
+test("synthetic workspace views are usable at desktop and compact sizes without external requests", async ({ page }, testInfo) => {
+  const blockedExternalRequests: string[] = [];
+  await page.route("**/*", async (route) => {
+    const url = route.request().url();
+    if (new URL(url).origin !== "http://127.0.0.1:5174") {
+      blockedExternalRequests.push(url);
+      await route.abort("blockedbyclient");
+    } else {
+      await route.continue();
+    }
+  });
+  await installFixtures(page);
+  await page.emulateMedia({ reducedMotion: "reduce" });
+
+  for (const viewport of [{ width: 1350, height: 850 }, { width: 1000, height: 700 }]) {
+    await page.setViewportSize(viewport);
+    await page.goto("/");
+    await expect(page.getByRole("heading", { name: /Good (morning|afternoon|evening)/ })).toBeVisible();
+    await page.screenshot({ path: testInfo.outputPath(`home-${viewport.width}x${viewport.height}.png`), fullPage: true });
+    await page.locator(".sidebar").getByRole("button", { name: "Transcribe", exact: true }).click();
+    await expect(page.getByRole("heading", { name: "Transcribe", exact: true })).toBeVisible();
+    await page.screenshot({ path: testInfo.outputPath(`meetings-${viewport.width}x${viewport.height}.png`), fullPage: true });
+
+    await page.goto("/?view=dictation");
+    await expect(page.getByRole("heading", { name: "Dictation", exact: true })).toBeVisible();
+    expect(await page.evaluate(() => matchMedia("(prefers-reduced-motion: reduce)").matches)).toBe(true);
+    await page.keyboard.press("Control+k");
+    await expect(page.getByRole("searchbox", { name: "Search your dictations" })).toBeFocused();
+    await page.screenshot({ path: testInfo.outputPath(`dictation-${viewport.width}x${viewport.height}.png`), fullPage: true });
+
+    for (const view of ["Vocabulary", "Inserts", "Rewrites"] as const) {
+      await page.locator(".sidebar").getByRole("button", { name: view, exact: true }).click();
+      await expect(page.getByRole("heading", { name: view, exact: true })).toBeVisible();
+      await page.screenshot({ path: testInfo.outputPath(`${view.toLowerCase()}-${viewport.width}x${viewport.height}.png`), fullPage: true });
+    }
+
+    await page.locator(".sidebar").getByRole("button", { name: "Settings", exact: true }).click();
+    await expect(page.getByRole("dialog")).toBeVisible();
+    await page.screenshot({ path: testInfo.outputPath(`settings-${viewport.width}x${viewport.height}.png`), fullPage: true });
+    await page.getByRole("button", { name: "Permissions", exact: true }).click();
+    await expect(page.getByText("Status comes directly from macOS.")).toBeVisible();
+    await page.getByRole("button", { name: "Done", exact: true }).click();
+    await expect(page.getByRole("dialog")).toBeHidden();
+    await page.locator(".sidebar").getByRole("button", { name: "Settings", exact: true }).click();
+    await expect(page.getByRole("dialog")).toBeVisible();
+    await page.keyboard.press("Escape");
+    await expect(page.getByRole("dialog")).toBeHidden();
+  }
+
+  expect(blockedExternalRequests).toEqual([]);
+
+  const outboundProbeWasBlocked = await page.evaluate(async () => {
+    try {
+      await fetch("https://flow-network-guard.invalid/probe", { mode: "no-cors" });
+      return false;
+    } catch {
+      return true;
+    }
+  });
+  expect(outboundProbeWasBlocked).toBe(true);
+  expect(blockedExternalRequests).toEqual(["https://flow-network-guard.invalid/probe"]);
+});
+
+test("first-run speech download stays visible through setup and finishes on Home", async ({ page }) => {
+  let ready = false;
+  let downloads = 0;
+  await installFixtures(page, 0, { speechReady: () => ready });
+  page.on("request", (request) => {
+    if (request.method() === "POST" && request.url().endsWith("/api/models/dictation/download")) downloads++;
+  });
+  await page.addInitScript(() => {
+    const snapshot = {
+      permissions: { microphone: "granted", accessibility: "granted", input_monitoring: "not_required" },
+      shortcuts: { key: "fn", label: "fn", running: true, error: null },
+      audio_devices: [],
+      selected_audio_device_id: null,
+    };
+    Object.defineProperty(window, "webkit", {
+      configurable: true,
+      value: { messageHandlers: { parello: { postMessage: async ({ type }: { type: string }) => {
+        if (type !== "snapshot" && type !== "practice.scope") throw new Error(`Unexpected native action: ${type}`);
+        return { ok: true, value: snapshot };
+      } } } },
+    });
+  });
+
+  await page.goto("/?view=dictation");
+  await expect(page).toHaveTitle("Parello");
+  await expect(page.getByRole("heading", { name: "Set up offline speech" })).toBeVisible();
+  await expect(page.locator(".obmark .parello-mark")).toHaveAttribute("src", "/parello-parrot.svg");
+  await expect(page.getByText("Parakeet TDT v3 · 2.5 GB")).toBeVisible();
+  expect(downloads).toBe(0);
+  await page.getByRole("button", { name: "Download Parakeet · 2.5 GB" }).click();
+  await expect(page.getByRole("heading", { name: /^Good / })).toBeVisible();
+  await expect(page.getByRole("button", { name: "View download" })).toBeVisible();
+  await expect(page.getByRole("progressbar", { name: "Downloading Parakeet" })).toHaveAttribute("value", "0.5");
+  await expect(page.locator(".home-setup")).toHaveCount(1);
+  const refreshed = page.waitForResponse((response) => response.url().endsWith("/api/capabilities"));
+  ready = true;
+  expect((await (await refreshed).json()).asr_cached).toBe(true);
+  await expect(page.locator(".home-setup")).toHaveCount(0);
+  expect(downloads).toBe(1);
+});
+
+test("first-run setup offers Local AI unticked and downloads it only when included", async ({ page }) => {
+  let speechDone = false;
+  await installFixtures(page, 0, { speechReady: () => speechDone, localAi: true });
+  const installs: unknown[] = [];
+  let started = false;
+  const state = (pct: number) => ({ state: "downloading", model: "gemma4:e4b", completed: pct, total: 100, message: "" });
+  await page.route("**/api/models/local_ai/**", async (route) => {
+    const request = route.request();
+    const json = (body: unknown, status = 200) => route.fulfill({ status, contentType: "application/json", body: JSON.stringify(body) });
+    if (request.url().endsWith("/check")) {
+      return json({ model: "gemma4:e4b", installed: false, size_bytes: 9_500_000_000, need_gb: 12.4, memory_gb: 24,
+        free_disk_gb: 100, fit: "fits", disk: "ok", ollama: "running", can_download: true, message: "" });
+    }
+    if (request.method() === "POST") {
+      installs.push(request.postDataJSON());
+      started = true;
+      return json(state(50), 202);
+    }
+    return json(started ? state(50) : { state: "idle", model: null, completed: 0, total: 0, message: "" });
+  });
+
+  await page.goto("/?view=dictation");
+  await expect(page.getByRole("heading", { name: "Set up offline speech" })).toBeVisible();
+  const title = "Local AI · Gemma 4 E4B · 9.5 GB";
+  await expect(page.getByText(title, { exact: true })).toBeVisible();
+  await expect(page.getByText("Optional. Polishes transcripts and writes briefs, on this Mac.")).toBeVisible();
+  await expect(page.getByText("Not downloaded").first()).toBeVisible();
+  const include = page.getByRole("checkbox", { name: `Include ${title}` });
+  await expect(include).not.toBeChecked();
+  await page.screenshot({ path: "/private/tmp/claude-501/s/223200289649/scratchpad/setup-local-ai.png" });
+
+  await include.check();
+  speechDone = true;
+  await page.getByRole("button", { name: "Download models" }).click();
+  await expect(page.getByRole("heading", { name: /^Good / })).toBeVisible();
+  await expect(page.getByText("Downloading Local AI… 50%")).toBeVisible();
+  expect(installs).toEqual([{ model: "gemma4:e4b" }]);
+  await page.screenshot({ path: "/private/tmp/claude-501/s/223200289649/scratchpad/setup-local-ai-downloading.png" });
+});
+
+test("shortcut practice only shows results for the focused field and can be skipped mid-hold", async ({ page }) => {
+  await installFixtures(page, 0, { speechReady: () => true });
+  let rejectFinish = true;
+  await page.route("**/api/dictation-preferences", (route) => {
+    if (rejectFinish && route.request().method() === "POST") {
+      return route.fulfill({ status: 503, json: { detail: "Setup could not be saved." } });
+    }
+    return route.fallback();
+  });
+  await page.addInitScript(() => {
+    const snapshot = {
+      permissions: { microphone: "granted", accessibility: "granted", input_monitoring: "not_required" },
+      shortcuts: { key: "right_option", label: "Right Option", running: true, error: null },
+      audio_devices: [], selected_audio_device_id: null,
+    };
+    const actions: { type: string; armId?: string }[] = [];
+    Object.defineProperty(window, "practiceTestActions", { value: actions });
+    Object.defineProperty(window, "webkit", {
+      configurable: true,
+      value: { messageHandlers: { parello: { postMessage: async (action: { type: string; armId?: string }) => {
+        if (action.type === "practice.arm" || action.type === "practice.disarm") actions.push(action);
+        return { ok: true, value: snapshot };
+      } } } },
+    });
+  });
+
+  await page.emulateMedia({ reducedMotion: "reduce" });
+  await page.goto("/");
+  await page.getByRole("button", { name: "Open Parello" }).click();
+  await expect(page.getByRole("alert")).toHaveText("Setup could not be saved.");
+  rejectFinish = false;
+  await page.getByRole("button", { name: "Open Parello" }).click();
+  await page.locator(".sidebar").getByRole("button", { name: "Dictation", exact: true }).click();
+  const change = page.getByRole("button", { name: "Change dictation shortcut" });
+  await expect(page.getByRole("textbox", { name: "Practice dictation" })).toHaveCount(0);
+  await change.click();
+  await expect(page.getByRole("dialog", { name: "Dictation shortcut" })).toBeVisible();
+  const field = page.getByRole("textbox", { name: "Practice dictation" });
+  const actions = () => page.evaluate(() => Reflect.get(window, "practiceTestActions") as { type: string; armId: string }[]);
+  expect(await actions()).toEqual([]);
+  await field.focus();
+  await expect(page.getByText("Hold Right Option to practise.")).toBeVisible();
+  const [{ armId }] = await actions();
+  await page.evaluate((id) => {
+    window.dispatchEvent(new CustomEvent("parello:practice-ready", { detail: { armId: id } }));
+  }, armId);
+  await expect(page.getByText("Listening…", { exact: true })).toBeVisible();
+  await page.getByRole("button", { name: "Done" }).click();
+  await expect(page.getByRole("heading", { name: "Dictation", exact: true })).toBeVisible();
+  await expect.poll(actions).toEqual([{ type: "practice.arm", armId }, { type: "practice.disarm", armId }]);
+  await expect(change).toBeFocused();
+});
+
+test("Workbench language choices are independent and survive reload", async ({ page }) => {
+  await installFixtures(page, 1, { speechReady: () => true });
+  let saved = { ...settings, language: "en", live_language: "auto" };
+  await page.route(/\/api\/settings(?:\?|$)/, async (route) => {
+    if (route.request().method() === "POST") saved = { ...saved, ...route.request().postDataJSON() };
+    await route.fulfill({ json: saved });
+  });
+  await page.goto("/?view=transcribe");
+  const liveCard = page.getByRole("region", { name: "Live Recording" });
+  const importCard = page.getByRole("region", { name: "Import audio" });
+  await expect(liveCard.getByText("Parakeet TDT v3")).toBeVisible();
+  await expect(importCard.getByText("Parakeet TDT v3")).toBeVisible();
+  const live = liveCard.getByRole("combobox", { name: "Recording language" });
+  const file = importCard.getByRole("combobox", { name: "Import language" });
+  await expect(live).toHaveValue("auto");
+  await expect(file).toHaveValue("en");
+  await live.selectOption("de");
+  await expect(live).toHaveValue("de");
+  await expect(file).toHaveValue("en");
+  await file.selectOption("auto");
+  await expect(file).toHaveValue("auto");
+  await expect(live).toHaveValue("de");
+
+  await page.getByRole("button", { name: "Dictation", exact: true }).click();
+  const dictation = page.getByRole("region", { name: "Dictation settings" });
+  const language = dictation.getByRole("combobox", { name: "Dictation language" });
+  await expect(language).toHaveValue("auto");
+  await language.selectOption("en");
+  await expect(language).toHaveValue("en");
+  await page.reload();
+  await expect(language).toHaveValue("en");
+  await page.getByRole("button", { name: "Transcribe", exact: true }).click();
+  await expect(live).toHaveValue("de");
+  await expect(file).toHaveValue("auto");
+});
+
+test("Home observes a download accepted after Settings closes", async ({ page }) => {
+  let ready = false;
+  let acceptDownload!: () => void;
+  const acceptance = new Promise<void>((resolve) => { acceptDownload = resolve; });
+  await installFixtures(page, 1, { speechReady: () => ready, beforeSpeechDownload: () => acceptance });
+  await page.goto("/");
+  await page.locator(".sidebar").getByRole("button", { name: "Settings", exact: true }).click();
+  await page.getByRole("button", { name: "Models", exact: true }).click();
+  const started = page.waitForRequest((request) => request.url().endsWith("/api/models/dictation/download"));
+  await page.getByRole("button", { name: "Download", exact: true }).click();
+  await started;
+  await page.getByRole("button", { name: "Done", exact: true }).click();
+  await expect(page.getByText("Offline speech isn’t set up yet.")).toBeVisible();
+  acceptDownload();
+  await expect(page.getByRole("progressbar", { name: "Downloading Parakeet" })).toHaveAttribute("value", "0.5");
+  ready = true;
+  await expect(page.locator(".home-setup")).toHaveCount(0);
+});
+
+test("native meeting setup exposes microphone and system audio as independent choices", async ({ page }) => {
+  await installFixtures(page, 1, { liveAvailable: true, liveCached: true });
+
+  await page.goto("/?view=transcribe");
+  await expect(page.getByRole("heading", { name: "Transcribe", exact: true })).toBeVisible();
+  const source = page.getByRole("combobox", { name: "Audio source" });
+  await expect(source).toHaveValue("microphone");
+  await source.selectOption("system");
+  await expect(source).toHaveValue("system");
+  await expect(page.getByText(/macOS may ask for audio-capture permission/i)).toBeVisible();
+});
+
+test("live transcript stays readable during catch-up and supports bounded scrollback", async ({ page }) => {
+  await installFixtures(page, 1, { liveAvailable: true, liveCached: true });
+  await page.addInitScript(() => {
+    const win = window as unknown as {
+      __parelloSockets: Array<{
+        receive: (message: unknown) => void;
+        onmessage: ((event: MessageEvent) => void) | null;
+      }>;
+    };
+    win.__parelloSockets = [];
+    class FakeWebSocket {
+      static CONNECTING = 0;
+      static OPEN = 1;
+      static CLOSING = 2;
+      static CLOSED = 3;
+      readyState = FakeWebSocket.CONNECTING;
+      binaryType = "";
+      onopen: ((event: Event) => void) | null = null;
+      onmessage: ((event: MessageEvent) => void) | null = null;
+      onclose: ((event: CloseEvent) => void) | null = null;
+      constructor(url: string) {
+        if (url.includes("/api/live")) win.__parelloSockets.push(this);
+        queueMicrotask(() => {
+          this.readyState = FakeWebSocket.OPEN;
+          this.onopen?.({} as Event);
+        });
+      }
+      send(data: string | ArrayBuffer) {
+        if (typeof data !== "string") return;
+        const message = JSON.parse(data);
+        if (message.type === "start") {
+          queueMicrotask(() => {
+            this.receive({ type: "capture_ready", session_id: "native-meeting", source_ids: ["microphone"],
+              protocol: 2, capture_epoch: "native-epoch", resumed: false,
+              next_sequences: { microphone: 0 } });
+          });
+        }
+      }
+      close() {
+        this.readyState = FakeWebSocket.CLOSED;
+        queueMicrotask(() => this.onclose?.({} as CloseEvent));
+      }
+      receive(message: unknown) { this.onmessage?.({ data: JSON.stringify(message) } as MessageEvent); }
+    }
+    Object.defineProperty(window, "WebSocket", { configurable: true, value: FakeWebSocket });
+  });
+
+  await page.goto("/?view=transcribe");
+  await page.getByRole("button", { name: "Start recording", exact: true }).click();
+  await expect(page.locator(".live-panel--page")).toBeVisible();
+  const liveStatus = page.locator(".live-page-statusline");
+  await expect(liveStatus).toContainText("live transcription will catch up");
+
+  const sidebar = page.locator(".sidebar");
+  await sidebar.getByRole("button", { name: "Dictation", exact: true }).click();
+  await expect(page.getByRole("heading", { name: "Dictation", exact: true })).toBeVisible();
+  await expect(page.locator(".lp-title")).toHaveText("Live recording");
+  await expect(page.getByRole("button", { name: "Stop" })).toBeEnabled();
+  await sidebar.getByRole("button", { name: "Settings", exact: true }).click();
+  await expect(page.getByRole("dialog")).toBeVisible();
+  await expect(page.getByRole("button", { name: "Stop" })).toBeEnabled();
+  await page.keyboard.press("Escape");
+  await expect(page.getByRole("heading", { name: "Dictation", exact: true })).toBeVisible();
+  await sidebar.getByRole("button", { name: "Parello", exact: true }).click();
+  await expect(page.getByRole("heading", { name: /Good (morning|afternoon|evening)/ })).toBeVisible();
+  await expect(page.getByRole("button", { name: /Recording \d+:\d{2} · Return/ })).toBeVisible();
+  await page.getByRole("button", { name: /Recording \d+:\d{2} · Return/ }).click();
+  await expect(page.locator(".live-panel--page")).toBeVisible();
+  await expect(page.getByRole("button", { name: "Stop" })).toBeEnabled();
+
+  await page.evaluate(() => {
+    const win = window as unknown as { __parelloSockets: Array<{ receive: (message: unknown) => void }> };
+    win.__parelloSockets[0].receive({ type: "ready", backend: "parakeet", model: "fixture" });
+  });
+  await expect(liveStatus).toContainText("Live transcription");
+  await page.evaluate(() => {
+    const win = window as unknown as { __parelloSockets: Array<{ receive: (message: unknown) => void }> };
+    win.__parelloSockets[0].receive({
+      type: "partial", replace_from: 0, lag_seconds: 4.25,
+      segments: Array.from({ length: 250 }, (_, index) => ({
+        id: `live-${index}`, start: index, end: index + 1,
+        text: `Sentence ${index}. `, state: "committed",
+      })),
+    });
+  });
+
+  await expect(liveStatus).toContainText("Catching up · 4.3 s behind");
+  await expect(page.locator(".live-page-line")).toHaveCount(100);
+  await expect(page.getByText("sentence 249")).toBeVisible();
+  await page.getByRole("button", { name: "Show earlier transcript" }).click();
+  await expect(page.locator(".live-page-line")).toHaveCount(200);
+  await page.getByRole("button", { name: "Return to live" }).click();
+  await expect(page.locator(".live-page-line")).toHaveCount(100);
+  await expect(page.getByText("sentence 249")).toBeVisible();
+});
+
+test("queues a Meetings upload without speaker identification and explains the fallback", async ({ page }) => {
+  let uploadBody = "";
+  await installFixtures(page, 1, { mode: "both", diarizationAvailable: false });
+  page.on("request", (request) => {
+    if (request.url().endsWith("/api/jobs") && request.method() === "POST") {
+      uploadBody = request.postData() ?? "";
+    }
+  });
+
+  await page.goto("/?view=transcribe");
+  await page.locator('input[type="file"]').setInputFiles({
+    name: "meeting.wav", mimeType: "audio/wav", buffer: Buffer.from("synthetic fixture"),
+  });
+
+  await expect(page.locator(".meeting-actions__status")).toHaveText(/queued for transcription without speaker labels/i);
+  await expect(page.getByRole("heading", { name: "Transcribe", exact: true })).toBeVisible();
+  await expect.poll(() => uploadBody).toContain("meeting.wav");
+  expect(uploadBody).not.toContain('name="mode"');
+});
+
+test("keeps a failed Meetings upload visible instead of navigating away", async ({ page }) => {
+  await installFixtures(page);
+  await page.route("**/api/jobs", async (route) => {
+    if (route.request().method() === "POST") {
+      await route.fulfill({
+        status: 503,
+        contentType: "application/json",
+        body: JSON.stringify({ detail: "Local transcription service is unavailable." }),
+      });
+    } else {
+      await route.fallback();
+    }
+  });
+
+  await page.goto("/?view=transcribe");
+  await page.locator('input[type="file"]').setInputFiles({
+    name: "meeting.wav", mimeType: "audio/wav", buffer: Buffer.from("synthetic fixture"),
+  });
+
+  await expect(page.getByRole("alert")).toHaveText(/could not start meeting\.wav.*unavailable/i);
+  await expect(page.getByRole("heading", { name: "Transcribe", exact: true })).toBeVisible();
+});
+
+test("preparation gates leave each ready Meetings path available", async ({ page }) => {
+  await installFixtures(page, 1, { liveAvailable: true, liveCached: true, asrCached: false });
+  await page.goto("/?view=transcribe");
+
+  await expect(page.getByRole("alert")).toHaveText(/final transcript model is not ready.*prepare it in settings/i);
+  await expect(page.locator('input[type="file"]')).toBeDisabled();
+  await expect(page.getByRole("button", { name: "Start recording", exact: true })).toBeEnabled();
+});
+
+test("Settings Models prepares and cancels one shared meeting-model transfer", async ({ page }) => {
+  await installFixtures(page);
+  await page.goto("/?view=dictation");
+
+  await page.locator(".sidebar").getByRole("button", { name: "Settings", exact: true }).click();
+  await page.getByRole("button", { name: "Models", exact: true }).click();
+  await expect(page.getByText("Apple M4 Pro · 24 GB memory · 312 GB free")).toBeVisible();
+  await expect(page.getByText("Speech model · Parakeet TDT v3")).toBeVisible();
+  await expect(page.getByText("One download for dictation, live drafts, and final transcripts.")).toBeVisible();
+
+  await page.getByRole("button", { name: "Download", exact: true }).click();
+  await expect(page.getByRole("button", { name: "Cancel download" })).toBeVisible();
+  await page.getByRole("button", { name: "Cancel download" }).click();
+  await expect(page.getByRole("button", { name: "Retry download" }).first()).toBeVisible();
+});
+
+test("Settings shows the shared speech model in light and dark", async ({ page }) => {
+  await installFixtures(page);
+  await page.emulateMedia({ colorScheme: "light" });
+  await page.goto("/?view=dictation");
+  await page.locator(".sidebar").getByRole("button", { name: "Settings", exact: true }).click();
+  await page.getByRole("button", { name: "Models", exact: true }).click();
+
+  const model = page.getByText("Speech model · Parakeet TDT v3");
+  await expect(model).toBeVisible();
+  await expect(page.getByRole("button", { name: "Download", exact: true })).toHaveCount(1);
+
+  await page.emulateMedia({ colorScheme: "dark" });
+  await expect(page.locator("html")).toHaveAttribute("data-color-scheme", "dark");
+  await page.setViewportSize({ width: 540, height: 760 });
+  await expect(model).toBeVisible();
+  expect(await page.evaluate(() => document.documentElement.scrollWidth)).toBeLessThanOrEqual(540);
+});
+
+test("failed meeting refinement keeps the draft readable and retries into a new version", async ({ page }) => {
+  const failedMeeting = {
+    id: "failed-meeting",
+    filename: "team-sync.wav",
+    mode: "both",
+    language: "de",
+    detected_language: null,
+    num_speakers: 2,
+    status: "error",
+    stage: "failed",
+    stage_label: "Failed",
+    indeterminate: false,
+    error: "The final model stopped.",
+    duration: 900,
+    speakers: ["Anna", "Speaker 2"],
+    created_at: 1_790_000_000,
+    elapsed: 12,
+    eta: null,
+    progress: 0,
+    outputs: [],
+    cancellable: false,
+    retryable: true,
+    retry_of: null,
+    brief_generating: false,
+    origin: "live",
+    asr_backend: "parakeet",
+    asr_model: "parakeet-local",
+    diarization_model: "speaker-local",
+    live_backend: "parakeet",
+    live_model: "parakeet-local",
+    capture: null,
+    log: [],
+  };
+  const retriedMeeting = {
+    ...failedMeeting,
+    id: "retry-meeting",
+    status: "queued",
+    stage: "queued",
+    stage_label: "Waiting",
+    error: null,
+    retryable: false,
+    retry_of: failedMeeting.id,
+  };
+  await installFixtures(page, 1, { jobs: { jobs: [failedMeeting] } });
+  await page.route("**/api/jobs/failed-meeting", (route) => route.fulfill({
+    contentType: "application/json", body: JSON.stringify(failedMeeting),
+  }));
+  await page.route("**/api/jobs/failed-meeting/transcript", (route) => route.fulfill({
+    contentType: "application/json",
+    body: JSON.stringify({ kind: "draft", lines: [
+      { start: 0, end: 5, speaker: "Anna", text: "The draft is still here." },
+    ], speakers: ["Anna"], file_name: "team-sync.live.json" }),
+  }));
+  await page.route("**/api/jobs/failed-meeting/retry", (route) => route.fulfill({
+    status: 201, contentType: "application/json", body: JSON.stringify(retriedMeeting),
+  }));
+  await page.route("**/api/jobs/retry-meeting", (route) => route.fulfill({
+    contentType: "application/json", body: JSON.stringify(retriedMeeting),
+  }));
+
+  await page.goto("/?view=history");
+  await page.locator(".trow").filter({ hasText: "team-sync.wav" }).click();
+  await expect(page.getByText("The draft is still here.")).toBeVisible();
+  await expect(page.getByRole("status")).toContainText("saved live draft");
+  await page.getByRole("button", { name: "Retry", exact: true }).click();
+  await expect(page).toHaveURL(/view=reader&job=retry-meeting/);
+  await expect(page.getByText(/Waiting.*0% complete\./)).toBeVisible();
+});
+
+test("keeps the transcript inline and offers Open in Finder instead of downloads", async ({ page }) => {
+  const job = {
+    id: "meeting-1",
+    filename: "Planning sync.wav",
+    mode: "both",
+    language: "de",
+    detected_language: "de",
+    num_speakers: null,
+    status: "done",
+    stage: "done",
+    stage_label: "Done",
+    indeterminate: false,
+    error: null,
+    duration: 120,
+    speakers: ["Speaker 1"],
+    created_at: Date.now() / 1000,
+    elapsed: 5,
+    eta: null,
+    progress: 1,
+    outputs: [
+      { name: "meeting.txt", label: "Transcript", rank: 1, size: 80 },
+      { name: "meeting.diarized.txt", label: "Speaker transcript", rank: 1, size: 140 },
+      { name: "meeting.diarized.json", label: "Speaker transcript (JSON)", rank: 3, size: 400 },
+    ],
+    cancellable: false,
+    brief_generating: false,
+    origin: "upload",
+    asr_backend: "parakeet",
+    asr_model: "parakeet-local",
+    diarization_model: "speaker-model",
+    live_backend: null,
+    live_model: null,
+  };
+  await installFixtures(page);
+  await page.route("**/api/jobs/meeting-1", (route) => route.fulfill({
+    status: 200, contentType: "application/json", body: JSON.stringify(job),
+  }));
+  await page.route("**/api/jobs/meeting-1/transcript", (route) => route.fulfill({
+    status: 200,
+    contentType: "application/json",
+    body: JSON.stringify({
+      kind: "diarized",
+      speakers: ["Speaker 1"],
+      lines: [{ start: 0, end: 2, speaker: "Speaker 1", text: "Für den nächsten Tag planen." }],
+    }),
+  }));
+  await page.goto("/?view=reader&job=meeting-1");
+  await expect(page.getByText("Für den nächsten Tag planen.")).toBeVisible();
+  await expect(page.getByRole("button", { name: "Open in Finder" })).toBeVisible();
+  await expect(page.getByText("Export", { exact: true })).toHaveCount(0);
+});
+
+test("keeps a live transcript visible until final refinement is ready", async ({ page }) => {
+  let finalized = false;
+  const liveJob = {
+    id: "meeting-live",
+    filename: "Planning sync.wav",
+    mode: "transcribe",
+    language: "en",
+    detected_language: null,
+    num_speakers: null,
+    status: "running",
+    stage: "transcribing",
+    stage_label: "Transcribing",
+    indeterminate: true,
+    error: null,
+    duration: 30,
+    speakers: [],
+    created_at: Date.now() / 1000,
+    elapsed: 2,
+    eta: null,
+    progress: 0,
+    outputs: [{ name: "meeting.live.json", label: "Live transcript (JSON)", rank: 9, size: 200 }],
+    cancellable: true,
+    brief_generating: false,
+    origin: "live",
+    asr_backend: "parakeet",
+    asr_model: "parakeet-tdt-0.6b-v3",
+    diarization_model: null,
+    live_backend: "parakeet",
+    live_model: "parakeet-tdt-0.6b-v3",
+    capture: null,
+    log: [],
+  };
+  const finalJob = {
+    ...liveJob,
+    status: "done",
+    stage: "done",
+    stage_label: "Done",
+    indeterminate: false,
+    progress: 1,
+    cancellable: false,
+    outputs: [{ name: "meeting.live.json", label: "Live transcript (JSON)", rank: 9, size: 200 }],
+  };
+  await installFixtures(page);
+  await page.route("**/api/jobs", (route) => route.fulfill({
+    status: 200, contentType: "application/json",
+    body: JSON.stringify({ jobs: [finalized ? finalJob : liveJob] }),
+  }));
+  await page.route("**/api/jobs/meeting-live", (route) => route.fulfill({
+    status: 200, contentType: "application/json", body: JSON.stringify(finalized ? finalJob : liveJob),
+  }));
+  await page.route("**/api/jobs/meeting-live/transcript**", (route) => {
+    const version = new URL(route.request().url()).searchParams.get("version");
+    return route.fulfill({
+      status: 200,
+      contentType: "application/json",
+      body: JSON.stringify(version === "draft"
+        ? { kind: "draft", speakers: [], lines: [
+          { start: 0, end: 4, speaker: null, text: "The live draft stays visible." },
+        ] }
+        : finalized
+          ? { kind: "plain", speakers: [], lines: [
+            { start: 0, end: 4, speaker: null, text: "The refined transcript is ready." },
+          ] }
+          : { kind: "live", speakers: [], lines: [
+            { start: 0, end: 4, speaker: null, text: "The live draft stays visible." },
+          ] }),
+    });
+  });
+
+  await page.goto("/?view=reader&job=meeting-live");
+  await expect(page.getByText("The live draft stays visible.")).toBeVisible();
+  await expect(page.locator(".waiting")).toHaveCount(0);
+  await expect(page.locator(".col.wide > .provenance")).toContainText("meeting-live");
+  await expect(page.locator(".log-details")).not.toHaveAttribute("open", "");
+  await expect(page.locator(".page-head .danger")).toHaveCount(0);
+  await expect(page.getByText("Live transcript (JSON)")).toHaveCount(0);
+  await expect(page.locator(".tabs")).toHaveCount(0);
+
+  finalized = true;
+  await expect(page.getByText("The refined transcript is ready.")).toBeVisible({ timeout: 10_000 });
+  await expect(page.getByText("The live draft stays visible.")).toHaveCount(0);
+});
+
+test("long reader keeps the selected version across search, keyboard seek and rename", async ({ page }) => {
+  const outputs = [
+    { name: "planning.diarized.txt", label: "Speaker transcript", rank: 1, size: 18_000 },
+    { name: "planning.diarized.srt", label: "Subtitles with speakers", rank: 2, size: 20_000 },
+    { name: "planning.diarized.json", label: "Speaker transcript (JSON)", rank: 3, size: 50_000 },
+    { name: "planning.srt", label: "Subtitles", rank: 7, size: 19_000 },
+    { name: "planning.vtt", label: "WebVTT", rank: 8, size: 19_000 },
+    { name: "planning.meta.json", label: "Run metadata", rank: 10, size: 1_000 },
+  ];
+  const baseJob = {
+    filename: "Planning session.wav",
+    mode: "both",
+    language: "de",
+    detected_language: "de",
+    num_speakers: 1,
+    status: "done",
+    stage: "done",
+    stage_label: "Done",
+    indeterminate: false,
+    error: null,
+    duration: 3_605,
+    speakers: ["Speaker 1"],
+    elapsed: 12,
+    eta: null,
+    progress: 1,
+    outputs,
+    cancellable: false,
+    retryable: false,
+    brief_generating: false,
+    origin: "upload",
+    asr_backend: "parakeet",
+    asr_model: "parakeet-local",
+    diarization_model: "speaker-local",
+    live_backend: null,
+    live_model: null,
+    capture: null,
+    log: [],
+  };
+  const firstVersion = {
+    ...baseJob, id: "meeting-v1", created_at: 1_790_000_000, retry_of: null,
+  };
+  const selectedVersion = {
+    ...baseJob, id: "meeting-v2", created_at: 1_790_000_100, retry_of: firstVersion.id,
+  };
+  let speakerRenamed = false;
+  let renameRequest: unknown;
+  const longLines = Array.from({ length: 721 }, (_, index) => ({
+    start: index * 5,
+    end: index * 5 + 4,
+    speaker: speakerRenamed ? "Jörg" : "Speaker 1",
+    text: index === 720 ? "Um eine Stunde: Grüße und Änderungen." : `Agenda item ${index}: next steps.`,
+  }));
+
+  await installFixtures(page, 1, { jobs: { jobs: [firstVersion, selectedVersion] } });
+  await page.emulateMedia({ reducedMotion: "reduce" });
+  await page.addInitScript(() => {
+    const win = window as unknown as { __readerSeek: number | null };
+    win.__readerSeek = null;
+    const currentTimes = new WeakMap<HTMLMediaElement, number>();
+    Object.defineProperty(HTMLMediaElement.prototype, "currentTime", {
+      configurable: true,
+      get() { return currentTimes.get(this) ?? 0; },
+      set(value: number) {
+        currentTimes.set(this, value);
+        win.__readerSeek = value;
+        this.dispatchEvent(new Event("timeupdate"));
+      },
+    });
+    Object.defineProperty(HTMLMediaElement.prototype, "play", {
+      configurable: true,
+      value: () => Promise.resolve(),
+    });
+  });
+  await page.route("**/api/jobs/meeting-v1", (route) => route.fulfill({
+    contentType: "application/json", body: JSON.stringify(firstVersion),
+  }));
+  await page.route("**/api/jobs/meeting-v2", (route) => route.fulfill({
+    contentType: "application/json", body: JSON.stringify(selectedVersion),
+  }));
+  await page.route("**/api/jobs/meeting-v1/transcript", (route) => route.fulfill({
+    contentType: "application/json",
+    body: JSON.stringify({ kind: "diarized", speakers: ["Speaker 1"], lines: [
+      { start: 0, end: 2, speaker: "Speaker 1", text: "Earlier version." },
+    ] }),
+  }));
+  await page.route("**/api/jobs/meeting-v2/transcript", (route) => route.fulfill({
+    contentType: "application/json",
+    body: JSON.stringify({
+      kind: "diarized",
+      speakers: [speakerRenamed ? "Jörg" : "Speaker 1"],
+      lines: longLines.map((line) => ({ ...line, speaker: speakerRenamed ? "Jörg" : "Speaker 1" })),
+    }),
+  }));
+  await page.route("**/api/jobs/meeting-v2/speakers", async (route) => {
+    renameRequest = route.request().postDataJSON();
+    speakerRenamed = true;
+    await route.fulfill({ contentType: "application/json", body: JSON.stringify({ ok: true, speakers: ["Jörg"] }) });
+  });
+
+  await page.setViewportSize({ width: 1350, height: 850 });
+  await page.goto("/?view=reader&job=meeting-v1");
+  await expect(page.getByText("Earlier version.")).toBeVisible();
+  await page.getByLabel("Transcript version").selectOption("meeting-v2");
+  await expect(page).toHaveURL(/view=reader&job=meeting-v2/);
+  await expect(page.getByText("Um eine Stunde: Grüße und Änderungen.")).toBeVisible();
+  await expect(page.locator(".script .ln")).toHaveCount(721);
+
+  await page.setViewportSize({ width: 390, height: 844 });
+  await page.getByPlaceholder("Find in transcript").fill("Grüße");
+  const targetLine = page.locator('.script .ln[data-i="720"]');
+  await expect(targetLine).toBeVisible();
+  const seek = targetLine.getByRole("button", { name: /^Seek to / });
+  await seek.focus();
+  await seek.press("Enter");
+  await expect.poll(() => page.evaluate(() => (window as unknown as { __readerSeek: number | null }).__readerSeek))
+    .toBe(3_600);
+  await expect(targetLine).toHaveClass(/\bon\b/);
+
+  await page.getByRole("button", { name: "Speaker 1", exact: true }).click();
+  const rename = page.getByLabel("Rename Speaker 1");
+  await rename.fill("Jörg");
+  await rename.press("Enter");
+  await expect(page.getByRole("button", { name: "Jörg", exact: true })).toBeVisible();
+  expect(renameRequest).toEqual({ names: { "Speaker 1": "Jörg" } });
+  await expect(seek).toHaveAccessibleName(/Jörg: Um eine Stunde: Grüße und Änderungen/);
+
+  await expect(page.getByRole("button", { name: "Open in Finder" })).toBeVisible();
+  await expect(page.getByText("Export", { exact: true })).toHaveCount(0);
+});
+
+test("reader shows loading and offline retry before confirming an empty transcript", async ({ page }) => {
+  const job = {
+    id: "empty-meeting",
+    filename: "Empty meeting.wav",
+    mode: "transcribe",
+    language: "auto",
+    detected_language: null,
+    num_speakers: null,
+    status: "done",
+    stage: "done",
+    stage_label: "Done",
+    indeterminate: false,
+    error: null,
+    duration: 0,
+    speakers: [],
+    created_at: 1_790_000_000,
+    elapsed: 0,
+    eta: null,
+    progress: 1,
+    outputs: [],
+    cancellable: false,
+    brief_generating: false,
+    origin: "upload",
+    asr_backend: "parakeet",
+    asr_model: "parakeet-local",
+    diarization_model: null,
+    live_backend: null,
+    live_model: null,
+  };
+  let attempt = 0;
+  let signalStarted!: () => void;
+  let releaseFirst!: () => void;
+  const firstRequestStarted = new Promise<void>((resolve) => { signalStarted = resolve; });
+  await installFixtures(page, 1, { jobs: { jobs: [job] } });
+  await page.route("**/api/jobs/empty-meeting", (route) => route.fulfill({
+    contentType: "application/json", body: JSON.stringify(job),
+  }));
+  await page.route("**/api/jobs/empty-meeting/transcript", async (route) => {
+    attempt += 1;
+    if (attempt === 1) {
+      signalStarted();
+      await new Promise<void>((resolve) => { releaseFirst = resolve; });
+      await route.abort("failed");
+      return;
+    }
+    await route.fulfill({
+      contentType: "application/json",
+      body: JSON.stringify({ kind: "none", lines: [], speakers: [] }),
+    });
+  });
+
+  await page.goto("/?view=reader&job=empty-meeting");
+  await firstRequestStarted;
+  await expect(page.getByLabel("Loading transcript")).toBeVisible();
+  releaseFirst();
+  await expect(page.getByRole("alert")).toContainText("Could not load the transcript");
+  await page.getByRole("button", { name: "Retry loading transcript" }).click();
+  await expect(page.getByText("No saved transcript yet.")).toBeVisible();
+  expect(attempt).toBe(2);
+});
+
+test("copies the full transcript and opens its folder in Finder", async ({ page }) => {
+  const job = {
+    id: "meeting-1",
+    filename: "Planning sync.wav",
+    mode: "both",
+    language: "de",
+    detected_language: "de",
+    num_speakers: null,
+    status: "done",
+    stage: "done",
+    stage_label: "Done",
+    indeterminate: false,
+    error: null,
+    duration: 120,
+    speakers: ["Speaker 1", "Speaker 2"],
+    created_at: Date.now() / 1000,
+    elapsed: 5,
+    eta: null,
+    progress: 1,
+    outputs: [
+      { name: "meeting.txt", label: "Transcript", rank: 1, size: 80 },
+      { name: "meeting.diarized.txt", label: "Speaker transcript", rank: 1, size: 140 },
+    ],
+    cancellable: false,
+    brief_generating: false,
+    origin: "upload",
+    asr_backend: "parakeet",
+    asr_model: "parakeet-local",
+    diarization_model: "speaker-model",
+    live_backend: null,
+    live_model: null,
+  };
+  await installFixtures(page);
+  await page.addInitScript(() => {
+    const snapshot = {
+      permissions: { microphone: "granted", accessibility: "granted", input_monitoring: "not_required" },
+      shortcuts: { key: "fn", label: "fn", running: true, error: null },
+      audio_devices: [],
+      selected_audio_device_id: null,
+    };
+    Object.defineProperty(navigator, "clipboard", {
+      configurable: true,
+      value: { writeText: async (text: string) => localStorage.setItem("copied-transcript", text) },
+    });
+    Object.defineProperty(window, "webkit", {
+      configurable: true,
+      value: {
+        messageHandlers: {
+          parello: {
+            postMessage: async (action: unknown) => {
+              sessionStorage.setItem("native-action", JSON.stringify(action));
+              return { ok: true, value: snapshot };
+            },
+          },
+        },
+      },
+    });
+  });
+  await page.route("**/api/jobs/meeting-1", (route) => route.fulfill({
+    status: 200, contentType: "application/json", body: JSON.stringify(job),
+  }));
+  await page.route("**/api/jobs/meeting-1/transcript", (route) => route.fulfill({
+    status: 200,
+    contentType: "application/json",
+    body: JSON.stringify({
+      kind: "diarized",
+      speakers: ["Speaker 1", "Speaker 2"],
+      lines: [
+        { start: 0, end: 2, speaker: "Speaker 1", text: "Für den nächsten Tag planen." },
+        { start: 3, end: 4, speaker: "Speaker 2", text: "We will meet tomorrow." },
+      ],
+    }),
+  }));
+
+  await page.goto("/?view=reader&job=meeting-1");
+  await expect(page.getByText("Für den nächsten Tag planen.")).toBeVisible();
+  await page.getByPlaceholder("Find in transcript").fill("Für den nächsten Tag");
+  await expect(page.locator(".script .ln.hidden")).toHaveCount(1);
+
+  await page.getByRole("button", { name: "Copy transcript" }).click();
+  await expect.poll(() => page.evaluate(() => localStorage.getItem("copied-transcript")))
+    .toBe("Speaker 1: Für den nächsten Tag planen.\nSpeaker 2: We will meet tomorrow.");
+
+  await page.getByRole("button", { name: "Open in Finder" }).click();
+  await expect.poll(() => page.evaluate(() => sessionStorage.getItem("native-action")))
+    .toBe(JSON.stringify({ type: "folder.reveal", jobID: "meeting-1" }));
+
+  await page.evaluate(() => {
+    Object.defineProperty(navigator, "clipboard", {
+      configurable: true,
+      value: { writeText: async () => { throw new DOMException("Clipboard denied", "NotAllowedError"); } },
+    });
+  });
+  await page.getByPlaceholder("Find in transcript").fill("Für den nächsten Tag");
+  await page.getByRole("button", { name: "Copy transcript" }).click();
+  await expect(page.getByPlaceholder("Find in transcript")).toHaveValue("");
+  await expect(page.locator(".script .ln.hidden")).toHaveCount(0);
+  await expect(page.getByRole("status")).toHaveText("Could not copy. Search cleared so the full transcript is visible for manual copying.");
+});
+
+test("clicking the parrot starts a sound and the parrot is not a tab stop", async ({ page }) => {
+  await installFixtures(page);
+  await page.addInitScript(() => {
+    const counter = window as unknown as { parrotVoices: number };
+    counter.parrotVoices = 0;
+    const Real = window.AudioContext;
+    window.AudioContext = class extends Real {
+      createOscillator() { counter.parrotVoices += 1; return super.createOscillator(); }
+    };
+  });
+  await page.goto("/");
+  const parrot = page.locator(".sidebar img.parello-mark");
+  await parrot.click();
+  expect(await page.evaluate(() => (window as unknown as { parrotVoices: number }).parrotVoices)).toBeGreaterThan(0);
+  expect(await parrot.evaluate((mark) => (mark as HTMLElement).tabIndex)).toBe(-1);
+});

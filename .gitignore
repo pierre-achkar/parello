@@ -1,0 +1,63 @@
+# ---------- Secrets ----------
+.env
+.env.*
+!.env.example
+
+# ---------- Local runtime data ----------
+input/
+outputs/
+logs/
+.parello/
+
+# Temporaries from atomic writes, if a run is interrupted mid-write.
+*.tmp
+
+# ---------- Python ----------
+__pycache__/
+*.py[cod]
+*.egg-info/
+.eggs/
+build/
+dist/
+*.app/
+*.xcarchive/
+.venv/
+venv/
+.pytest_cache/
+.ruff_cache/
+.mypy_cache/
+
+# ---------- macOS / editors ----------
+.DS_Store
+.vscode/
+.idea/
+*.swp
+
+# ---------- Frontend ----------
+node_modules/
+frontend/dist/
+frontend/*.tsbuildinfo
+frontend/test-results/
+frontend/playwright-report/
+# Vite build output, served by the API as package data.
+backend/parello/api/static/
+
+# ---------- Never commit personal audio, databases or local research ----------
+*.wav
+*.mp3
+*.m4a
+*.flac
+*.ogg
+*.aiff
+*.caf
+*.sqlite
+*.sqlite-*
+*.db
+research/
+.codegraph/
+
+# ---------- Local-only notes and tool settings ----------
+AGENTS.md
+CLAUDE.md
+.python-version
+.claude/

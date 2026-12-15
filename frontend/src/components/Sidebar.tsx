@@ -1,0 +1,55 @@
+import { BookIcon, GearIcon, HomeIcon, ListIcon, Logo, MicIcon, SnippetIcon, TransformIcon, WaveformIcon } from "../icons";
+import type { View } from "../hooks/useRoute";
+
+const PRIMARY: [View, string, typeof MicIcon][] = [
+  ["home", "Home", HomeIcon],
+  ["meetings", "Transcribe", WaveformIcon],
+  ["dictation", "Dictation", MicIcon],
+];
+
+const TOOLS: [View, string, typeof MicIcon][] = [
+  ["dictionary", "Vocabulary", BookIcon],
+  ["snippets", "Inserts", SnippetIcon],
+  ["transforms", "Rewrites", TransformIcon],
+  ["templates", "Templates", ListIcon],
+];
+
+interface Props {
+  view: View;
+  recording?: boolean;
+  onNavigate: (view: View) => void;
+}
+
+export function Sidebar({ view, recording = false, onNavigate }: Props) {
+  const active = view === "reader" ? "meetings" : view;
+
+  const item = ([key, label, Icon]: [View, string, typeof MicIcon]) => (
+    <button
+      key={key}
+      className={`navitem${active === key ? " active" : ""}`}
+      aria-current={active === key ? "page" : undefined}
+      onClick={() => onNavigate(key)}
+    >
+      <Icon />
+      {label}
+      {key === "meetings" && recording && <span className="recording-dot" role="img" aria-label="Recording" />}
+    </button>
+  );
+
+  return (
+    <aside className="sidebar">
+      <button className="brand" title="Parello" onClick={() => onNavigate("home")}>
+        <Logo />
+        <span>Parello</span>
+      </button>
+      <nav className="sidebar-nav" aria-label="Parello">
+        <div className="navlist">{PRIMARY.map(item)}</div>
+        <div className="navgroup" role="group" aria-label="Tools">
+          <div className="navlabel">Tools</div>
+          <div className="navlist">{TOOLS.map(item)}</div>
+        </div>
+        <div className="sidebar-footer">{item(["settings", "Settings", GearIcon])}</div>
+      </nav>
+    </aside>
+  );
+}

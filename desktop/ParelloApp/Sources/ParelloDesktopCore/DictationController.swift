@@ -101,6 +101,8 @@ public final class DictationController {
         return coordinator
     }()
 
+    private let electronAccessibility = ElectronAccessibility()
+
     public init(
         permissionService: PermissionService = PermissionService(),
         insertionService: InsertionService? = nil,
@@ -130,6 +132,7 @@ public final class DictationController {
             self?.shortcutError = error.localizedDescription
             self?.state = .failed(error.localizedDescription, recoverableTextAvailable: self?.lastText != nil)
         }
+        electronAccessibility.start()
     }
 
     public func backendDidStart(_ endpoint: BackendEndpoint) {

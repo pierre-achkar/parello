@@ -80,18 +80,21 @@ LIABILITY, WHETHER IN AN ACTION OF CONTRACT, TORT OR OTHERWISE, ARISING FROM,
 OUT OF OR IN CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER DEALINGS IN THE
 SOFTWARE.
 
-## Models (downloaded by the user, never redistributed)
+## Models
 
-Parello does not include model weights. It downloads them only when you ask,
-from their original publishers, and each model keeps its own terms:
+The app does not contain model weights. It downloads each model only when you
+ask, and each model keeps its own terms. All of them allow commercial use.
 
-| Model | Used for | Terms |
-| --- | --- | --- |
-| [NVIDIA Parakeet TDT 0.6B v3](https://huggingface.co/nvidia/parakeet-tdt-0.6b-v3), MLX conversion [`mlx-community/parakeet-tdt-0.6b-v3`](https://huggingface.co/mlx-community/parakeet-tdt-0.6b-v3) | Dictation, live and final transcripts | CC-BY-4.0. Attribution: NVIDIA |
-| [OpenAI Whisper large-v3-turbo](https://huggingface.co/openai/whisper-large-v3-turbo), MLX conversion [`mlx-community/whisper-large-v3-turbo`](https://huggingface.co/mlx-community/whisper-large-v3-turbo) | Alternative speech model, source installs with the optional `mlx` extra only. The downloadable app contains no Whisper code and does not offer this model | Upstream MIT; the conversion's card declares no license |
-| [pyannote speaker-diarization community-1](https://huggingface.co/pyannote/speaker-diarization-community-1) | Speaker labels | CC-BY-4.0, gated: you accept the terms on Hugging Face with your own token |
-| [pyannote speaker-diarization 3.1](https://huggingface.co/pyannote/speaker-diarization-3.1) | Speaker labels (previous pipeline) | MIT, gated |
-| Qwen 3.5 4B through [Ollama](https://ollama.com) | Optional text polishing, Transforms and meeting briefs | Apache-2.0; installed and managed by you in Ollama |
+| Model | Used for | Where it comes from | Terms |
+| --- | --- | --- | --- |
+| [NVIDIA Parakeet TDT 0.6B v3](https://huggingface.co/nvidia/parakeet-tdt-0.6b-v3), MLX conversion [`mlx-community/parakeet-tdt-0.6b-v3`](https://huggingface.co/mlx-community/parakeet-tdt-0.6b-v3) | Dictation, live and final transcripts | Hugging Face | CC-BY-4.0. Attribution: NVIDIA |
+| [pyannote speaker-diarization community-1](https://huggingface.co/pyannote/speaker-diarization-community-1) at revision `3533c8c` | Speaker labels | The Mac app downloads Parello's [speaker pack](https://github.com/pierre-achkar/parello-models/releases/tag/community-1-3533c8c): the unmodified upstream files, redistributed with attribution in its `NOTICE.md`. Source installs can load it from Hugging Face with your own token instead | CC-BY-4.0. Attribution: pyannote (Hervé Bredin, Alexis Plaquet), the WeSpeaker contributors, and Brno University of Technology / BUT Speech@FIT for the VBx PLDA files |
+| [pyannote speaker-diarization 3.1](https://huggingface.co/pyannote/speaker-diarization-3.1) | Speaker labels, fallback for source installs only | Hugging Face, gated, with your own token | MIT |
+| [OpenAI Whisper large-v3-turbo](https://huggingface.co/openai/whisper-large-v3-turbo), MLX conversion [`mlx-community/whisper-large-v3-turbo`](https://huggingface.co/mlx-community/whisper-large-v3-turbo) | Alternative speech model, source installs with the optional `mlx` extra only. The downloadable app contains no Whisper code and does not offer this model | Hugging Face | Upstream MIT; the conversion's card declares no license |
+| [Qwen 3.5 4B](https://huggingface.co/Qwen/Qwen3.5-4B) through [Ollama](https://ollama.com) (`qwen3.5:4b`) | Optional text polishing, Transforms and meeting briefs (default) | Ollama's library, installed and managed by you | Apache-2.0 |
+| [Gemma 4 E4B](https://huggingface.co/google/gemma-4-E4B-it) through Ollama (`gemma4:e4b`) | Optional text polishing, Transforms and meeting briefs (larger choice) | Ollama's library, installed and managed by you | Apache-2.0 |
+
+Any other model you add in Ollama comes under its own terms.
 
 The Python and JavaScript libraries Parello depends on are installed from their
 package registries under their own licenses (MIT, BSD, Apache-2.0, ISC and

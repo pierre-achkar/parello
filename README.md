@@ -26,7 +26,7 @@ optional meeting briefs all run on your Mac.
   <img src="docs/screenshots/transcript.png" alt="A meeting transcript in Parello with two colour-coded speakers, a playback bar and a search field" width="760" />
 </p>
 
-**[Download Parello 0.1.1](https://github.com/pierre-achkar/parello/releases/latest)** for Apple Silicon
+**[Download Parello 0.1.2](https://github.com/pierre-achkar/parello/releases/latest)** for Apple Silicon
 Macs on macOS 14 or newer. Open the disk image and drag Parello into Applications. On first run you
 download the speech model once, about 2.5 GB; AI briefs are optional.
 
@@ -143,7 +143,7 @@ long-session, or cross-app insertion checks on a supported Mac.
 
 ## Project status
 
-Parello is under active development at version 0.1.1. The download on the
+Parello is under active development at version 0.1.2. The download on the
 [releases page](https://github.com/pierre-achkar/parello/releases/latest) is signed and notarized by Apple.
 `scripts/build_macos_app.sh --standalone` builds an app that
 contains its own Python, FFmpeg and Ollama and needs nothing else installed, and

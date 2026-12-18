@@ -1,5 +1,12 @@
 # Release notes
 
+## Parello 0.1.1
+
+A maintenance release. The app works the same as 0.1.0.
+
+- **Corrected third-party notices.** They now say that the Mac app downloads Parello's pyannote Community-1 speaker pack (the unmodified upstream files, CC-BY-4.0, with attribution), and they list Gemma 4 E4B (Apache-2.0).
+- **Updating from 0.1.0:** open **Settings › Version** and press **Check for updates**.
+
 ## Parello 0.1.0
 
 The first downloadable version, for Apple Silicon Macs on macOS 14 or newer.

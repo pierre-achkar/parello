@@ -4,10 +4,10 @@
 
 <h1 align="center">Parello</h1>
 
-<p align="center"><strong>Local-first transcription and dictation for macOS.</strong></p>
+<p align="center"><strong>Speaker-labelled meeting transcripts on your Mac.</strong></p>
 
 <p align="center">
-  Capture a meeting, turn audio into a speaker-labelled transcript, and dictate across apps.
+  No account, no cloud transcription. Record or import a meeting, read who said what, and dictate into any app.
 </p>
 
 <p align="center">
@@ -26,8 +26,9 @@ optional meeting briefs all run on your Mac.
   <img src="docs/screenshots/transcript.png" alt="A meeting transcript in Parello with two colour-coded speakers, a playback bar and a search field" width="760" />
 </p>
 
-**[Download Parello 0.1.0](https://github.com/pierre-achkar/parello/releases/latest)** for Apple Silicon
-Macs on macOS 14 or newer. Open the disk image and drag Parello into Applications.
+**[Download Parello 0.1.1](https://github.com/pierre-achkar/parello/releases/latest)** for Apple Silicon
+Macs on macOS 14 or newer. Open the disk image and drag Parello into Applications. On first run you
+download the speech model once, about 2.5 GB; AI briefs are optional.
 
 ## What you can do
 
@@ -142,7 +143,7 @@ long-session, or cross-app insertion checks on a supported Mac.
 
 ## Project status
 
-Parello is under active development at version 0.1.0. The download on the
+Parello is under active development at version 0.1.1. The download on the
 [releases page](https://github.com/pierre-achkar/parello/releases/latest) is signed and notarized by Apple.
 `scripts/build_macos_app.sh --standalone` builds an app that
 contains its own Python, FFmpeg and Ollama and needs nothing else installed, and

@@ -34,5 +34,5 @@ os.environ.setdefault("HF_HUB_DISABLE_XET", "1")
 warnings.filterwarnings("ignore", message=r"(?s).*torchcodec.*", category=UserWarning)
 warnings.filterwarnings("ignore", message=r"(?s).*TensorFloat-32.*")
 
-__version__ = "0.1.0"
+__version__ = "0.1.1"
 __all__ = ["__version__"]

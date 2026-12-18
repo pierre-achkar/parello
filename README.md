@@ -146,9 +146,8 @@ Parello is under active development at version 0.1.0. The download on the
 [releases page](https://github.com/pierre-achkar/parello/releases/latest) is signed and notarized by Apple.
 `scripts/build_macos_app.sh --standalone` builds an app that
 contains its own Python, FFmpeg and Ollama and needs nothing else installed, and
-`--notarize` signs it and has Apple notarize it. It has not been tested on a second Mac. English and
-German quality, longer meeting sessions, and supported-Mac release
-qualification still need evidence; see the [release notes](docs/release-notes.md).
+`--notarize` signs it and has Apple notarize it. Known limits are in the
+[release notes](docs/release-notes.md).
 
 Parello is licensed under the [Apache License 2.0](LICENSE). Copyright 2026 The
 Parello authors. Third-party code and model terms are listed in

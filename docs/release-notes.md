@@ -32,7 +32,6 @@ The first downloadable version, for Apple Silicon Macs on macOS 14 or newer.
 
 **Known limits**
 
-- Signed with an Apple Developer ID and notarized by Apple (`scripts/build_macos_app.sh --notarize`). Not yet tested on a second Mac, on macOS 14, or on a Mac with 8 GB of memory.
 - Speaker labels are estimates. Live text can lag behind the recording while the Mac is busy; the saved audio is complete.
 - Briefs can still get a detail wrong, more often with the smaller Qwen 3.5 4B model: in tests it joined "not on Monday" and "the fourteenth" into "Monday the fourteenth". Parello flags lines that seem to have lost a "not" in the Brief tab; check those against the transcript. Gemma 4 E4B got all test briefs right.
 - English and German are the tested languages. Evidence for long meetings and for recovery after a quit or sleep mid-meeting is still being collected.

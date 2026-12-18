@@ -1,5 +1,10 @@
 # Release notes
 
+## Parello 0.1.2
+
+- **Dictation finds the text field in more apps.** In apps built on Electron, such as VS Code, Parello could say "couldn't find the text field" even with the cursor in a text box. It now asks these apps to show their text fields when they come to the front.
+- **Updating:** open **Settings › Version** and press **Check for updates**.
+
 ## Parello 0.1.1
 
 A maintenance release. The app works the same as 0.1.0.

@@ -41,3 +41,33 @@ it("hides a plain message after 2.2 seconds", async () => {
   await act(() => vi.advanceTimersByTimeAsync(2200));
   expect(screen.getByRole("status").textContent).toBe("");
 });
+
+
+async function failFirstWhileSecondWaits() {
+  const second = vi.fn().mockResolvedValue(null);
+  act(() => {
+    deleteWithUndo("e", "E", () => Promise.reject(new Error("Disk is full.")));
+    deleteWithUndo("f", "F", second);
+  });
+  await act(() => vi.advanceTimersByTimeAsync(0));
+  expect(second).not.toHaveBeenCalled();
+  expect(screen.getByRole("button", { name: "Undo" })).toBeTruthy();
+  expect(screen.getByTestId("hidden").textContent).not.toMatch(/(^|,)e(,|$)/);
+  expect(screen.queryByRole("alert")).toBeNull();
+  return second;
+}
+
+it("keeps a newer delete waiting when an older one fails, then says why", async () => {
+  const second = await failFirstWhileSecondWaits();
+  await act(() => vi.advanceTimersByTimeAsync(5000));
+  expect(second).toHaveBeenCalledOnce();
+  expect(screen.getByRole("alert").textContent).toContain("Disk is full.");
+});
+
+it("says why the older delete failed once the newer one is undone", async () => {
+  const second = await failFirstWhileSecondWaits();
+  fireEvent.click(screen.getByRole("button", { name: "Undo" }));
+  expect(screen.getByRole("alert").textContent).toContain("Disk is full.");
+  await act(() => vi.advanceTimersByTimeAsync(6000));
+  expect(second).not.toHaveBeenCalled();
+});

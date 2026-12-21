@@ -4,7 +4,7 @@ import { useEffect, useRef, useState } from "react";
 import type { DictationHistoryItem } from "../dictation/types";
 import { dayLabel, durationLabel, recency, RECENCY_LABEL, type Recency } from "../format";
 import { CheckIcon, CopyIcon, MicIcon, SearchIcon, TrashIcon } from "../icons";
-import { CopyButton, DictationSheet, isCleaned, languageName } from "./DictationSheet";
+import { CopyButton, DictationSheet, isCleaned, languageName, useCopy } from "./DictationSheet";
 import { deletePending, deleteWithUndo, ignoreRepeat, toast, useHiddenIds } from "./ui/Toast";
 
 interface Props {
@@ -29,8 +29,10 @@ interface Props {
 
 const clock = new Intl.DateTimeFormat(undefined, { hour: "numeric", minute: "2-digit" });
 const savedText = (item: DictationHistoryItem) => item.final_text || item.raw_text;
-/** A message would end the Undo of a waiting delete, and the screen already shows the change. */
-const flash = (text: string) => { if (!deletePending()) toast(text); };
+/** The prototype's "18 Dec", with the year when it is another one. */
+const olderDate = (time: number) => new Intl.DateTimeFormat("en-GB", {
+  day: "numeric", month: "short", year: new Date(time).getFullYear() === new Date().getFullYear() ? undefined : "numeric",
+}).format(time);
 const fail = (reason: unknown, fallback: string) => toast(reason instanceof Error ? reason.message : fallback, true);
 
 function Row({ item, open, retrying, onOpen, onRetry, onDelete }: {
@@ -41,23 +43,13 @@ function Row({ item, open, retrying, onOpen, onRetry, onDelete }: {
   onRetry: () => void;
   onDelete: (button: HTMLButtonElement) => void;
 }) {
-  const [copied, setCopied] = useState(false);
+  const [copied, copy] = useCopy(savedText(item));
   const cleaned = isCleaned(item);
   const raw = !cleaned && item.cleanup_status !== "pending";
   const time = Date.parse(item.created_at);
   const at = Number.isNaN(time) ? "" : clock.format(time);
   const meta = [durationLabel(item.duration_s), languageName(item.language), cleaned ? "Cleaned" : ""]
     .filter(Boolean).join(" · ");
-
-  async function copy() {
-    try {
-      await navigator.clipboard.writeText(savedText(item));
-      setCopied(true);
-      window.setTimeout(() => setCopied(false), 1600);
-    } catch {
-      toast("Could not copy. Select the text and copy it manually.", true);
-    }
-  }
 
   return (
     <article className={`list-row dc-row${open ? " is-open" : ""}`} tabIndex={0} data-id={item.id}
@@ -94,13 +86,13 @@ function Row({ item, open, retrying, onOpen, onRetry, onDelete }: {
         }}>Retry cleanup</button>
       ))}
       <div className="dc-row__acts">
-        <button type="button" className="list-btn is-icon" aria-label="Copy" title="Copy" onClick={() => void copy()}>
+        <button type="button" className="list-btn is-icon" aria-label="Copy" title="Copy" onClick={copy}>
           {copied ? <CheckIcon size={14} /> : <CopyIcon size={15} />}
         </button>
         <button type="button" className="list-btn is-icon" aria-label="Delete" title="Delete" data-delete
           onKeyDown={ignoreRepeat} onClick={(event) => onDelete(event.currentTarget)}><TrashIcon size={15} /></button>
       </div>
-      <span className="dc-row__time">{at}</span>
+      <span className="dc-row__time">{at && recency(time) === "older" ? `${olderDate(time)}, ${at}` : at}</span>
       <span className="dc-row__chev">
         <svg aria-hidden="true" width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2"
              strokeLinecap="round" strokeLinejoin="round"><path d="m9 6 6 6-6 6" /></svg>
@@ -116,6 +108,8 @@ export function DictationHistory({
 }: Props) {
   const [openID, setOpenID] = useState<string | null>(null);
   const [retrying, setRetrying] = useState<ReadonlySet<string>>(new Set());
+  /** Said to screen readers when a toast would end an Undo. */
+  const [said, setSaid] = useState("");
   const section = useRef<HTMLElement>(null);
   const searchRef = useRef<HTMLInputElement>(null);
   /** Takes the keyboard once the sheet has closed after a delete. */
@@ -123,6 +117,12 @@ export function DictationHistory({
   const hidden = useHiddenIds();
   const visible = items.filter((item) => !hidden.has(`dictation:${item.id}`));
   const openItem = visible.find((item) => item.id === openID) ?? null;
+
+  /** A toast would end the Undo of a waiting delete, so only say it then. */
+  const flash = (text: string) => { if (deletePending()) setSaid(text); else toast(text); };
+  // Rendered inside the sheet while it is open, as the rest of the page is hidden from screen readers then.
+  const announcer = <span className="list-sr-only" aria-live="polite">{said}</span>;
+  useEffect(() => { setSaid(""); }, [openID]);
 
   useEffect(() => {
     const onShortcut = (event: KeyboardEvent) => {
@@ -155,6 +155,7 @@ export function DictationHistory({
     deleteWithUndo(`dictation:${item.id}`, savedText(item), () => onDelete(item.id));
 
   async function retry(id: string) {
+    setSaid(""); // so the same words are announced again
     setRetrying((current) => new Set([...current, id]));
     try {
       const updated = await onRetryCleanup(id);
@@ -244,6 +245,7 @@ export function DictationHistory({
         </button>
       )}
 
+      {openID === null && announcer}
       <DictationSheet
         item={openItem}
         onClose={() => setOpenID(null)}
@@ -263,6 +265,7 @@ export function DictationHistory({
               </button>
             )}
             <CopyButton key={text} text={text} />
+            {announcer}
           </>
         )}
       />

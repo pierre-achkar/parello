@@ -468,7 +468,7 @@ input.is-attention { border-color: var(--beak) !important; box-shadow: 0 0 0 3px
 .dc-tag { padding: 1px 7px; border-radius: 999px; background: var(--flow-group); border: .5px solid var(--line); font-size: 11px; }
 .dc-row__acts { display: flex; gap: 2px; opacity: 0; transition: opacity .12s; }
 .dc-row:hover .dc-row__acts, .dc-row:focus-within .dc-row__acts { opacity: 1; }
-.dc-row__time { flex: none; min-width: 38px; color: var(--muted); font-size: 12px; text-align: right; font-variant-numeric: tabular-nums; }
+.dc-row__time { flex: none; min-width: 38px; white-space: nowrap; color: var(--muted); font-size: 12px; text-align: right; font-variant-numeric: tabular-nums; }
 .dc-row__chev { flex: none; color: var(--muted-2, var(--muted)); display: flex; }
 .dc-retry { flex: none; }
 @media (hover: none) { .dc-row__acts { opacity: 1; } }

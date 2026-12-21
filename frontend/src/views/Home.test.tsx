@@ -114,6 +114,18 @@ it("shows weekly stats and groups recordings, imports and dictations by local da
   expect(props.onOpenDictation).toHaveBeenCalledOnce();
 });
 
+it("copies the typed text of a dictation that was not cleaned", async () => {
+  const user = userEvent.setup();
+  vi.mocked(api.listDictationHistory).mockResolvedValue({ items: [{ ...dictation(), cleanup_status: "skipped",
+    raw_text: "my address", final_text: "12 Long Street" }], next_cursor: null, total: 1 });
+  renderHome({ jobs: [] });
+  await user.click(await screen.findByRole("button", { name: /12 Long Street/ }));
+  const sheet = screen.getByRole("dialog", { name: "Dictation" });
+  expect(within(sheet).getByText("12 Long Street")).toBeTruthy();
+  await user.click(within(sheet).getByRole("button", { name: "Copy" }));
+  expect(await navigator.clipboard.readText()).toBe("12 Long Street");
+});
+
 it.each([[4, "Good evening!"], [5, "Good morning!"], [12, "Good afternoon!"], [18, "Good evening!"]])("greets at %i:00", (hour, text) => {
   expect(greeting(hour, "")).toBe(text);
 });

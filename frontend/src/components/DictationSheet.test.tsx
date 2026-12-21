@@ -40,6 +40,21 @@ it("offers only the original when the text was not cleaned", () => {
   expect(screen.getByText(/· 9 sec$/)).toBeTruthy();
 });
 
+it("shows and copies the text that was typed when nothing was cleaned", () => {
+  const footer = vi.fn(() => null);
+  render(<DictationSheet item={{ ...item, cleanup_status: "skipped", raw_text: "my address", final_text: "12 Long Street" }}
+    onClose={() => {}} footer={footer} />);
+  expect(screen.getByText("12 Long Street")).toBeTruthy();
+  expect(footer).toHaveBeenLastCalledWith("orig", "12 Long Street");
+});
+
+it.each(["verified", "skipped"] as const)("says only history changed when the original is in use (%s)", (paste_status) => {
+  render(<DictationSheet item={{ ...item, cleanup_status: "skipped", cleaned_text: "Ship it Monday.",
+    final_text: item.raw_text, paste_status }} onClose={() => {}} footer={() => null} />);
+  const label = paste_status === "verified" ? "Inserted (verified)" : "Not inserted";
+  expect(screen.getByText(`${label} · The original is used in your history only`)).toBeTruthy();
+});
+
 it("closes with Done", async () => {
   const onClose = vi.fn();
   render(<DictationSheet item={item} onClose={onClose} footer={() => null} />);

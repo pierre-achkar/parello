@@ -68,7 +68,7 @@ it("marks a dictation that uses its original, and can go back", async () => {
   expect(screen.queryByText("Not cleaned")).toBeNull();
   await user.click(screen.getByRole("article"));
   expect(dialog().getByText("Ship it Monday.")).toBeTruthy();
-  expect(dialog().getByText("The original text was used · Cleanup kept for reference")).toBeTruthy();
+  expect(dialog().getByText("Inserted (verified) · The original is used in your history only")).toBeTruthy();
   await user.click(screen.getByRole("button", { name: "Use cleaned" }));
   expect(onUseCleaned).toHaveBeenCalledWith(item.id);
 });
@@ -159,4 +159,32 @@ it("does not let a held Enter delete the next row", () => {
   const button = screen.getByRole("button", { name: "Delete" });
   expect(fireEvent.keyDown(button, { key: "Enter", repeat: true })).toBe(false);
   expect(fireEvent.keyDown(button, { key: "Enter" })).toBe(true);
+});
+
+it("dates the rows under Earlier, with the year only when it is another one", () => {
+  vi.useFakeTimers({ toFake: ["Date"] });
+  vi.setSystemTime(new Date("2026-12-22T12:00:00"));
+  const at = (id: string, created_at: string) => ({ ...named(id), created_at });
+  setup([at("now", "2026-12-22T09:05:00"), at("recent", "2026-11-25T11:21:00"), at("last", "2025-11-25T11:21:00")]);
+  const time = (text: string) => screen.getByText(text).closest("article")!.querySelector(".dc-row__time")!.textContent;
+  expect(time("now")).toMatch(/^9:05/);
+  expect(time("recent")).toMatch(/^25 Nov, 11:21/);
+  expect(time("last")).toMatch(/^25 Nov 2025, 11:21/);
+  vi.useRealTimers();
+});
+
+it("announces changes itself while a toast would end an Undo", async () => {
+  const failed = { ...named("failed"), cleanup_status: "failed" as const };
+  const onRetryCleanup = vi.fn().mockResolvedValue({ ...failed, cleanup_status: "completed", final_text: "Better." });
+  const { user } = setup([named("announce-gone"), failed, named("kept")], { onRetryCleanup });
+  const rowOf = (text: string) => within(screen.getByText(text).closest("article")!);
+  await user.click(rowOf("announce-gone").getByRole("button", { name: "Delete" }));
+  await user.click(screen.getByRole("button", { name: "Retry cleanup" }));
+  expect(screen.getByText("Cleaned up").getAttribute("aria-live")).toBe("polite");
+  expect(screen.getByRole("button", { name: "Undo" })).toBeTruthy();
+
+  await user.click(screen.getByText("kept"));
+  await user.click(dialog().getByRole("button", { name: "Use original" }));
+  expect(dialog().getByText("Original text is used").getAttribute("aria-live")).toBe("polite");
+  expect(screen.getByRole("button", { name: "Undo", hidden: true })).toBeTruthy();
 });

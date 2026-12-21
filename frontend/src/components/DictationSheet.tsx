@@ -25,7 +25,7 @@ export function languageName(code: string | null): string {
   catch { return code; }
 }
 
-export function CopyButton({ text }: { text: string }) {
+export function useCopy(text: string) {
   const [copied, setCopied] = useState(false);
   async function copy() {
     try {
@@ -36,7 +36,12 @@ export function CopyButton({ text }: { text: string }) {
       toast("Could not copy. Select the text and copy it manually.", true);
     }
   }
-  return <button type="button" className="list-btn" onClick={() => void copy()}>{copied ? "Copied" : "Copy"}</button>;
+  return [copied, () => void copy()] as const;
+}
+
+export function CopyButton({ text }: { text: string }) {
+  const [copied, copy] = useCopy(text);
+  return <button type="button" className="list-btn" onClick={copy}>{copied ? "Copied" : "Copy"}</button>;
 }
 
 /** True when there is a cleaned version, also while the original is in use. */
@@ -51,7 +56,8 @@ function Sheet({ item, onClose, footer }: Props & { item: DictationHistoryItem }
   const cleaned = isCleaned(item);
   const cleanedText = item.cleaned_text ?? item.final_text;
   const view = cleaned ? chosen : "orig";
-  const text = view === "orig" ? item.raw_text : cleanedText;
+  // Never cleaned: what was typed, which inserts and vocabulary may have changed.
+  const text = !cleaned ? item.final_text || item.raw_text : view === "orig" ? item.raw_text : cleanedText;
   const time = Date.parse(item.created_at);
   const meta = [
     Number.isNaN(time) ? "" : `${dayLabel(time)}, ${clock.format(time)}`,
@@ -84,7 +90,7 @@ function Sheet({ item, onClose, footer }: Props & { item: DictationHistoryItem }
         </p>
         <div className="dict-sheet__meta">
           {item.cleaned_text != null
-            ? `${item.paste_status === "verified" ? "" : `${pasteLabel(item)} · `}The original text was used · Cleanup kept for reference`
+            ? `${pasteLabel(item)} · The original is used in your history only`
             : `${item.paste_status === "verified" ? "Typed where your cursor was" : pasteLabel(item)} · ${cleaned ? "Cleaned up on this Mac" : "Not cleaned up yet"}`}
         </div>
         <div className="dict-sheet__foot">{footer(view, text)}</div>

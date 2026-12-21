@@ -59,11 +59,13 @@ export function useDictationHistory() {
       .then((page: DictationHistoryPage) => {
         if (!current || generation.current !== activeGeneration) return;
         if (keepVisibleResults && edits.current !== editsBefore) return;
-        // A refresh only reads the first page; keep what "Load more" added below it.
+        // ponytail: a refresh reads page one only (25 rows); rows loaded below it are not re-read until a new search or remount.
         const last = page.items.at(-1);
         const ids = new Set(page.items.map((item) => item.id));
-        const older = keepVisibleResults && page.next_cursor && last
-          ? itemsRef.current.filter((item) => !ids.has(item.id) && item.created_at <= last.created_at)
+        // Keep them only if the page still reaches them: else rows in between would never be listed.
+        const older = keepVisibleResults && page.next_cursor && last && itemsRef.current.some((item) => ids.has(item.id))
+          ? itemsRef.current.filter((item) => !ids.has(item.id) && (item.created_at < last.created_at
+            || (item.created_at === last.created_at && item.session_id < last.session_id)))
           : [];
         itemsRef.current = [...page.items, ...older];
         setItems(itemsRef.current);

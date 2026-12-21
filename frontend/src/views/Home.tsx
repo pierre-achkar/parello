@@ -1,12 +1,15 @@
 import { useEffect, useState } from "react";
 
 import { api } from "../api";
-import { fmtDur, fmtHours, jobDisplayTitle, latestPerRecording } from "../format";
+import { DictationSheet } from "../components/DictationSheet";
+import { toast } from "../components/ui/Toast";
+import { dayLabel, fmtDur, fmtHours, jobDisplayTitle, latestPerRecording, recency } from "../format";
 import { useDictationHistory } from "../hooks/useDictationHistory";
 import { ChartIcon, ChevRight, ClockIcon, MicIcon, UploadIcon, WaveformIcon } from "../icons";
 import type { Insights, Job } from "../types";
 
 interface Props {
+  name?: string;
   jobs: Job[];
   jobsLoading: boolean;
   jobsError: string | null;
@@ -20,17 +23,32 @@ interface Props {
 }
 
 const clock = new Intl.DateTimeFormat(undefined, { hour: "numeric", minute: "2-digit" });
-const calendarDate = new Intl.DateTimeFormat(undefined, { month: "short", day: "numeric", year: "numeric" });
 
-function greeting(hour: number) {
-  return hour < 12 ? "Good morning" : hour < 18 ? "Good afternoon" : "Good evening";
+export function greeting(hour: number, name: string) {
+  const part = hour >= 5 && hour < 12 ? "Good morning" : hour >= 12 && hour < 18 ? "Good afternoon" : "Good evening";
+  return name ? `${part}, ${name}!` : `${part}!`;
+}
+
+function CopyButton({ text }: { text: string }) {
+  const [copied, setCopied] = useState(false);
+  async function copy() {
+    try {
+      await navigator.clipboard.writeText(text);
+      setCopied(true);
+      window.setTimeout(() => setCopied(false), 1600);
+    } catch {
+      toast("Could not copy. Select the text and copy it manually.", true);
+    }
+  }
+  return <button type="button" className="list-btn" onClick={() => void copy()}>{copied ? "Copied" : "Copy"}</button>;
 }
 
 export function Home({
-  jobs, jobsLoading, jobsError, setupStatus, setupLabel = "Finish speech setup", speechFraction,
+  name = "", jobs, jobsLoading, jobsError, setupStatus, setupLabel = "Finish speech setup", speechFraction,
   onFinishSetup, onOpenJob, onOpenDictation, onRetryJobs,
 }: Props) {
   const history = useDictationHistory();
+  const [sheetID, setSheetID] = useState<string | null>(null);
   const [week, setWeek] = useState<Insights["week"] | null>(null);
   const [insightsError, setInsightsError] = useState("");
   const [insightsTry, setInsightsTry] = useState(0);
@@ -54,6 +72,7 @@ export function Home({
       detail: job.duration == null ? "" : fmtDur(job.duration),
       Icon: job.origin === "live" ? WaveformIcon : UploadIcon,
       timestamp: (job.created_at || 0) * 1000,
+      popup: undefined,
       open: () => onOpenJob(job.id),
     })),
     ...history.items.slice(0, 10).map((item) => ({
@@ -63,14 +82,12 @@ export function Home({
       detail: "",
       Icon: MicIcon,
       timestamp: Date.parse(item.created_at) || 0,
-      open: onOpenDictation,
+      popup: "dialog" as const,
+      open: () => setSheetID(item.id),
     })),
   ].sort((a, b) => b.timestamp - a.timestamp).slice(0, 10);
 
   const now = new Date();
-  const today = new Date(now).setHours(0, 0, 0, 0);
-  const yesterday = new Date(today);
-  yesterday.setDate(yesterday.getDate() - 1);
   const groups = new Map<number, typeof activity>();
   for (const item of activity) {
     const date = item.timestamp ? new Date(item.timestamp).setHours(0, 0, 0, 0) : 0;
@@ -82,7 +99,7 @@ export function Home({
 
   return (
     <div className="home-page">
-      <h1>{greeting(now.getHours())}</h1>
+      <h1>{greeting(now.getHours(), name)}</h1>
       <section className="home-week" aria-labelledby="home-week-title">
         <h2 id="home-week-title" className="home-section-title">This week</h2>
         {insightsError ? (
@@ -116,12 +133,12 @@ export function Home({
         {loading && !activity.length && <p className="home-note" role="status" aria-label="Loading recent activity">Loading recent activity…</p>}
         {!loading && !jobsError && !history.error && !activity.length && <p className="home-note">No recent activity yet.</p>}
         {[...groups].map(([date, items]) => (
-          <div key={date} role="group" aria-labelledby={`home-day-${date}`} className="home-day">
-            <h3 id={`home-day-${date}`}>{date === today ? "Today" : date === yesterday.getTime() ? "Yesterday" : date ? calendarDate.format(date) : "Date unknown"}</h3>
+          <div key={date} role="group" aria-labelledby={`home-day-${date}`} className={`home-day home-day--${recency(date)}`}>
+            <h3 id={`home-day-${date}`}>{date ? dayLabel(date) : "Date unknown"}</h3>
             <ul className="home-resume">
-              {items.map(({ id, title, kind, detail, Icon, timestamp, open }) => (
+              {items.map(({ id, title, kind, detail, Icon, timestamp, popup, open }) => (
                 <li key={id}>
-                  <button type="button" className="home-resume-row" onClick={open}>
+                  <button type="button" className="home-resume-row" aria-haspopup={popup} onClick={open}>
                     <Icon size={18} />
                     <span className="home-resume-copy">
                       <span className="home-resume-title">{title}</span>
@@ -136,6 +153,17 @@ export function Home({
           </div>
         ))}
       </section>
+
+      <DictationSheet
+        item={history.items.find((item) => item.id === sheetID) ?? null}
+        onClose={() => setSheetID(null)}
+        footer={(_view, text) => (
+          <>
+            <button type="button" className="list-btn is-plain" onClick={onOpenDictation}>Open in Dictation history</button>
+            <CopyButton key={text} text={text} />
+          </>
+        )}
+      />
     </div>
   );
 }

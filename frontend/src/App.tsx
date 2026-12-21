@@ -283,6 +283,7 @@ export default function App() {
 
             {pageRoute.view === "home" && (
               <Home
+                name={settings?.display_name ?? ""}
                 jobs={jobs}
                 jobsLoading={jobsLoading}
                 jobsError={jobsError}

@@ -1,5 +1,6 @@
 /** Formatting shared across views. No JSX, no state -- pure string work. */
 
+import type { DictationHistoryItem } from "./dictation/types";
 import type { Capabilities, CaptureGap, Job, Settings } from "./types";
 
 export const MODE_LABEL: Record<Job["mode"], string> = {
@@ -200,4 +201,30 @@ export function recency(time: number, now = new Date()): Recency {
   if (time >= start.getTime()) return "today";
   start.setDate(start.getDate() - 1);
   return time >= start.getTime() ? "yesterday" : "older";
+}
+
+const calendarDate = new Intl.DateTimeFormat(undefined, { month: "short", day: "numeric", year: "numeric" });
+
+/** "Today", "Yesterday" or the date, for a timestamp in ms. */
+export function dayLabel(time: number): string {
+  const when = recency(time);
+  return when === "older" ? calendarDate.format(time) : RECENCY_LABEL[when];
+}
+
+export function durationLabel(seconds: number): string {
+  if (!Number.isFinite(seconds) || seconds < 0) return "";
+  if (seconds < 60) return `${Math.round(seconds)} sec`;
+  const minutes = Math.floor(seconds / 60);
+  const remainder = Math.round(seconds % 60);
+  return remainder ? `${minutes} min ${remainder} sec` : `${minutes} min`;
+}
+
+export function pasteLabel(item: DictationHistoryItem): string {
+  switch (item.paste_status) {
+    case "verified": return "Inserted (verified)";
+    case "dispatched": return "Sent, unverified";
+    case "skipped": return "Not inserted";
+    case "failed": return "Insertion failed";
+    default: return "Outcome unavailable";
+  }
 }

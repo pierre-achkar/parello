@@ -14,7 +14,7 @@ afterEach(() => cleanup());
 const settings: Settings = {
   mode: "transcribe", language: "auto", num_speakers: null, min_speakers: null,
   max_speakers: null, speaker_names: "", initial_prompt: "", timestamps: false,
-  llm_local_model: "qwen3.5:4b", recording_reminder: true, recording_indicator: true, meeting_suggestion: true, quiet_stop: "stop", audio_retention: "keep", brief_template: "protocol", brief_language: "auto",
+  llm_local_model: "qwen3.5:4b", recording_reminder: true, recording_indicator: true, meeting_suggestion: true, quiet_stop: "stop", audio_retention: "keep", brief_template: "protocol", brief_language: "auto", display_name: "",
 };
 const preferences: DictationPreferences = {
   version: 1, setup_version: 1, setup_skipped: false, history_enabled: true,

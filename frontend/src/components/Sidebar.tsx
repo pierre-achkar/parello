@@ -25,6 +25,7 @@ export function Sidebar({ view, recording = false, onNavigate }: Props) {
 
   const item = ([key, label, Icon]: [View, string, typeof MicIcon]) => (
     <button
+      type="button"
       key={key}
       className={`navitem${active === key ? " active" : ""}`}
       aria-current={active === key ? "page" : undefined}
@@ -38,7 +39,7 @@ export function Sidebar({ view, recording = false, onNavigate }: Props) {
 
   return (
     <aside className="sidebar">
-      <button className="brand" title="Parello" onClick={() => onNavigate("home")}>
+      <button type="button" className="brand" title="Parello" onClick={() => onNavigate("home")}>
         <Logo />
         <span>Parello</span>
       </button>

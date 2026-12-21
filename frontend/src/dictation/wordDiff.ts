@@ -18,7 +18,11 @@ export function wordDiff(before: string, after: string): DiffPart[] {
   const push = (kind: DiffPart["kind"], text: string) => {
     const last = parts[parts.length - 1];
     if (last?.kind === kind) last.text += text;
-    else parts.push({ kind, text });
+    else {
+      // The last word of either text has no space after it; don't let it run into the next part.
+      if (last && !/\s$/.test(last.text)) last.text += " ";
+      parts.push({ kind, text });
+    }
   };
   let i = 0, j = 0;
   while (i < a.length || j < b.length) {

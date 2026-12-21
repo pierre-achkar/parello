@@ -5,7 +5,7 @@ import { afterEach, expect, it, vi } from "vitest";
 import { api } from "../api";
 import type { DictationHistoryItem } from "../dictation/types";
 import type { Insights, Job } from "../types";
-import { Home } from "./Home";
+import { greeting, Home } from "./Home";
 
 vi.mock("../api", () => ({
   api: {
@@ -102,9 +102,23 @@ it("shows weekly stats and groups recordings, imports and dictations by local da
 
   await user.click(screen.getByRole("button", { name: /Product sync/ }));
   expect(props.onOpenJob).toHaveBeenCalledWith("meeting-1");
-  await user.click(screen.getByRole("button", { name: /Send the meeting notes before lunch/ }));
+  expect(today.className).toBe("home-day home-day--today");
+
+  const row = screen.getByRole("button", { name: /Send the meeting notes before lunch/ });
+  await user.click(row);
+  const sheet = screen.getByRole("dialog", { name: "Dictation" });
+  await user.click(within(sheet).getByRole("button", { name: "Copy" }));
+  expect(await navigator.clipboard.readText()).toBe("Send the meeting notes before lunch.");
+  expect(within(sheet).getByRole("button", { name: "Copied" })).toBeTruthy();
+  await user.click(within(sheet).getByRole("button", { name: "Open in Dictation history" }));
   expect(props.onOpenDictation).toHaveBeenCalledOnce();
 });
+
+it.each([[4, "Good evening!"], [5, "Good morning!"], [12, "Good afternoon!"], [18, "Good evening!"]])("greets at %i:00", (hour, text) => {
+  expect(greeting(hour, "")).toBe(text);
+});
+
+it("greets by name", () => expect(greeting(9, "Ada")).toBe("Good morning, Ada!"));
 
 it("shows honest empty states", async () => {
   vi.mocked(api.listDictationHistory).mockResolvedValue({ items: [], next_cursor: null });

@@ -3,6 +3,7 @@ import { useEffect, useState } from "react";
 import { CheckIcon, CopyIcon, TrashIcon } from "../icons";
 import type { DictationHistoryItem } from "../dictation/types";
 import { wordDiff } from "../dictation/wordDiff";
+import { durationLabel, pasteLabel } from "../format";
 
 interface Props {
   items: DictationHistoryItem[];
@@ -37,24 +38,6 @@ function timeLabel(iso: string): string {
   return Number.isNaN(date.getTime())
     ? ""
     : new Intl.DateTimeFormat(undefined, { hour: "numeric", minute: "2-digit" }).format(date);
-}
-
-function durationLabel(seconds: number): string {
-  if (!Number.isFinite(seconds) || seconds < 0) return "";
-  if (seconds < 60) return `${Math.round(seconds)} sec`;
-  const minutes = Math.floor(seconds / 60);
-  const remainder = Math.round(seconds % 60);
-  return remainder ? `${minutes} min ${remainder} sec` : `${minutes} min`;
-}
-
-function pasteLabel(item: DictationHistoryItem): string {
-  switch (item.paste_status) {
-    case "verified": return "Inserted (verified)";
-    case "dispatched": return "Sent, unverified";
-    case "skipped": return "Not inserted";
-    case "failed": return "Insertion failed";
-    default: return "Outcome unavailable";
-  }
 }
 
 function ResultCard({

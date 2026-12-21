@@ -141,6 +141,8 @@ export interface Settings {
   quiet_stop: "stop" | "ask" | "off";
   /** What happens to recording audio once transcripts are final. Transcripts are always kept. */
   audio_retention: "keep" | "30d" | "after_final";
+  /** What Home greets the user with; "" = no name. */
+  display_name: string;
   /** Last brief template picked in the Brief tab. */
   brief_template: string;
   /** "auto" writes the brief in the meeting's language. */

@@ -46,7 +46,7 @@ function prepareApp() {
     initial_prompt: "",
     timestamps: false,
     llm_local_model: "qwen3.5:4b",
-    recording_reminder: true, recording_indicator: true, meeting_suggestion: true, quiet_stop: "stop", audio_retention: "keep", brief_template: "protocol", brief_language: "auto",
+    recording_reminder: true, recording_indicator: true, meeting_suggestion: true, quiet_stop: "stop", audio_retention: "keep", brief_template: "protocol", brief_language: "auto", display_name: "",
   } satisfies Settings);
   vi.spyOn(api, "listDictionary").mockResolvedValue([]);
   vi.spyOn(api, "listJobs").mockResolvedValue([]);

@@ -250,6 +250,8 @@ export interface Transform {
   name: string;
   prompt: string;
   is_builtin: boolean;
+  /** Only on listed built-ins: differs from the default. */
+  edited?: boolean;
 }
 
 export interface TransformList {

@@ -5,6 +5,7 @@ import { afterEach, expect, it, vi } from "vitest";
 import { api } from "../api";
 import type { DictationPreferences } from "../dictation/types";
 import type { DictationCapabilities, Transform } from "../types";
+import { Toasts } from "../components/ui/Toast";
 import { Transforms } from "./Transforms";
 
 afterEach(() => {
@@ -12,8 +13,10 @@ afterEach(() => {
   vi.restoreAllMocks();
 });
 
+const builtinPrompt = "Keep the original wording.";
+
 const presets: Transform[] = [
-  { id: "minimal-cleanup", name: "Minimal cleanup", prompt: "Keep the original wording.", is_builtin: true },
+  { id: "minimal-cleanup", name: "Minimal cleanup", prompt: builtinPrompt, is_builtin: true },
   { id: "concise-rewrite", name: "Concise rewrite", prompt: "Make it clear and concise.", is_builtin: true },
   { id: "careful", name: "Careful edit", prompt: "Keep my tone.", is_builtin: false },
 ];
@@ -38,168 +41,258 @@ const preferences: DictationPreferences = {
   cleanup_enabled: true, local_model: "qwen3.5:4b",
 };
 
-function setup(localCapabilities: DictationCapabilities = capabilities) {
+function setup(options: {
+  capabilities?: DictationCapabilities | null; capabilitiesError?: string;
+  preferences?: DictationPreferences | null; preferencesError?: string;
+  transforms?: Transform[]; selected?: string;
+} = {}) {
   vi.spyOn(api, "listTransforms").mockResolvedValue({
-    transforms: presets, selected_transform_id: "minimal-cleanup",
+    transforms: options.transforms ?? presets,
+    selected_transform_id: options.selected ?? "minimal-cleanup",
   });
-  const loadPreferences = vi.spyOn(api, "getDictationPreferences");
-  const loadCapabilities = vi.spyOn(api, "dictationCapabilities");
+  vi.spyOn(api, "selectTransform").mockImplementation(async (id) => ({ selected_transform_id: id }));
   const user = userEvent.setup();
-  const onPreferencesChanged = vi.fn();
-  const onCapabilitiesChanged = vi.fn();
-  render(<Transforms preferences={preferences} capabilities={localCapabilities}
-    preferencesError="" capabilitiesError="" onRetryPreferences={vi.fn()}
-    onRetryCapabilities={vi.fn()} onPreferencesChanged={onPreferencesChanged}
-    onCapabilitiesChanged={onCapabilitiesChanged} />);
-  expect(loadPreferences).not.toHaveBeenCalled();
-  expect(loadCapabilities).not.toHaveBeenCalled();
-  return { user, onPreferencesChanged, onCapabilitiesChanged };
+  const props = {
+    onRetryPreferences: vi.fn(async () => {}), onRetryCapabilities: vi.fn(async () => {}),
+    onPreferencesChanged: vi.fn(), onOpenModels: vi.fn(),
+  };
+  render(<><Transforms
+    preferences={options.preferences === undefined ? preferences : options.preferences}
+    capabilities={options.capabilities === undefined ? capabilities : options.capabilities}
+    preferencesError={options.preferencesError ?? ""} capabilitiesError={options.capabilitiesError ?? ""}
+    {...props} /><Toasts /></>);
+  return { user, ...props };
 }
 
-it("creates and selects a custom Transform with one save", async () => {
-  const { user } = setup();
-  const created: Transform = {
-    id: "new-custom", name: "Email", prompt: "Write a concise email.", is_builtin: false,
-  };
-  const add = vi.spyOn(api, "addTransform").mockResolvedValue(created);
-  const select = vi.spyOn(api, "selectTransform").mockRejectedValue(new Error("selection save failed"));
+const row = (name: RegExp) => screen.getByRole("button", { name });
+const findRow = (name: RegExp) => screen.findByRole("button", { name });
+const instructions = () => screen.getByRole("textbox", { name: "Instructions" }) as HTMLTextAreaElement;
+const discard = () => screen.queryByRole("dialog", { name: "Discard your changes?" });
+/** The check mark marks the rewrite in use. */
+const inUse = () => document.querySelector(".rw-check")?.closest("button")?.querySelector(".list-title")?.textContent;
 
-  await user.click(await screen.findByRole("button", { name: "New rewrite" }));
-  await user.type(screen.getByLabelText("Name"), created.name);
-  await user.type(screen.getByLabelText("Instructions"), created.prompt);
-  await user.click(screen.getByRole("button", { name: "Create rewrite" }));
+async function editCustom(user: ReturnType<typeof userEvent.setup>) {
+  await user.click(await findRow(/Careful edit/));
+  vi.mocked(api.selectTransform).mockClear();
+  await user.type(instructions(), " More.");
+}
 
-  expect(add).toHaveBeenCalledWith(created.name, created.prompt);
-  expect(select).not.toHaveBeenCalled();
-  expect((await screen.findByRole("button", { name: /Email/ })).getAttribute("aria-pressed")).toBe("true");
-});
-
-it("shows built-in instructions read-only and offers no save or delete", async () => {
+it("shows a built-in read-only, with no save or delete", async () => {
   setup();
-  const prompt = await screen.findByLabelText("Instructions") as HTMLTextAreaElement;
-
-  expect(prompt.readOnly).toBe(true);
-  expect(prompt.value).toBe("Keep the original wording.");
-  expect(screen.getByText("Built-in instructions can’t be edited. Create a new rewrite to write your own.")).toBeTruthy();
-  expect(screen.queryByRole("button", { name: "Save changes" })).toBeNull();
-  expect(screen.queryByRole("button", { name: "Delete transform" })).toBeNull();
-  expect(screen.getAllByText("Built in")).toHaveLength(2);
+  expect(await screen.findByRole("heading", { name: "Minimal cleanup" })).toBeTruthy();
+  expect(instructions().readOnly).toBe(true);
+  expect(instructions().value).toBe(builtinPrompt);
+  expect(screen.getByText("Built-in instructions can’t be edited. Duplicate this rewrite to make your own version.")).toBeTruthy();
+  expect(screen.getByText("Built in · In use")).toBeTruthy();
+  expect(screen.getByText("26 / 2,000")).toBeTruthy();
+  expect(screen.queryByRole("button", { name: "Save" })).toBeNull();
+  expect(screen.queryByRole("button", { name: "Delete rewrite" })).toBeNull();
+  expect(screen.queryByRole("button", { name: "Restore Default" })).toBeNull();
 });
 
-it("keeps edits local until Save and restores the persisted prompt on Cancel", async () => {
+it("duplicates a built-in, selects the copy and leaves the original alone", async () => {
+  const { user } = setup();
+  const add = vi.spyOn(api, "addTransform").mockResolvedValue({
+    id: "copy", name: "Minimal cleanup (my version)", prompt: builtinPrompt, is_builtin: false,
+  });
+  const update = vi.spyOn(api, "updateTransform");
+  await user.click(await findRow(/Duplicate and edit/));
+  expect(add).toHaveBeenCalledWith("Minimal cleanup (my version)", builtinPrompt);
+  expect(update).not.toHaveBeenCalled();
+  expect(row(/my version/).getAttribute("aria-pressed")).toBe("true");
+  expect(inUse()).toBe("Minimal cleanup (my version)");
+  expect((screen.getByRole("textbox", { name: "Rewrite name" }) as HTMLInputElement).value)
+    .toBe("Minimal cleanup (my version)");
+});
+
+it("stores nothing for a new rewrite until Save, and needs both fields", async () => {
+  const { user } = setup();
+  const add = vi.spyOn(api, "addTransform").mockResolvedValue({
+    id: "email", name: "Email", prompt: "Write an email.", is_builtin: false,
+  });
+  await user.click(await findRow(/New rewrite/));
+  const save = () => screen.getByRole("button", { name: "Save" }) as HTMLButtonElement;
+  await user.type(screen.getByRole("textbox", { name: "Rewrite name" }), "Email{Enter}");
+  expect(save().disabled).toBe(true);
+  expect(add).not.toHaveBeenCalled();
+  await user.type(instructions(), "Write an email.");
+  await user.click(save());
+  expect(add).toHaveBeenCalledWith("Email", "Write an email.");
+  expect(api.selectTransform).not.toHaveBeenCalled();
+  expect(inUse()).toBe("Email");
+  expect(screen.getByText("Rewrite saved")).toBeTruthy();
+});
+
+it("asks before unsaved edits are lost", async () => {
+  const { user } = setup();
+  await editCustom(user);
+  await user.click(row(/Minimal cleanup/));
+  expect(discard()).toBeTruthy();
+  expect(api.selectTransform).not.toHaveBeenCalled();
+  await user.click(screen.getByRole("button", { name: "Cancel" }));
+  expect(instructions().value).toBe("Keep my tone. More.");
+
+  await user.click(row(/New rewrite/));
+  expect(discard()).toBeTruthy();
+  await user.click(screen.getByRole("button", { name: "Cancel" }));
+  expect(instructions().value).toBe("Keep my tone. More.");
+
+  await user.click(row(/Minimal cleanup/));
+  await user.click(within(discard()!).getByRole("button", { name: "Discard" }));
+  expect(api.selectTransform).toHaveBeenCalledWith("minimal-cleanup");
+});
+
+it("Discard brings back the saved text", async () => {
   const { user } = setup();
   const update = vi.spyOn(api, "updateTransform");
-  vi.spyOn(api, "selectTransform").mockResolvedValue({ selected_transform_id: "careful" });
-  await user.click(await screen.findByRole("button", { name: /Careful edit/ }));
-  const prompt = await screen.findByLabelText("Instructions");
-  await vi.waitFor(() => expect((prompt as HTMLTextAreaElement).readOnly).toBe(false));
-
-  await user.clear(prompt);
-  await user.type(prompt, "An unsaved rewrite.");
-  expect(screen.getByText("Unsaved changes")).toBeTruthy();
-  await user.click(screen.getByRole("button", { name: "Cancel" }));
-
+  await editCustom(user);
+  await user.click(screen.getByRole("button", { name: "Discard" }));
+  expect(instructions().value).toBe("Keep my tone.");
   expect(update).not.toHaveBeenCalled();
-  expect((screen.getByLabelText("Instructions") as HTMLTextAreaElement).value)
-    .toBe("Keep my tone.");
 });
 
-it("saves a changed prompt explicitly and reports backend validation errors inline", async () => {
+it("keeps the typed text and shows why when saving fails", async () => {
   const { user } = setup();
-  const update = vi.spyOn(api, "updateTransform").mockRejectedValueOnce(
-    new Error("Transform prompt must be 2,000 characters or fewer."),
-  );
-  vi.spyOn(api, "selectTransform").mockResolvedValue({ selected_transform_id: "careful" });
-  await user.click(await screen.findByRole("button", { name: /Careful edit/ }));
-  const prompt = await screen.findByLabelText("Instructions");
-  await vi.waitFor(() => expect((prompt as HTMLTextAreaElement).readOnly).toBe(false));
-  await user.clear(prompt);
-  await user.type(prompt, "A concise email.");
-  await user.click(screen.getByRole("button", { name: "Save changes" }));
-
-  expect(update).toHaveBeenCalledWith("careful", "Careful edit", "A concise email.");
+  const update = vi.spyOn(api, "updateTransform").mockRejectedValue(
+    new Error("Transform prompt must be 2,000 characters or fewer."));
+  await editCustom(user);
+  await user.click(screen.getByRole("button", { name: "Save" }));
+  expect(update).toHaveBeenCalledWith("careful", "Careful edit", "Keep my tone. More.");
   expect((await screen.findByRole("alert")).textContent).toContain("2,000 characters");
-  expect((screen.getByLabelText("Instructions") as HTMLTextAreaElement).value).toBe("A concise email.");
+  expect(instructions().value).toBe("Keep my tone. More.");
 });
 
-it("persists the selected preset and shows dictation readiness without disabling auto-apply", async () => {
-  const { user, onPreferencesChanged } = setup();
-  vi.spyOn(api, "selectTransform").mockResolvedValue({ selected_transform_id: "concise-rewrite" });
-  const updatePrefs = vi.spyOn(api, "updateDictationPreferences").mockResolvedValue({
-    version: 1, setup_version: 0, setup_skipped: false, history_enabled: true, audio_retention: "never", language: "auto",
-    stt_profile: "accurate", cleanup_enabled: false, local_model: "qwen3.5:4b",
-  });
-
-  await user.click(await screen.findByRole("button", { name: /Concise rewrite/ }));
-  expect(api.selectTransform).toHaveBeenCalledWith("concise-rewrite");
-  expect(await screen.findByText("The selected local model is not installed.")).toBeTruthy();
-  expect(screen.getByText("Parakeet")).toBeTruthy();
-  expect(screen.getByText("Needs setup")).toBeTruthy();
-
-  const toggle = screen.getByRole("switch", { name: "Automatically apply selected rewrite" });
-  expect((toggle as HTMLInputElement).disabled).toBe(false);
-  await user.click(toggle);
-  expect(updatePrefs).toHaveBeenCalledWith({ cleanup_enabled: false });
-  expect(onPreferencesChanged).toHaveBeenCalledWith(expect.objectContaining({ cleanup_enabled: false }));
-});
-
-it("does not report all models ready when speech recognition is unavailable", async () => {
-  setup({
-    ...capabilities,
-    stt: { ...capabilities.stt, status: "unavailable", language_compatible: false,
-      error: "No compatible speech model is installed." },
-    cleanup: { ...capabilities.cleanup, status: "ready", size_bytes: 3_300_000_000,
-      context_length: 8192, error: null, memory_profile: null },
-  });
-
-  expect(await screen.findByText("Needs setup")).toBeTruthy();
-});
-
-it("shows the benchmark memory profile with its measurement limits", async () => {
-  setup({
-    ...capabilities,
-    cleanup: {
-      ...capabilities.cleanup,
-      status: "ready",
-      size_bytes: 3_300_000_000,
-      context_length: 8192,
-      error: null,
-      memory_profile: {
-        label: "M4 Pro measured residency",
-        hardware: "Apple M4 Pro · 24 GB unified memory",
-        combined_rss: "4.38 GiB at the STT snapshot",
-        note: "Process RSS is not a complete RAM requirement.",
-      },
-    },
-  });
-
-  expect(await screen.findByText("4.38 GiB at the STT snapshot")).toBeTruthy();
-  expect(screen.getByText("Process RSS is not a complete RAM requirement.")).toBeTruthy();
-});
-
-it("requires an explicit replacement before deleting the active custom Transform", async () => {
+it("ends with the last clicked row in use when the first request answers late", async () => {
   const { user } = setup();
-  vi.spyOn(api, "selectTransform").mockResolvedValue({ selected_transform_id: "careful" });
-  vi.spyOn(api, "deleteTransform").mockResolvedValue({ ok: true });
-  await user.click(await screen.findByRole("button", { name: /Careful edit/ }));
-  await user.click(screen.getByRole("button", { name: "Delete transform" }));
-
-  const dialog = await screen.findByRole("dialog", { name: "Delete Careful edit" });
-  expect(within(dialog).getByLabelText("Replace with")).toBeTruthy();
-  await user.selectOptions(within(dialog).getByLabelText("Replace with"), "concise-rewrite");
-  await user.click(within(dialog).getByRole("button", { name: "Delete transform" }));
-
-  expect(api.deleteTransform).toHaveBeenCalledWith("careful", "concise-rewrite");
+  let release!: () => void;
+  const sent: string[] = [];
+  vi.mocked(api.selectTransform).mockImplementation((id) => {
+    sent.push(id);
+    return id === "careful"
+      ? new Promise((resolve) => { release = () => resolve({ selected_transform_id: id }); })
+      : Promise.resolve({ selected_transform_id: id });
+  });
+  await user.click(await findRow(/Careful edit/));
+  await user.click(row(/Concise rewrite/));
+  release();
+  await vi.waitFor(() => expect(inUse()).toBe("Concise rewrite"));
+  expect(sent).toEqual(["careful", "concise-rewrite"]);
 });
 
-it("restores a previously edited built-in Transform to its default", async () => {
+it("ends with the last clicked row in use when the first request fails", async () => {
   const { user } = setup();
-  const reset = vi.spyOn(api, "resetTransform").mockResolvedValue({
-    ...presets[0], prompt: "Default wording.",
-  });
+  vi.mocked(api.selectTransform).mockImplementationOnce(async () => { throw new Error("No."); });
+  await user.click(await findRow(/Careful edit/));
+  await user.click(row(/Concise rewrite/));
+  await vi.waitFor(() => expect(inUse()).toBe("Concise rewrite"));
+  expect(screen.queryByText("No.")).toBeNull();
+});
 
-  await user.click(await screen.findByRole("button", { name: "Restore Default" }));
+it("shows why a row could not be taken into use, keeps the old one, and lets the click retry", async () => {
+  const { user } = setup();
+  vi.mocked(api.selectTransform).mockImplementationOnce(async () => { throw new Error("Could not select."); });
+  await user.click(await findRow(/Careful edit/));
+  expect(await screen.findByText("Could not select.")).toBeTruthy();
+  expect(inUse()).toBe("Minimal cleanup");
+  expect(screen.getByText("Custom", { selector: ".rw-detail__meta" })).toBeTruthy();
+  await user.click(row(/Careful edit/));
+  await vi.waitFor(() => expect(inUse()).toBe("Careful edit"));
+  expect(screen.queryByText("Could not select.")).toBeNull();
+});
 
+it("deletes the rewrite in use and falls back to Minimal cleanup", async () => {
+  const { user } = setup({ selected: "careful" });
+  const remove = vi.spyOn(api, "deleteTransform").mockRejectedValueOnce(new Error("Could not delete."))
+    .mockResolvedValue({ ok: true });
+  await user.click(await findRow(/Delete rewrite/));
+  const dialog = screen.getByRole("dialog", { name: "Delete this rewrite?" });
+  expect(dialog.textContent).toContain("“Careful edit” will be removed.");
+  await user.click(within(dialog).getByRole("button", { name: "Delete" }));
+  expect(await within(dialog).findByText("Could not delete.")).toBeTruthy();
+  await user.click(within(dialog).getByRole("button", { name: "Delete" }));
+  expect(remove).toHaveBeenCalledWith("careful", "minimal-cleanup");
+  expect(screen.queryByRole("button", { name: /Careful edit/ })).toBeNull();
+  expect(inUse()).toBe("Minimal cleanup");
+  expect(screen.getByText("Rewrite deleted")).toBeTruthy();
+});
+
+it("deletes a rewrite that is not in use without a replacement", async () => {
+  const { user } = setup();
+  vi.mocked(api.selectTransform).mockRejectedValue(new Error("No."));
+  const remove = vi.spyOn(api, "deleteTransform").mockResolvedValue({ ok: true });
+  await user.click(await findRow(/Careful edit/));
+  await user.click(row(/Delete rewrite/));
+  await user.click(screen.getByRole("button", { name: "Delete" }));
+  expect(remove).toHaveBeenCalledWith("careful", undefined);
+});
+
+it("stays usable when the rewrite in use no longer exists", async () => {
+  setup({ selected: "gone" });
+  expect(await screen.findByRole("heading", { name: "Minimal cleanup" })).toBeTruthy();
+  expect(inUse()).toBe("Minimal cleanup");
+});
+
+it("restores a previously edited built-in to its default", async () => {
+  const { user } = setup({ transforms: [{ ...presets[0], edited: true }, ...presets.slice(1)] });
+  const reset = vi.spyOn(api, "resetTransform").mockResolvedValue({ ...presets[0], prompt: "Default wording." });
+  await user.click(await findRow(/Restore Default/));
   expect(reset).toHaveBeenCalledWith("minimal-cleanup");
-  expect((screen.getByLabelText("Instructions") as HTMLTextAreaElement).value).toBe("Default wording.");
+  expect(instructions().value).toBe("Default wording.");
+  expect(screen.queryByRole("button", { name: "Restore Default" })).toBeNull();
+});
+
+it("turns automatic rewriting off and says so", async () => {
+  const { user, onPreferencesChanged } = setup();
+  const save = vi.spyOn(api, "updateDictationPreferences")
+    .mockResolvedValue({ ...preferences, cleanup_mode: "off", cleanup_enabled: false });
+  await user.click(await screen.findByRole("switch", { name: "Apply the rewrite in use to every dictation" }));
+  expect(save).toHaveBeenCalledWith({ cleanup_mode: "off" });
+  expect(onPreferencesChanged).toHaveBeenCalledWith(expect.objectContaining({ cleanup_enabled: false }));
+  expect(screen.getByText("Rewrites are now applied only when you ask")).toBeTruthy();
+});
+
+it("turns automatic rewriting back on", async () => {
+  const { user } = setup({ preferences: { ...preferences, cleanup_enabled: false } });
+  const save = vi.spyOn(api, "updateDictationPreferences").mockResolvedValue(preferences);
+  expect(await screen.findByText("Rewrites run only when you ask for one.")).toBeTruthy();
+  await user.click(screen.getByRole("switch"));
+  expect(save).toHaveBeenCalledWith({ cleanup_mode: "minimal" });
+});
+
+it("puts the switch back when it cannot be saved", async () => {
+  const { user } = setup();
+  vi.spyOn(api, "updateDictationPreferences").mockRejectedValue(new Error("Could not save."));
+  await user.click(await screen.findByRole("switch", { name: "Apply the rewrite in use to every dictation" }));
+  expect(await screen.findByText("Could not save.")).toBeTruthy();
+  expect(screen.getByRole("switch")).toHaveProperty("checked", true);
+});
+
+it("warns when the cleanup model cannot be used and leads to Models", async () => {
+  const { user, onOpenModels } = setup();
+  expect(await screen.findByText("Cleanup model missing")).toBeTruthy();
+  expect(screen.getByText("qwen3.5:4b. The selected local model is not installed.")).toBeTruthy();
+  await user.click(screen.getByRole("button", { name: "Open Models" }));
+  expect(onOpenModels).toHaveBeenCalledOnce();
+});
+
+it("names the cleanup model when it is ready", async () => {
+  const { user, onOpenModels } = setup({
+    capabilities: { ...capabilities, cleanup: { ...capabilities.cleanup, status: "ready", error: null } },
+  });
+  expect(await screen.findByText("qwen3.5:4b")).toBeTruthy();
+  expect(screen.getByText("Ready")).toBeTruthy();
+  await user.click(screen.getByRole("button", { name: "Change in Settings" }));
+  expect(onOpenModels).toHaveBeenCalledOnce();
+});
+
+it("offers a retry when settings and model status cannot be loaded", async () => {
+  const { user, onRetryPreferences, onRetryCapabilities } = setup({
+    preferences: null, preferencesError: "No settings.", capabilities: null, capabilitiesError: "No status.",
+  });
+  await user.click(await screen.findByRole("button", { name: "Retry settings" }));
+  await user.click(screen.getByRole("button", { name: "Retry model status" }));
+  expect(screen.getByText("No settings.")).toBeTruthy();
+  expect(screen.getByText("No status.")).toBeTruthy();
+  expect(onRetryPreferences).toHaveBeenCalledOnce();
+  expect(onRetryCapabilities).toHaveBeenCalledOnce();
 });

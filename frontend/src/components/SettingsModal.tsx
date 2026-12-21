@@ -8,8 +8,8 @@ import { nativeBridge } from "../dictation/nativeBridge";
 import type { AppearanceMode, DictationPreferences, FlowBarEdge, NativePermissionStatus, NativeWorkspaceSnapshot, AutoUpdateState } from "../dictation/types";
 import type { DictationCapabilities, Settings } from "../types";
 
-type Section = "general" | "permissions" | "models" | "privacy" | "version";
-const SECTIONS: [Section, string][] = [
+export type SectionKey = "general" | "permissions" | "models" | "privacy" | "version";
+const SECTIONS: [SectionKey, string][] = [
   ["general", "General"],
   ["permissions", "Permissions"],
   ["models", "Models"],
@@ -42,7 +42,7 @@ const UPDATES_UNAVAILABLE = "Update checks aren't set up for this build.";
 interface Props {
   open: boolean;
   /** Section to show each time the sheet opens; defaults to General. */
-  initialSection?: Section;
+  initialSection?: SectionKey;
   onClose: () => void;
   settings: Settings;
   preferences: DictationPreferences | null;
@@ -73,7 +73,7 @@ export function SettingsModal({
   onNativeSnapshotChanged, onSaveAudioDevice, onSaveFlowBarEdge,
   appearanceMode, appearanceError, appearanceSaving, onAppearanceChange,
 }: Props) {
-  const [section, setSection] = useState<Section>("general");
+  const [section, setSection] = useState<SectionKey>("general");
   const [savingAudioDevice, setSavingAudioDevice] = useState(false);
   const [audioDeviceError, setAudioDeviceError] = useState("");
   const [savingPreferences, setSavingPreferences] = useState(false);

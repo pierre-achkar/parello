@@ -7,7 +7,7 @@ import { BriefStatusBar } from "./components/BriefStatusBar";
 import { InterruptedRecordings } from "./components/InterruptedRecordings";
 import { LiveReturn } from "./components/LiveReturn";
 import { LivePanel } from "./components/LivePanel";
-import { SettingsModal } from "./components/SettingsModal";
+import { SettingsModal, type SectionKey } from "./components/SettingsModal";
 import { Sidebar } from "./components/Sidebar";
 import { Toasts } from "./components/ui/Toast";
 import { nativeBridge } from "./dictation/nativeBridge";
@@ -57,6 +57,10 @@ export default function App() {
   const [briefReturn, setBriefReturn] = useState<string | null>(null);
   useEffect(() => { if (route.view !== "reader") setBriefReturn(null); }, [route.view]);
   const returnToBrief = (job: string) => { setBriefReturn(job); openJob(job); };
+  // Where the next Settings sheet opens; forgotten once it is left, so the sidebar opens General.
+  const [settingsSection, setSettingsSection] = useState<SectionKey>();
+  useEffect(() => { if (route.view !== "settings") setSettingsSection(undefined); }, [route.view]);
+  const openSettings = (section?: SectionKey) => { setSettingsSection(section); setView("settings"); };
   const [setupError, setSetupError] = useState("");
   const [savingSetup, setSavingSetup] = useState(false);
   const setupSave = useRef(false);
@@ -377,7 +381,7 @@ export default function App() {
                 onRetryPreferences={refreshDictationPreferences}
                 onRetryCapabilities={refreshDictationCapabilities}
                 onPreferencesChanged={acceptDictationPreferences}
-                onCapabilitiesChanged={setDictationCapabilities}
+                onOpenModels={() => openSettings("models")}
               />
             )}
           </main>
@@ -404,6 +408,7 @@ export default function App() {
       {!showOnboarding && settings && (
         <SettingsModal
           open={route.view === "settings"}
+          initialSection={settingsSection}
           onClose={() => { reloadSpeech(); closeSettings(); }}
           settings={settings}
           preferences={dictationPreferences}

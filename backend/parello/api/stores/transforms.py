@@ -134,7 +134,9 @@ class TransformStore:
 
     def list(self) -> list[dict[str, str | bool]]:
         with self._lock:
-            return [dict(entry) for entry in self._entries]
+            # `edited` marks a built-in that differs from its default, so the app can offer to restore it.
+            return [dict(entry) if _BUILTIN_BY_ID.get(entry["id"], entry) == entry
+                    else {**entry, "edited": True} for entry in self._entries]
 
     @property
     def selected_transform_id(self) -> str:

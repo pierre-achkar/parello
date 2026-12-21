@@ -1,6 +1,7 @@
 """Persistent local Transform presets and validated CRUD API."""
 
 from parello.api.app import create_app
+from parello.api.stores.transforms import TransformStore
 
 
 def test_transform_store_returns_copies(transform_store):
@@ -250,3 +251,12 @@ def test_failed_transform_save_keeps_old_prompt_and_file(persistent_dictation_cl
     assert client.get("/api/transforms").json()["transforms"][-1] == created
     assert transforms.path.read_bytes() == before_file
     assert not transforms.path.with_suffix(transforms.path.suffix + ".tmp").exists()
+
+
+def test_only_an_edited_builtin_is_listed_as_edited(tmp_path):
+    store = TransformStore(tmp_path / "transforms.json")
+    assert not any("edited" in item for item in store.list())
+    store.update("minimal-cleanup", "Minimal cleanup", "My own wording.")
+    assert [item["id"] for item in store.list() if item.get("edited")] == ["minimal-cleanup"]
+    store.reset("minimal-cleanup")
+    assert not any("edited" in item for item in store.list())

@@ -1,13 +1,16 @@
-import { useCallback, useEffect, useMemo, useRef, useState } from "react";
+import { useEffect, useRef, useState, type FormEvent } from "react";
 
 import { api } from "../api";
-import { CheckIcon } from "../icons";
-import { LocalModelSettings } from "../components/LocalModelSettings";
-import { Modal } from "../components/ui/Modal";
-import { Button } from "../components/ui/Button";
-import { TransformEditor } from "../components/TransformEditor";
+import { Alert } from "../components/ui/Alert";
+import { ConfirmModal } from "../components/ui/ConfirmModal";
+import { Switch } from "../components/ui/Switch";
+import { toast } from "../components/ui/Toast";
 import type { DictationPreferences } from "../dictation/types";
 import type { DictationCapabilities, Transform } from "../types";
+
+const MAX_NAME = 80;
+const MAX_PROMPT = 2_000;
+const FALLBACK_ID = "minimal-cleanup";
 
 interface Props {
   preferences: DictationPreferences | null;
@@ -17,8 +20,10 @@ interface Props {
   onRetryPreferences: () => Promise<void>;
   onRetryCapabilities: () => Promise<void>;
   onPreferencesChanged: (preferences: DictationPreferences) => void;
-  onCapabilitiesChanged: (capabilities: DictationCapabilities | null) => void;
+  onOpenModels: () => void;
 }
+
+type Draft = Pick<Transform, "name" | "prompt">;
 
 function errorMessage(error: unknown): string {
   return error instanceof Error ? error.message : "Rewrites could not be updated.";
@@ -26,31 +31,47 @@ function errorMessage(error: unknown): string {
 
 export function Transforms({
   preferences, capabilities, preferencesError, capabilitiesError, onRetryPreferences,
-  onRetryCapabilities, onPreferencesChanged, onCapabilitiesChanged,
+  onRetryCapabilities, onPreferencesChanged, onOpenModels,
 }: Props) {
   const [items, setItems] = useState<Transform[]>([]);
-  const [selectedId, setSelectedId] = useState("");
-  const [creating, setCreating] = useState(false);
+  /** The row shown on the right; null is a new rewrite that is not stored yet. */
+  const [viewedId, setViewedId] = useState<string | null>(null);
+  const [activeId, setActiveId] = useState("");
+  const [draft, setDraft] = useState<Draft | null>(null);
+  const [fresh, setFresh] = useState("");
   const [loading, setLoading] = useState(true);
-  const [pending, setPending] = useState(false);
+  const [busy, setBusy] = useState(false);
   const [error, setError] = useState("");
-  const [deleting, setDeleting] = useState<Transform | null>(null);
-  const [replacementId, setReplacementId] = useState("minimal-cleanup");
+  const [discarding, setDiscarding] = useState<(() => void) | null>(null);
+  const [deleting, setDeleting] = useState(false);
   const [deleteError, setDeleteError] = useState("");
-  const dirtyRef = useRef(false);
+  const [savingAuto, setSavingAuto] = useState(false);
+  const [autoError, setAutoError] = useState("");
+  // What the server has in use, and the last row asked for; both outlive the render a request started in.
+  const inUse = useRef("");
+  const wanted = useRef("");
+  const queue = useRef<Promise<unknown>>(Promise.resolve());
 
-  const selected = useMemo(() => items.find((item) => item.id === selectedId) ?? null,
-    [items, selectedId]);
-  const handleDirtyChange = useCallback((dirty: boolean) => {
-    dirtyRef.current = dirty;
-  }, []);
+  /** One request at a time, in click order, so the last click is what stays in use. */
+  function inOrder<T>(task: () => Promise<T>): Promise<T> {
+    const run = queue.current.then(task);
+    queue.current = run.catch(() => {});
+    return run;
+  }
+
+  function markInUse(id: string) {
+    inUse.current = id;
+    setActiveId(id);
+  }
 
   useEffect(() => {
     let current = true;
-    api.listTransforms().then((transformList) => {
+    api.listTransforms().then(({ transforms, selected_transform_id }) => {
       if (!current) return;
-      setItems(transformList.transforms);
-      setSelectedId(transformList.selected_transform_id);
+      const id = transforms.some((item) => item.id === selected_transform_id) ? selected_transform_id : FALLBACK_ID;
+      setItems(transforms);
+      setViewedId(id);
+      markInUse(id);
       setLoading(false);
     }).catch((reason: unknown) => {
       if (!current) return;
@@ -60,70 +81,108 @@ export function Transforms({
     return () => { current = false; };
   }, []);
 
-  async function choose(transform: Transform) {
-    if (transform.id === selectedId || pending) return;
-    if (dirtyRef.current && !window.confirm("Discard your unsaved rewrite edits?")) return;
-    setPending(true);
+  const viewed = items.find((item) => item.id === viewedId) ?? null;
+  const form: Draft | null = draft ?? viewed;
+  const builtin = viewed?.is_builtin === true;
+  const dirty = draft !== null && (viewed
+    ? draft.name !== viewed.name || draft.prompt !== viewed.prompt
+    : draft.name !== "" || draft.prompt !== "");
+  const promptLength = Array.from(form?.prompt ?? "").length;
+
+  function unlessDirty(action: () => void) {
+    if (dirty) setDiscarding(() => action);
+    else action();
+  }
+
+  function view(id: string | null) {
+    setViewedId(id);
+    setDraft(id === null ? { name: "", prompt: "" } : null);
+    setError("");
+  }
+
+  function select(id: string) {
+    view(id);
+    wanted.current = id;
+    inOrder(() => api.selectTransform(id))
+      .then((result) => markInUse(result.selected_transform_id))
+      .catch((reason: unknown) => { if (wanted.current === id) setError(errorMessage(reason)); });
+  }
+
+  /** A save, copy or restore: rows wait, and a failure leaves what was typed. */
+  async function change(request: () => Promise<Transform>) {
+    setBusy(true);
     setError("");
     try {
-      const result = await api.selectTransform(transform.id);
-      setSelectedId(result.selected_transform_id);
-      setCreating(false);
-      dirtyRef.current = false;
+      const result = await inOrder(request);
+      const added = !items.some((item) => item.id === result.id);
+      setItems((current) => added ? [...current, result] : current.map((item) => item.id === result.id ? result : item));
+      // The backend puts a new rewrite in use as it stores it.
+      if (added) markInUse(result.id);
+      setViewedId(result.id);
+      setDraft(null);
+      setFresh(result.id);
+      return true;
     } catch (reason) {
       setError(errorMessage(reason));
+      return false;
     } finally {
-      setPending(false);
+      setBusy(false);
     }
   }
 
-  function beginCreate() {
-    if (dirtyRef.current && !window.confirm("Discard your unsaved rewrite edits?")) return;
-    setCreating(true);
-    dirtyRef.current = true;
-    setError("");
-  }
-
-  async function saveTransform(name: string, prompt: string): Promise<Transform> {
-    setError("");
-    const current = creating ? null : selected;
-    if (!current && !creating) throw new Error("Choose a rewrite to edit.");
-    const result = current
-      ? await api.updateTransform(current.id, name, prompt)
-      : await api.addTransform(name, prompt);
-    if (!current) {
-      setSelectedId(result.id);
-      setCreating(false);
+  async function save(event: FormEvent) {
+    event.preventDefault();
+    if (!draft || !dirty) return;
+    const name = draft.name.trim();
+    if (Array.from(name).length > MAX_NAME) {
+      setError(`Rewrite names must be ${MAX_NAME} characters or fewer.`);
+    } else if (promptLength > MAX_PROMPT) {
+      setError(`Prompts must be ${MAX_PROMPT.toLocaleString("en-US")} characters or fewer.`);
+    } else if (await change(() => viewed
+      ? api.updateTransform(viewed.id, name, draft.prompt)
+      : api.addTransform(name, draft.prompt))) {
+      toast("Rewrite saved");
     }
-    setItems((current) => {
-      const exists = current.some((item) => item.id === result.id);
-      return exists
-        ? current.map((item) => item.id === result.id ? result : item)
-        : [...current, result];
-    });
-    dirtyRef.current = false;
-    return result;
   }
 
-  async function confirmDelete() {
-    if (!deleting) return;
-    setPending(true);
+  async function remove() {
+    if (!viewed) return;
+    const { id } = viewed;
+    setBusy(true);
     setDeleteError("");
     try {
-      const replacingCurrent = deleting.id === selectedId;
-      await api.deleteTransform(deleting.id, replacingCurrent ? replacementId : undefined);
-      setItems((current) => current.filter((item) => item.id !== deleting.id));
-      if (replacingCurrent) setSelectedId(replacementId);
-      setDeleting(null);
-      dirtyRef.current = false;
+      await inOrder(async () => {
+        // The backend wants a replacement for the rewrite in use, and only then.
+        const replacing = inUse.current === id;
+        await api.deleteTransform(id, replacing ? FALLBACK_ID : undefined);
+        if (replacing) markInUse(FALLBACK_ID);
+      });
+      setItems((current) => current.filter((item) => item.id !== id));
+      view(inUse.current);
+      setDeleting(false);
+      toast("Rewrite deleted");
     } catch (reason) {
       setDeleteError(errorMessage(reason));
     } finally {
-      setPending(false);
+      setBusy(false);
     }
   }
 
-  const replacementOptions = items.filter((item) => item.id !== deleting?.id);
+  async function saveAuto(on: boolean) {
+    setSavingAuto(true);
+    setAutoError("");
+    try {
+      onPreferencesChanged(await api.updateDictationPreferences({ cleanup_mode: on ? "minimal" : "off" }));
+      toast(on ? "Selected rewrite applies to every dictation" : "Rewrites are now applied only when you ask");
+      void onRetryCapabilities();
+    } catch (reason) {
+      setAutoError(errorMessage(reason));
+    } finally {
+      setSavingAuto(false);
+    }
+  }
+
+  const cleanup = capabilities?.cleanup;
 
   return (
     <div className="list-page">
@@ -132,10 +191,32 @@ export function Transforms({
           <h1>Rewrites</h1>
           <p className="list-lede">Save instructions for editing dictated or selected text.</p>
         </div>
-        <button type="button" className="list-btn" onClick={beginCreate} disabled={loading || pending}>
+        <button className="list-btn is-primary" type="button" disabled={loading || busy}
+                onClick={() => { if (viewedId !== null) unlessDirty(() => view(null)); }}>
+          <svg aria-hidden="true" width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2.2" strokeLinecap="round"><path d="M12 5v14M5 12h14" /></svg>
           New rewrite
         </button>
       </div>
+
+      {preferences ? (
+        <div className="tool-setting">
+          <div className="list-grow">
+            <strong>Apply to every dictation</strong>
+            <p>{preferences.cleanup_enabled
+              ? "Each dictation is cleaned with the rewrite marked “In use”."
+              : "Rewrites run only when you ask for one."}</p>
+          </div>
+          <Switch id="auto-apply-transform" label="Apply the rewrite in use to every dictation"
+                  checked={preferences.cleanup_enabled} disabled={savingAuto}
+                  onChange={(on) => void saveAuto(on)} />
+        </div>
+      ) : (
+        <p className="list-caption is-error" role="alert">
+          {preferencesError || "Dictation settings are unavailable."}{" "}
+          <button className="list-btn is-plain" type="button" onClick={() => void onRetryPreferences()}>Retry settings</button>
+        </p>
+      )}
+      {autoError && <p className="list-caption is-error" role="alert">{autoError}</p>}
 
       {error && <p className="list-caption is-error" role="alert">{error}</p>}
       {loading ? (
@@ -143,100 +224,139 @@ export function Transforms({
           <span /><span /><span />
         </div>
       ) : (
-        <>
-          <div className="list-group" role="group" aria-label="Available rewrites">
-            {items.map((item) => (
-              <button
-                key={item.id}
-                type="button"
-                className="list-row"
-                aria-pressed={selectedId === item.id}
-                disabled={pending}
-                onClick={() => void choose(item)}
-              >
-                <span className="list-grow">
-                  <span className="list-title">{item.name}</span>
-                  <span className="list-sub">{item.is_builtin ? "Built in" : "Custom"}</span>
-                </span>
-                {selectedId === item.id && <CheckIcon size={16} className="list-check" />}
-              </button>
-            ))}
-            {items.length === 0 && <div className="list-empty">No saved rewrites yet.</div>}
+        <div className="rw-split">
+          <div className="tool-card rw-list">
+            <div className="rw-list__head">Your rewrites</div>
+            <div aria-label="Available rewrites" className="list-group" role="group">
+              {items.map((item) => (
+                <button key={item.id} type="button" className={`list-row${fresh === item.id ? " is-new-row" : ""}`}
+                        aria-pressed={viewedId === item.id} disabled={busy}
+                        // The open row is clicked again to retry, never to drop its edits.
+                        onClick={() => { if (item.id !== viewedId) unlessDirty(() => select(item.id)); else if (!dirty) select(item.id); }}>
+                  <span className="list-grow">
+                    <span className="list-title">{item.name}</span>
+                    <span className="list-sub">{item.is_builtin ? "Built in" : "Custom"}</span>
+                  </span>
+                  {activeId === item.id && (
+                    <svg aria-hidden="true" width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2.2" strokeLinecap="round" strokeLinejoin="round" className="rw-check"><path d="M5 12.5l4.5 4.5L19 7.5" /></svg>
+                  )}
+                </button>
+              ))}
+              {viewedId === null && draft && (
+                <button type="button" className="list-row" aria-pressed="true">
+                  <span className="list-grow">
+                    <span className="list-title">{draft.name || "Untitled rewrite"}</span>
+                    <span className="list-sub">Custom</span>
+                  </span>
+                </button>
+              )}
+            </div>
           </div>
 
-          {(creating || selected) && (
-            <TransformEditor
-              key={creating ? "new-transform" : selected?.id}
-              transform={creating ? null : selected}
-              onSave={saveTransform}
-              onReset={() => api.resetTransform(selected!.id)}
-              onCommitted={(item) => {
-                setItems((current) => current.map((entry) => entry.id === item.id ? item : entry));
-                dirtyRef.current = false;
-              }}
-              onCancelCreate={() => { setCreating(false); dirtyRef.current = false; }}
-              onDelete={() => {
-                if (!selected) return;
-                setDeleting(selected);
-                setDeleteError("");
-                setReplacementId(items.find((item) => item.id !== selected.id)?.id ?? "");
-              }}
-              onDirtyChange={handleDirtyChange}
-            />
-          )}
-
-          {preferences ? (
-            <LocalModelSettings
-              preferences={preferences}
-              capabilities={capabilities}
-              capabilitiesError={capabilitiesError}
-              onRetryCapabilities={onRetryCapabilities}
-              onPreferencesChanged={onPreferencesChanged}
-              onCapabilitiesChanged={onCapabilitiesChanged}
-            />
-          ) : (
-            <section className="transform-model-card" aria-labelledby="transform-model-heading">
-              <div className="transform-model-card__head">
-                <div><p className="transform-eyebrow">LOCAL INFERENCE</p><h2 id="transform-model-heading">Speech and cleanup models</h2></div>
-              </div>
-              <p className="transform-inline-warning" role="alert">{preferencesError || "Dictation settings are unavailable."}</p>
-              <Button variant="secondary" onClick={onRetryPreferences}>Retry settings</Button>
+          {form && (
+            <section aria-label={`Edit ${viewed?.name ?? "new rewrite"}`} className="tool-card rw-detail">
+              <form noValidate onSubmit={(event) => void save(event)}>
+                <header className="rw-detail__head">
+                  <div className="list-grow">
+                    {builtin ? <h2 className="rw-detail__title">{form.name}</h2> : (
+                      <input aria-label="Rewrite name" className="rw-detail__name" maxLength={MAX_NAME}
+                             placeholder="Name this rewrite" value={form.name} readOnly={busy}
+                             onChange={(event) => setDraft({ name: event.target.value, prompt: form.prompt })}
+                             onKeyDown={(event) => { if (event.key === "Enter") event.preventDefault(); }} />
+                    )}
+                    <p className="rw-detail__meta">
+                      <span className="rw-dot" />
+                      {builtin ? "Built in" : "Custom"}{viewed && activeId === viewed.id && " · In use"}
+                    </p>
+                  </div>
+                  <div className="rw-detail__acts">
+                    {viewed && builtin ? (
+                      <>
+                        {viewed.edited && (
+                          <button className="list-btn is-plain" type="button" disabled={busy}
+                                  onClick={() => void change(() => api.resetTransform(viewed.id))}>
+                            Restore Default
+                          </button>
+                        )}
+                        <button className="list-btn" type="button" disabled={busy}
+                                onClick={() => unlessDirty(() => void change(() => api.addTransform(`${viewed.name} (my version)`, viewed.prompt)))}>
+                          <svg aria-hidden="true" width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.9" strokeLinecap="round" strokeLinejoin="round"><rect x="8" y="8" width="12" height="12" rx="2" /><path d="M16 8V6a2 2 0 0 0-2-2H6a2 2 0 0 0-2 2v8a2 2 0 0 0 2 2h2" /></svg>
+                          Duplicate and edit
+                        </button>
+                      </>
+                    ) : (
+                      <>
+                        {viewed && (
+                          <button aria-label="Delete rewrite" title="Delete rewrite" className="list-btn is-icon" type="button"
+                                  disabled={busy} onClick={() => { setDeleteError(""); setDeleting(true); }}>
+                            <svg aria-hidden="true" width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.8" strokeLinecap="round" strokeLinejoin="round"><path d="M4 7h16M10 11v6M14 11v6M6 7l1 12a2 2 0 0 0 2 2h6a2 2 0 0 0 2-2l1-12M9 7V4h6v3" /></svg>
+                          </button>
+                        )}
+                        {dirty && (
+                          <button className="list-btn" type="button" disabled={busy}
+                                  onClick={() => view(viewedId)}>Discard</button>
+                        )}
+                        <button className="list-btn is-primary" type="submit"
+                                disabled={busy || !dirty || !form.name.trim() || !form.prompt.trim()}>Save</button>
+                      </>
+                    )}
+                  </div>
+                </header>
+                <div className="rw-detail__body">
+                  <label className="rw-label" htmlFor="transform-prompt">Instructions</label>
+                  <textarea id="transform-prompt" rows={7} aria-describedby="transform-prompt-help"
+                            placeholder="Describe how Parello should rewrite your text."
+                            readOnly={builtin || busy} aria-invalid={promptLength > MAX_PROMPT} value={form.prompt}
+                            onChange={(event) => setDraft({ name: form.name, prompt: event.target.value })} />
+                  <div className="transform-prompt-footer">
+                    <p className="list-caption" id="transform-prompt-help">
+                      {builtin
+                        ? "Built-in instructions can’t be edited. Duplicate this rewrite to make your own version."
+                        : "Parello sends these instructions to your local model with each dictation."}
+                    </p>
+                    <p className="list-caption">{promptLength.toLocaleString("en-US")} / {MAX_PROMPT.toLocaleString("en-US")}</p>
+                  </div>
+                </div>
+              </form>
             </section>
           )}
-        </>
+        </div>
       )}
 
-      <Modal
-        open={deleting !== null}
-        size="compact"
-        title={`Delete ${deleting?.name ?? "rewrite"}`}
-        onClose={() => { setDeleting(null); setDeleteError(""); }}
-      >
-        <div className="transform-delete-dialog">
-          {deleting?.id === selectedId ? (
-            <>
-              <p>This rewrite is active. Choose what to use before it is removed.</p>
-              <label htmlFor="transform-replacement">Replace with</label>
-              <select id="transform-replacement" value={replacementId}
-                      onChange={(event) => setReplacementId(event.target.value)}>
-                {replacementOptions.map((item) => (
-                  <option key={item.id} value={item.id}>{item.name}</option>
-                ))}
-              </select>
-            </>
-          ) : (
-            <p>Delete this custom rewrite from this device?</p>
-          )}
-          {deleteError && <p className="list-caption is-error" role="alert">{deleteError}</p>}
-          <div className="transform-editor-actions__primary">
-            <Button variant="ghost" onClick={() => setDeleting(null)} disabled={pending}>Cancel</Button>
-            <Button variant="outline" className="danger" onClick={() => void confirmDelete()}
-                    disabled={pending || (deleting?.id === selectedId && !replacementId)}>
-              {pending ? "Deleting…" : "Delete transform"}
-            </Button>
-          </div>
+      {cleanup?.status === "ready" ? (
+        <div className="tool-status">
+          <svg aria-hidden="true" width="13" height="13" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.9" strokeLinecap="round" strokeLinejoin="round"><rect x="5" y="5" width="14" height="14" rx="2.5" /><path d="M9 2v3M15 2v3M9 19v3M15 19v3M2 9h3M2 15h3M19 9h3M19 15h3" /></svg>
+          <span>Cleanup model <strong>{cleanup.model}</strong></span>
+          <span className="tool-status__ok"><span className="rw-dot" />Ready</span>
+          <span className="grow" />
+          <button className="list-btn is-plain" type="button" onClick={onOpenModels}>Change in Settings</button>
         </div>
-      </Modal>
+      ) : cleanup ? (
+        <div className="rw-alert">
+          <Alert tone="warn" title="Cleanup model missing"
+                 actions={<button className="fb-btn is-primary" type="button" onClick={onOpenModels}>Open Models</button>}>
+            {cleanup.error ? `${cleanup.model}. ${cleanup.error}` : `${cleanup.model} isn’t ready.`}
+          </Alert>
+        </div>
+      ) : capabilitiesError ? (
+        <p className="list-caption is-error" role="alert">
+          {capabilitiesError}{" "}
+          <button className="list-btn is-plain" type="button" onClick={() => void onRetryCapabilities()}>Retry model status</button>
+        </p>
+      ) : (
+        <p className="list-caption" role="status">Checking models…</p>
+      )}
+
+      <ConfirmModal open={discarding !== null} title="Discard your changes?" confirmLabel="Discard"
+                    onCancel={() => setDiscarding(null)}
+                    onConfirm={() => { discarding?.(); setDiscarding(null); }}>
+        Your changes to this rewrite have not been saved.
+      </ConfirmModal>
+      <ConfirmModal open={deleting} title="Delete this rewrite?" confirmLabel="Delete" busy={busy} error={deleteError}
+                    onCancel={() => { if (!busy) setDeleting(false); }} onConfirm={() => void remove()}>
+        “{viewed?.name}” will be removed.
+        <span className="sub">Dictations already cleaned with it stay as they are.</span>
+      </ConfirmModal>
     </div>
   );
 }

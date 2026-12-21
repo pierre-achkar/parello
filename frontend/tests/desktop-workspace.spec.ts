@@ -416,6 +416,17 @@ test("dark recovery links use the approved high-contrast accent", async ({ page 
   expect(await retry.evaluate((button) => getComputedStyle(button).color)).toBe("rgb(95, 220, 210)");
 });
 
+test("Rewrites opens Settings on Models, and the sidebar still opens General", async ({ page }) => {
+  await installFixtures(page);
+  await page.goto("/?view=transforms");
+  await page.getByRole("button", { name: "Open Models", exact: true }).click();
+  const dialog = page.getByRole("dialog");
+  await expect(dialog.getByRole("button", { name: "Models", exact: true })).toHaveAttribute("aria-current", "page");
+  await dialog.getByRole("button", { name: "Done", exact: true }).click();
+  await page.locator(".sidebar").getByRole("button", { name: "Settings", exact: true }).click();
+  await expect(dialog.getByRole("button", { name: "General", exact: true })).toHaveAttribute("aria-current", "page");
+});
+
 test("synthetic workspace views are usable at desktop and compact sizes without external requests", async ({ page }, testInfo) => {
   const blockedExternalRequests: string[] = [];
   await page.route("**/*", async (route) => {

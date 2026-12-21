@@ -1,6 +1,6 @@
 import { act, cleanup, fireEvent, render, screen } from "@testing-library/react";
 import { afterEach, beforeEach, expect, it, vi } from "vitest";
-import { deleteWithUndo, toast, Toasts, useHiddenIds } from "./Toast";
+import { deleteWithUndo, flushDelete, toast, Toasts, useHiddenIds } from "./Toast";
 
 const Hidden = () => <span data-testid="hidden">{[...useHiddenIds()].join(",")}</span>;
 beforeEach(() => { vi.useFakeTimers(); render(<><Toasts /><Hidden /></>); });
@@ -72,12 +72,19 @@ it("says why the older delete failed once the newer one is undone", async () => 
   expect(second).not.toHaveBeenCalled();
 });
 
-it("shows a new error over a held failure and says the held one next", async () => {
+it("shows a new error over a held failure and then the held one", async () => {
   await failFirstWhileSecondWaits();
   act(() => toast("Could not copy.", true));
   expect(screen.getByRole("alert").textContent).toContain("Could not copy.");
-  act(() => toast("Saved"));
+  await act(() => vi.advanceTimersByTimeAsync(6000));
   expect(screen.getByRole("alert").textContent).toContain("Disk is full.");
-  act(() => toast("Saved"));
-  expect(screen.getByRole("status").textContent).toContain("Saved");
+  await act(() => vi.advanceTimersByTimeAsync(6000));
+  expect(screen.getByRole("alert").textContent).toBe("");
+});
+
+it("says a held failure after a flush when nothing else shows", async () => {
+  const second = await failFirstWhileSecondWaits();
+  await act(() => flushDelete());
+  expect(second).toHaveBeenCalledOnce();
+  expect(screen.getByRole("alert").textContent).toContain("Disk is full.");
 });

@@ -22,7 +22,7 @@ export function toast(text: string, error = false) {
   if (failure && !error) { [text, error, failure] = [failure, true, ""]; }
   window.clearTimeout(hideTimer);
   set({ text, error });
-  hideTimer = window.setTimeout(() => set({ text: "" }), error ? 6000 : 2200);
+  hideTimer = window.setTimeout(() => { set({ text: "" }); reportIfIdle(); }, error ? 6000 : 2200);
 }
 
 /** Run a waiting delete now. The row stays hidden; if the delete fails it comes back with the reason. */
@@ -44,7 +44,7 @@ function settle() {
 /** Send a waiting delete now and wait until every sent one has finished. Rejects if one fails. */
 export function flushDelete() {
   settle();
-  return Promise.all(sending);
+  return Promise.all(sending).finally(reportIfIdle);
 }
 
 /** Say why an earlier delete failed, now that nothing is waiting. */
@@ -55,6 +55,8 @@ const report = () => {
   toast(why, true);
 };
 const expire = () => { settle(); report(); };
+/** Show a held failure by itself once nothing is waiting and no message is up. */
+function reportIfIdle() { if (!state.pending && !state.text) report(); }
 
 /** Hide the row at once and delete it after 5 seconds unless Undo is pressed. `id` must be unique across lists. */
 export function deleteWithUndo(id: string, name: string, commit: () => Promise<unknown>) {

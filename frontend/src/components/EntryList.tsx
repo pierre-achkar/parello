@@ -61,8 +61,9 @@ export function EntryList({ kind, entries, copy, onAdd, onUpdate, onDelete, onCh
   const isHidden = (entry: Entry) => hidden.has(`${kind}:${entry.id}`);
   const visible = entries.filter((entry) => !isHidden(entry));
   const needle = fold(query.trim());
+  const matches = (key: string, value: string) => fold(key).includes(needle) || fold(value).includes(needle);
   const rows = visible
-    .filter((entry) => fold(entry.key).includes(needle) || fold(entry.value).includes(needle))
+    .filter((entry) => matches(entry.key, entry.value))
     .sort((left, right) => fold(left.key).localeCompare(fold(right.key), "en-US") * (sortOrder === "a-z" ? 1 : -1));
 
   const taken = (key: string, except: string | null) =>
@@ -78,10 +79,11 @@ export function EntryList({ kind, entries, copy, onAdd, onUpdate, onDelete, onCh
   const patch = (session: number, next: Partial<Form>) =>
     setForm((current) => current?.session === session ? { ...current, ...next } : current);
 
-  function close() {
+  /** Close the open row and give the keyboard back. `shown` is false if the search now hides that row. */
+  function close(shown = true) {
     if (!form) return;
     setForm(null);
-    if (form.id === null) addButton.current?.focus(); else setReturnTo(form.id);
+    if (form.id === null || !shown) addButton.current?.focus(); else setReturnTo(form.id);
   }
 
   async function save() {
@@ -104,21 +106,29 @@ export function EntryList({ kind, entries, copy, onAdd, onUpdate, onDelete, onCh
     toast(id === null ? `Added “${key}”` : "Saved");
     if (id === null) setQuery("");
     setFresh(fold(key));
-    if (session === sessions.current) close();
+    if (session === sessions.current) close(matches(key, value));
   }
 
-  function remove(entry: Entry) {
-    setForm((current) => current?.id ? null : current);
+  function remove(entry: Entry, button: HTMLButtonElement) {
+    // The next row's delete button, else the previous one's, else the add button.
+    const buttons = [...button.closest("ul")!.querySelectorAll<HTMLButtonElement>("[data-delete]")];
+    const at = buttons.indexOf(button);
+    (buttons[at + 1] ?? buttons[at - 1] ?? addButton.current)?.focus();
     setFresh(fold(entry.key)); // so the row lights up if it is brought back
     deleteWithUndo(`${kind}:${entry.id}`, entry.key, () => onDelete(entry.id).then(onChanged));
   }
 
-  function onKey(event: KeyboardEvent) {
+  /** On the fields and the buttons of the open row. */
+  function onEscape(event: KeyboardEvent) {
+    if (event.key !== "Escape" || event.nativeEvent.isComposing) return;
+    event.stopPropagation();
+    if (!form?.busy) close();
+  }
+
+  /** On the fields only, so that Enter on a button presses that button. */
+  function onEnter(event: KeyboardEvent) {
     if (event.nativeEvent.isComposing) return; // an accent or IME choice is not a save
-    if (event.key === "Escape") {
-      event.stopPropagation();
-      if (!form?.busy) close();
-    } else if (event.key === "Enter" && !(insert && event.shiftKey)) {
+    if (event.key === "Enter" && !(insert && event.shiftKey)) {
       event.preventDefault();
       void save();
     }
@@ -129,16 +139,16 @@ export function EntryList({ kind, entries, copy, onAdd, onUpdate, onDelete, onCh
     const set = (field: "key" | "value", text: string) => patch(current.session, { [field]: text, error: "" });
     return (
       <>
-        <div className="list-grow tool-fields">
+        <div className="list-grow tool-fields" onKeyDown={onEscape}>
           <input className="ed-input" aria-label={copy.keyLabel} placeholder={copy.keyLabel} type="text" maxLength={80}
-                 autoFocus value={current.key} onChange={(event) => set("key", event.target.value)} onKeyDown={onKey} />
+                 autoFocus value={current.key} onChange={(event) => set("key", event.target.value)} onKeyDown={onEnter} />
           {insert ? (
             <textarea className="ed-textarea" aria-label={copy.valueLabel} placeholder={copy.valueLabel} rows={2}
-                      value={current.value} onChange={(event) => set("value", event.target.value)} onKeyDown={onKey} />
+                      value={current.value} onChange={(event) => set("value", event.target.value)} onKeyDown={onEnter} />
           ) : (
             <input className="ed-input" aria-label={copy.valueLabel} placeholder={copy.valueLabel} type="text"
                    maxLength={copy.valueMax} value={current.value}
-                   onChange={(event) => set("value", event.target.value)} onKeyDown={onKey} />
+                   onChange={(event) => set("value", event.target.value)} onKeyDown={onEnter} />
           )}
           {error && (
             <div className="field-msg tool-fields__err" role="alert">
@@ -150,8 +160,8 @@ export function EntryList({ kind, entries, copy, onAdd, onUpdate, onDelete, onCh
             </div>
           )}
         </div>
-        <div className="tool-row-acts">
-          <button className="list-btn" onClick={close} disabled={current.busy} type="button">Cancel</button>
+        <div className="tool-row-acts" onKeyDown={onEscape}>
+          <button className="list-btn" onClick={() => close()} disabled={current.busy} type="button">Cancel</button>
           <button className="list-btn is-primary" disabled={cantSave} onClick={() => void save()} type="button">
             {saveLabel}
           </button>
@@ -179,7 +189,7 @@ export function EntryList({ kind, entries, copy, onAdd, onUpdate, onDelete, onCh
           <label className="list-search">
             <SearchIcon />
             <input aria-label={copy.searchLabel} placeholder={copy.searchLabel} type="search" value={query}
-                   onChange={(event) => setQuery(event.target.value)} />
+                   onChange={(event) => { setQuery(event.target.value); setReturnTo(""); }} />
           </label>
           <span className="tool-count">{copy.count(visible.length)}</span>
           <label className="list-sort">
@@ -204,8 +214,8 @@ export function EntryList({ kind, entries, copy, onAdd, onUpdate, onDelete, onCh
                   <button aria-label={`Edit ${entry.key}`} className="list-btn is-plain" type="button"
                           autoFocus={returnTo === entry.id} onBlur={() => setReturnTo("")}
                           onClick={() => open(entry)}>Edit</button>
-                  <button aria-label={`Delete ${entry.key}`} className="list-btn is-icon" type="button"
-                          onClick={() => remove(entry)}><TrashIcon /></button>
+                  <button aria-label={`Delete ${entry.key}`} className="list-btn is-icon" type="button" data-delete
+                          onClick={(event) => remove(entry, event.currentTarget)}><TrashIcon /></button>
                 </>
               )}
             </li>

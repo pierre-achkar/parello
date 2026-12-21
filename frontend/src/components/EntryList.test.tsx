@@ -1,8 +1,9 @@
 import { act, cleanup, fireEvent, render, screen } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
+import { useState } from "react";
 import { afterEach, expect, it, vi } from "vitest";
 
-import { EntryList, type EntryCopy } from "./EntryList";
+import { EntryList, type Entry, type EntryCopy } from "./EntryList";
 import { Toasts } from "./ui/Toast";
 
 afterEach(() => {
@@ -146,5 +147,70 @@ it("finishes a delete before another row takes over its word", async () => {
   await user.type(term(), "Helios{Enter}");
   expect(onUpdate).not.toHaveBeenCalled();
   await act(async () => finish());
+  expect(onUpdate).toHaveBeenCalledOnce();
+});
+
+function Renaming() {
+  const [entries, setEntries] = useState<Entry[]>([{ id: "renamed", key: "Helos", value: "" }]);
+  return <EntryList kind="term" entries={entries} copy={{ ...copy, addButton: "Add term" }}
+                    onAdd={async () => null} onDelete={async () => null} onChanged={() => {}}
+                    onUpdate={async (id, key, value) => setEntries([{ id, key, value }])} />;
+}
+
+it("leaves the keyboard in the search when a rename hides the row", async () => {
+  const user = userEvent.setup();
+  render(<Renaming />);
+  const search = screen.getByRole("searchbox");
+  await user.type(search, "Helos");
+  await user.click(screen.getByRole("button", { name: "Edit Helos" }));
+  await user.clear(term());
+  await user.type(term(), "Helios{Enter}");
+  expect(document.activeElement).toBe(screen.getByRole("button", { name: "Add term" }));
+  await user.clear(search);
+  await user.type(search, "Hel");
+  expect(screen.getByRole("button", { name: "Edit Helios" })).toBeTruthy();
+  expect(document.activeElement).toBe(search);
+});
+
+const button = (name: string) => screen.getByRole("button", { name });
+
+it("moves the keyboard to the next row after a delete, then to the add button", async () => {
+  const { user } = setup("term");
+  await user.click(button("Delete Helios"));
+  expect(document.activeElement).toBe(button("Delete k8s"));
+  await user.keyboard("{Enter}");
+  expect(document.activeElement).toBe(button("Add term"));
+});
+
+it("moves the keyboard to the previous row when the last one is deleted", async () => {
+  const { user } = setup("term");
+  await user.click(button("Delete k8s"));
+  expect(document.activeElement).toBe(button("Delete Helios"));
+});
+
+it("keeps the text typed in one row when another is deleted", async () => {
+  const { user } = setup("term");
+  await user.click(button("Edit k8s"));
+  await user.type(term(), "x");
+  await user.click(button("Delete Helios"));
+  expect(term()).toHaveProperty("value", "k8sx");
+});
+
+it("closes the row with Escape from its buttons, and Enter still presses them", async () => {
+  const { user, onUpdate } = setup("term");
+  for (const name of ["Cancel", "Save"]) {
+    await user.click(button("Edit k8s"));
+    button(name).focus();
+    await user.keyboard("{Escape}");
+    expect(screen.queryByRole("textbox", { name: "Term" })).toBeNull();
+  }
+  await user.click(button("Edit k8s"));
+  button("Cancel").focus();
+  await user.keyboard("{Enter}");
+  expect(screen.queryByRole("textbox", { name: "Term" })).toBeNull();
+  expect(onUpdate).not.toHaveBeenCalled();
+  await user.click(button("Edit k8s"));
+  button("Save").focus();
+  await user.keyboard("{Enter}");
   expect(onUpdate).toHaveBeenCalledOnce();
 });

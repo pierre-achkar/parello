@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { fmtHours, latestPerRecording } from "./format";
+import { fmtHours, latestPerRecording, recency } from "./format";
 import type { Job } from "./types";
 
 const job = (id: string, created_at: number, status: Job["status"], retry_of: string | null = null) =>
@@ -23,4 +23,12 @@ describe("fmtHours", () => {
     expect([0, 0.004, 1 / 60, 65 / 3600, 0.5, 1, 2.46].map(fmtHours))
       .toEqual(["0 min", "<1 min", "1 min", "1 min", "30 min", "1.0 h", "2.5 h"]);
   });
+});
+
+it("groups by calendar day, not by 24 hours", () => {
+  const now = new Date(2026, 11, 21, 0, 30);
+  expect(recency(new Date(2026, 11, 21, 0, 5).getTime(), now)).toBe("today");
+  expect(recency(new Date(2026, 11, 20, 23, 55).getTime(), now)).toBe("yesterday");
+  expect(recency(new Date(2026, 11, 19, 23, 59).getTime(), now)).toBe("older");
+  expect(recency(Number.NaN, now)).toBe("older");
 });

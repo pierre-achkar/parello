@@ -1,14 +1,15 @@
 import { createContext, useContext, useEffect, useId, useRef, type ReactNode } from "react";
 import { createPortal } from "react-dom";
 
-import { Button } from "./Button";
-
 interface Props {
   open: boolean;
   onClose: () => void;
   title: string;
   size?: "default" | "compact" | "sheet";
   children: ReactNode;
+  className?: string;
+  /** Replaces the close button in the header. */
+  headerAction?: ReactNode;
 }
 
 interface ModalEntry {
@@ -58,7 +59,7 @@ function topDialog() {
   return modalStack.at(-1)?.dialog ?? null;
 }
 
-export function Modal({ open, onClose, title, size = "default", children }: Props) {
+export function Modal({ open, onClose, title, size = "default", children, className, headerAction }: Props) {
   const sheet = size === "sheet";
   const depth = useContext(ModalDepthContext);
   const titleId = useId();
@@ -153,7 +154,7 @@ export function Modal({ open, onClose, title, size = "default", children }: Prop
       >
         <section
           ref={dialogRef}
-          className={`flow-modal${size === "compact" ? " flow-modal--compact" : ""}${sheet ? " flow-modal--sheet" : ""}`}
+          className={`flow-modal${size === "compact" ? " flow-modal--compact" : ""}${sheet ? " flow-modal--sheet" : ""}${className ? ` ${className}` : ""}`}
           role="dialog"
           aria-modal="true"
           aria-labelledby={sheet ? undefined : titleId}
@@ -162,16 +163,11 @@ export function Modal({ open, onClose, title, size = "default", children }: Prop
         >
           {!sheet && <header className="flow-modal__header">
             <h2 id={titleId} className="flow-modal__title">{title}</h2>
-            <Button
-              variant="ghost"
-              className="flow-modal__close"
-              aria-label={`Close ${title.toLowerCase()}`}
-              onClick={onClose}
-            >
-              <svg aria-hidden="true" viewBox="0 0 20 20" width="18" height="18" fill="none">
-                <path d="m5 5 10 10M15 5 5 15" stroke="currentColor" strokeWidth="1.6" strokeLinecap="round" />
-              </svg>
-            </Button>
+            {headerAction ?? (
+              <button type="button" className="rt-icon is-small" aria-label={`Close ${title.toLowerCase()}`} onClick={onClose}>
+                <svg aria-hidden="true" width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round"><path d="M6 6l12 12M18 6 6 18" /></svg>
+              </button>
+            )}
           </header>}
           <div className="flow-modal__content">{children}</div>
         </section>

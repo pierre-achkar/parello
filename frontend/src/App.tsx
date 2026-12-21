@@ -9,6 +9,7 @@ import { LiveReturn } from "./components/LiveReturn";
 import { LivePanel } from "./components/LivePanel";
 import { SettingsModal } from "./components/SettingsModal";
 import { Sidebar } from "./components/Sidebar";
+import { Toasts } from "./components/ui/Toast";
 import { nativeBridge } from "./dictation/nativeBridge";
 import type { DictationPreferences, NativeWorkspaceSnapshot } from "./dictation/types";
 import { liveRecordingBlockReason } from "./format";
@@ -429,6 +430,7 @@ export default function App() {
         speakerish={!!settings && settings.mode !== "transcribe" && caps?.diarization_available === true}
         onStop={stop} reminder={showReminder} onDismissReminder={dismissReminder} quiet={quiet} onKeep={keepRecording} />}
       <BriefStatusBar jobs={generatingBriefs} onOpen={openJob} />
+      <Toasts />
     </>
   );
 }

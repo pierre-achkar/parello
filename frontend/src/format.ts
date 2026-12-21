@@ -190,3 +190,14 @@ export function latestPerRecording(jobs: Job[]): { job: Job; versions: number }[
     .sort((a, b) => b.latest - a.latest)
     .map(({ job, versions }) => ({ job, versions }));
 }
+
+export type Recency = "today" | "yesterday" | "older";
+export const RECENCY_LABEL: Record<Recency, string> = { today: "Today", yesterday: "Yesterday", older: "Earlier" };
+
+/** Which day group a timestamp (ms) falls in, by calendar day. */
+export function recency(time: number, now = new Date()): Recency {
+  const start = new Date(now.getFullYear(), now.getMonth(), now.getDate());
+  if (time >= start.getTime()) return "today";
+  start.setDate(start.getDate() - 1);
+  return time >= start.getTime() ? "yesterday" : "older";
+}

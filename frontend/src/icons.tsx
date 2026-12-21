@@ -118,3 +118,9 @@ export const PlusIcon = ({ size = 12, className }: Props) =>
 
 export const CheckIcon = ({ size = 12, className }: Props) =>
   svg(size, className, 2.6, <path d="M4 12l5 5L20 6" />);
+
+export const ErrorIcon = () => (
+  <svg width="12" height="12" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="3" strokeLinecap="round" aria-hidden="true"><path d="M12 6v8" /><path d="M12 18.5v.01" /></svg>
+);
+/** Same exclamation mark as the error; the alert's colour tells them apart. */
+export const WarnIcon = ErrorIcon;

@@ -45,7 +45,7 @@ export const api = {
     request<DictionaryEntry>(`/api/dictionary/${encodeURIComponent(id)}`,
       asJson({ term, expansion, starred }, "PUT")),
   removeDictionaryEntry: (id: string) =>
-    request<{ ok: boolean }>(`/api/dictionary/${encodeURIComponent(id)}`, { method: "DELETE" }),
+    request<{ ok: boolean }>(`/api/dictionary/${encodeURIComponent(id)}`, { method: "DELETE", keepalive: true }),
 
   listSnippets: () =>
     request<{ snippets: Snippet[] }>("/api/snippets").then((r) => r.snippets),
@@ -54,7 +54,7 @@ export const api = {
   updateSnippet: (id: string, trigger: string, body: string) =>
     request<Snippet>(`/api/snippets/${encodeURIComponent(id)}`, asJson({ trigger, body }, "PUT")),
   removeSnippet: (id: string) =>
-    request<{ ok: boolean }>(`/api/snippets/${encodeURIComponent(id)}`, { method: "DELETE"}),
+    request<{ ok: boolean }>(`/api/snippets/${encodeURIComponent(id)}`, { method: "DELETE", keepalive: true }),
 
   insights: () => request<Insights>("/api/insights"),
 
@@ -113,7 +113,7 @@ export const api = {
     });
   },
   deleteDictationHistory: (id: string) =>
-    request<null>(`/api/dictation-history/${encodeURIComponent(id)}`, { method: "DELETE" }),
+    request<null>(`/api/dictation-history/${encodeURIComponent(id)}`, { method: "DELETE", keepalive: true }),
   retryDictationCleanup: (id: string) =>
     request<DictationHistoryItem>(`/api/dictation-history/${encodeURIComponent(id)}/cleanup`, {
       method: "POST",

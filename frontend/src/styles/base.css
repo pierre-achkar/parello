@@ -145,7 +145,6 @@
   .flow-modal__header { min-height: 54px; display: flex; align-items: center; gap: 16px; padding: 8px 16px 8px 24px;
                         border-bottom: 1px solid var(--line-soft); }
   .flow-modal__title { flex: 1; font: 400 22px/28px var(--font-display); letter-spacing: -.04em; }
-  .flow-modal__close { width: 36px; height: 36px; min-height: 36px; padding: 0; }
   .flow-modal__content { min-height: 0; overflow: auto; flex: 1; }
   .flow-modal--sheet { width: min(760px, 100%); height: min(560px, calc(100vh - 48px)); }
 

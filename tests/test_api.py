@@ -305,6 +305,29 @@ class TestBriefInference:
         assert reply.status_code == 409
         assert "done" not in client.get(f"/api/jobs/{finished.id}/brief").json()
 
+    def test_ticking_while_the_brief_is_being_written_is_refused(self, client, finished):
+        self.write_brief(finished)
+        finished.brief_generating = True
+        reply = client.post(f"/api/jobs/{finished.id}/brief/tasks",
+                            json={"key": "0:0", "done": True, "generated_at": "t1"})
+        assert reply.status_code == 409
+
+    def test_a_tick_that_cannot_be_saved_says_so_and_keeps_the_brief(self, client, finished, monkeypatch):
+        self.write_brief(finished)
+        path = Path(finished.out_dir) / f"{finished.stem}.brief.json"
+        before = path.read_bytes()
+
+        def full_disk(*args):
+            raise OSError("No space left on device")
+
+        monkeypatch.setattr("os.replace", full_disk)
+        reply = client.post(f"/api/jobs/{finished.id}/brief/tasks",
+                            json={"key": "0:0", "done": True, "generated_at": "t1"})
+        assert reply.status_code == 500
+        assert reply.json()["detail"] == "Could not save the tick. The brief is unchanged."
+        assert path.read_bytes() == before
+        assert not list(path.parent.glob("*.tmp"))
+
     def test_local_brief_generation_uses_the_shared_local_ai_model(self, client, finished, monkeypatch):
         from types import SimpleNamespace
 

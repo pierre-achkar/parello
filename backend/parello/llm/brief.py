@@ -270,7 +270,7 @@ what was said in the transcript.
 {sections}
 
 Respond with ONLY a JSON object, no other text: one key per section, the key \
-copied exactly as the section title above, the value a list of strings unless the section asks for objects:
+copied exactly as the section title above, the value a list of strings{objects}:
 
 {"<section title>": [string, ...], ...}
 
@@ -414,8 +414,9 @@ def generate_sections(provider: LLMProvider, transcript_text: str, context: Meet
         for s in template["sections"])
     preamble = template.get("preamble", "")
     extra = f"Additional instructions: {preamble}\n\n" if preamble else ""
-    system = (SECTIONS_SYSTEM_PROMPT.replace("{extra}", extra).replace("{sections}", listing)
-              .replace("{language}", context.language))
+    objects = " unless the section asks for objects" if any(map(_is_tasks, template["sections"])) else ""
+    system = (SECTIONS_SYSTEM_PROMPT.replace("{objects}", objects).replace("{extra}", extra)
+              .replace("{sections}", listing).replace("{language}", context.language))
     schema = {"type": "object",
               "properties": {s["title"]: _TASK_LIST if _is_tasks(s) else _STR_LIST for s in template["sections"]},
               "required": [s["title"] for s in template["sections"]],

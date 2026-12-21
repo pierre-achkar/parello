@@ -265,10 +265,11 @@ class DictationHistory:
                 connection.execute(
                     """UPDATE dictations
                        SET final_text = ?, timing_ms = ?, cleanup_status = ?,
-                           cleanup_model = ?, cleanup_warning = ?, cleaned_text = NULL
+                           cleanup_model = ?, cleanup_warning = ?,
+                           cleaned_text = CASE ? WHEN 'completed' THEN NULL ELSE cleaned_text END
                        WHERE id = ?""",
                     (final_text, json.dumps(timing, separators=(",", ":")), cleanup_status,
-                     cleanup_model, cleanup_warning, record_id),
+                     cleanup_model, cleanup_warning, cleanup_status, record_id),
                 )
                 updated = connection.execute(
                     "SELECT * FROM dictations WHERE id = ?", (record_id,)

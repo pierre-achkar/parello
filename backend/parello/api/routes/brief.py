@@ -206,5 +206,10 @@ def tick_task(store: Store, job_id: str, body: TaskTick) -> dict:
             raise HTTPException(404, "No such task.")
         done = set(record.get("done") or []) - {body.key}
         record["done"] = sorted(done | {body.key} if body.done else done)
-        formats.write_json(path, record)
+        try:
+            formats.write_json(path, record)  # atomic: a failed write leaves the brief as it was
+        except OSError as exc:
+            path.with_suffix(".json.tmp").unlink(missing_ok=True)
+            log.warning("Could not save the tick: %s", exc)
+            raise HTTPException(500, "Could not save the tick. The brief is unchanged.") from exc
     return get_brief(store, job_id)

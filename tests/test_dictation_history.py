@@ -366,3 +366,13 @@ def test_total_counts_everything_not_just_the_page(tmp_path, sample_dictation):
     for n in range(1, 4):
         store.add({**sample_dictation, "session_id": f"00000000-0000-4000-8000-00000000000{n}"})
     assert store.list(limit=1)["total"] == 3
+
+
+def test_only_a_successful_cleanup_drops_the_set_aside_text(tmp_path, sample_dictation):
+    store = DictationHistory(tmp_path / "dictations.sqlite")
+    record_id = store.add({**sample_dictation, "raw_text": "um hello", "final_text": "Hello.", "cleanup_status": "completed"})
+    store.use_original(record_id)
+    retry = {"cleanup_model": None, "cleanup_warning": None, "cleanup_ms": 1}
+    for status in ("pending", "failed", "skipped"):
+        assert store.update_cleanup(record_id, final_text="um hello", cleanup_status=status, **retry)["cleaned_text"] == "Hello."
+    assert store.update_cleanup(record_id, final_text="Hi.", cleanup_status="completed", **retry)["cleaned_text"] is None

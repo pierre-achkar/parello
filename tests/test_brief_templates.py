@@ -217,3 +217,12 @@ def test_task_sections_carry_owner_and_due_date():
 
 def test_negation_check_reads_each_task_once():
     assert brief._bullets({"sections": [{"title": "T", "items": ["Ship"], "tasks": [{"text": "Ship"}]}]}).count("Ship") == 1
+
+
+def test_only_task_templates_are_told_about_objects():
+    plain, tasked = Fake("{}"), Fake("{}")
+    brief.generate_sections(plain, "Ann: hi", ctx(), TEMPLATE)
+    brief.generate_sections(tasked, "Ann: hi", ctx(), TASKS)
+    assert "the value a list of strings:\n" in plain.system
+    assert "objects" not in plain.system
+    assert "the value a list of strings unless the section asks for objects:\n" in tasked.system

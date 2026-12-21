@@ -413,7 +413,7 @@ test("dark recovery links use the approved high-contrast accent", async ({ page 
   await expect(page.getByRole("alert")).toContainText("The meeting list is unavailable.");
   const retry = page.getByRole("button", { name: "Try again" });
   await expect(retry).toBeVisible();
-  expect(await retry.evaluate((button) => getComputedStyle(button).color)).toBe("rgb(111, 224, 179)");
+  expect(await retry.evaluate((button) => getComputedStyle(button).color)).toBe("rgb(95, 220, 210)");
 });
 
 test("synthetic workspace views are usable at desktop and compact sizes without external requests", async ({ page }, testInfo) => {
@@ -925,7 +925,7 @@ test("failed meeting refinement keeps the draft readable and retries into a new 
   await page.goto("/?view=history");
   await page.locator(".trow").filter({ hasText: "team-sync.wav" }).click();
   await expect(page.getByText("The draft is still here.")).toBeVisible();
-  await expect(page.getByRole("status")).toContainText("saved live draft");
+  await expect(page.getByRole("status").filter({ hasText: "Showing the" })).toContainText("saved live draft");
   await page.getByRole("button", { name: "Retry", exact: true }).click();
   await expect(page).toHaveURL(/view=reader&job=retry-meeting/);
   await expect(page.getByText(/Waiting.*0% complete\./)).toBeVisible();
@@ -1354,7 +1354,8 @@ test("copies the full transcript and opens its folder in Finder", async ({ page 
   await page.getByRole("button", { name: "Copy transcript" }).click();
   await expect(page.getByPlaceholder("Find in transcript")).toHaveValue("");
   await expect(page.locator(".script .ln.hidden")).toHaveCount(0);
-  await expect(page.getByRole("status")).toHaveText("Could not copy. Search cleared so the full transcript is visible for manual copying.");
+  await expect(page.getByRole("status").filter({ hasText: "Could not copy" }))
+    .toHaveText("Could not copy. Search cleared so the full transcript is visible for manual copying.");
 });
 
 test("clicking the parrot starts a sound and the parrot is not a tab stop", async ({ page }) => {

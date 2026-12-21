@@ -1,10 +1,11 @@
-import { useEffect, useRef, useState } from "react";
+import { useEffect, useState } from "react";
 
+import { api } from "../api";
 import { DictationHistory } from "../components/DictationHistory";
+import { Alert } from "../components/ui/Alert";
 import { Keycap } from "../components/ui/Keycap";
-import { bindingParts, FN_NOTE } from "../dictation/binding";
+import { bindingParts } from "../dictation/binding";
 import { useDictationHistory } from "../hooks/useDictationHistory";
-import { SearchIcon } from "../icons";
 import type { DictationCapabilities, Language } from "../types";
 
 interface Props {
@@ -16,6 +17,7 @@ interface Props {
   onFixDictationKey?: () => void;
   dictationKeyRecoveryLabel?: string;
   onChangeShortcut: () => void;
+  onOpenRewrites: () => void;
   language: string | null;
   languages: Language[];
   onSaveLanguage: (language: string) => Promise<void>;
@@ -27,14 +29,13 @@ interface Props {
 
 export function Dictation({
   capabilities, capabilitiesError, dictationKey, dictationKeyProblem, onFixDictationKey, dictationKeyRecoveryLabel = "Open System Settings",
-  onChangeShortcut, language, languages, onSaveLanguage, setupNeedsAttention, permissionProblem, onFinishSetup, onSetupPermissions,
+  onChangeShortcut, onOpenRewrites, language, languages, onSaveLanguage, setupNeedsAttention, permissionProblem, onFinishSetup, onSetupPermissions,
 }: Props) {
   const history = useDictationHistory();
-  const searchRef = useRef<HTMLInputElement>(null);
+  const [rewrite, setRewrite] = useState("");
   const [savingLanguage, setSavingLanguage] = useState(false);
   const [languageError, setLanguageError] = useState("");
   const prefs = history.preferences;
-  const profile = prefs ? `${prefs.stt_profile === "fast" ? "Fast" : "Accurate"} profile · Cleanup ${prefs.cleanup_enabled ? "on" : "off"}` : "";
   const supported = languages.filter((item) => item.code !== "auto");
 
   async function saveLanguage(code: string) {
@@ -47,127 +48,127 @@ export function Dictation({
 
   let ready = false;
   let status = "Checking…";
+  let problem = "";
   let reason = "";
   if (capabilitiesError) {
-    status = "Not ready";
-    reason = capabilitiesError;
+    [status, problem, reason] = ["Not ready", "Dictation isn’t ready", capabilitiesError];
   } else if (capabilities?.stt.status === "unavailable") {
-    status = "Not ready";
-    reason = capabilities.stt.error || "Speech recognition isn’t set up on this Mac.";
+    [status, problem, reason] = ["Not ready", "Dictation isn’t ready", capabilities.stt.error || "Speech recognition isn’t set up on this Mac."];
   } else if (capabilities && setupNeedsAttention) {
-    status = "Setup needed";
-    reason = "Finish speech setup to dictate on this Mac.";
+    [status, problem, reason] = ["Setup needed", "Speech setup isn’t finished", "Finish speech setup to dictate on this Mac."];
   } else if (capabilities && permissionProblem) {
-    status = "Permission needed";
-    reason = permissionProblem;
+    [status, problem, reason] = ["Permission needed", "Dictation needs a permission", permissionProblem];
   } else if (capabilities) {
     ready = true;
     status = "Ready";
   }
 
+  const off = prefs && (prefs.cleanup_mode ? prefs.cleanup_mode === "off" : !prefs.cleanup_enabled);
+  const keycaps = dictationKey
+    ? bindingParts(dictationKey).map((part, index) => <Keycap key={`${part}-${index}`}>{part}</Keycap>)
+    : null;
+
   useEffect(() => {
-    const onShortcut = (event: KeyboardEvent) => {
-      if ((event.metaKey || event.ctrlKey) && event.key.toLowerCase() === "k") {
-        event.preventDefault();
-        searchRef.current?.focus();
-      }
-    };
-    window.addEventListener("keydown", onShortcut);
-    return () => window.removeEventListener("keydown", onShortcut);
+    let current = true;
+    api.listTransforms()
+      .then(({ transforms, selected_transform_id }) => {
+        if (current) setRewrite(transforms.find((item) => item.id === selected_transform_id)?.name ?? "Minimal cleanup");
+      })
+      .catch(() => { if (current) setRewrite("Unavailable"); });
+    return () => { current = false; };
   }, []);
 
   return (
     <div className="list-page">
-      <h1>Dictation</h1>
-      <p className="list-lede">Speak into any app. Audio is never kept.</p>
-
-      <section className="list-group dictation-settings" aria-labelledby="dictation-settings-title">
-        <h2 className="list-heading" id="dictation-settings-title">Dictation settings</h2>
-        <div className="list-row" role="status">
-          <span className={`list-dot${ready ? " is-ok" : ""}`} aria-hidden="true" />
-          <div className="list-grow">
-            <div className="list-title">{status}</div>
-            {reason && <div className="list-sub is-warn">{reason}</div>}
-            {profile && <div className="list-sub">{profile}</div>}
-            {history.preferencesError && <div className="list-sub">Dictation settings aren’t available right now.</div>}
-          </div>
-          {status === "Permission needed" ? (
-            <button type="button" className="list-btn" onClick={onSetupPermissions ?? onFinishSetup}>Set up dictation</button>
-          ) : setupNeedsAttention && (
-            <button type="button" className="list-btn" onClick={onFinishSetup}>Finish speech setup</button>
+      <div className="list-head">
+        <div>
+          <h1>Dictation</h1>
+          <p className="list-lede">Speak into any app. Audio is never kept.</p>
+        </div>
+        <div className="dc-status" role="status">
+          <span className={`list-dot ${ready ? "is-ok" : "is-warn"}`} aria-hidden="true" />
+          <span>{status}</span>
+          {keycaps && (
+            <>
+              <span className="dc-status__sep" />
+              <span>Hold {keycaps} to dictate</span>
+            </>
           )}
         </div>
-        <div className="list-row">
-          <div className="list-grow">
-            <div className="list-title">Shortcut</div>
-            <div className="list-sub">Hold to talk. Double-press for hands-free.</div>
-            {dictationKeyProblem && <div className="list-sub is-warn" role="alert">{dictationKeyProblem}</div>}
-            {dictationKey === "fn" && <div className="list-sub">{FN_NOTE}</div>}
-          </div>
-          {dictationKeyProblem && onFixDictationKey && (
-            <button type="button" className="list-btn" onClick={onFixDictationKey}>{dictationKeyRecoveryLabel}</button>
-          )}
-          <div className="dictation-change">
-            {dictationKey
-              ? bindingParts(dictationKey).map((part, index) => <Keycap key={`${part}-${index}`}>{part}</Keycap>)
-              : <span className="list-sub">Not available</span>}
-            <button type="button" className="list-btn" aria-label="Change dictation shortcut"
+      </div>
+
+      {problem && (
+        <Alert tone="warn" title={problem} actions={status === "Permission needed" ? (
+          <button type="button" className="list-btn" onClick={onSetupPermissions ?? onFinishSetup}>Set up dictation</button>
+        ) : setupNeedsAttention && (
+          <button type="button" className="list-btn" onClick={onFinishSetup}>Finish speech setup</button>
+        )}>{reason}</Alert>
+      )}
+      {dictationKeyProblem && (
+        <Alert tone="error" title="The shortcut isn’t working" actions={onFixDictationKey && (
+          <button type="button" className="list-btn" onClick={onFixDictationKey}>{dictationKeyRecoveryLabel}</button>
+        )}>{dictationKeyProblem}</Alert>
+      )}
+      {history.preferencesError && <p className="dc-fn-hint">Dictation settings aren’t available right now.</p>}
+
+      <section className="tool-card dc-settings" aria-label="Dictation settings">
+        <div className="dc-set">
+          <span className="dc-set__label">Shortcut</span>
+          <div className="dc-set__val">
+            {keycaps ?? <span>Not available</span>}
+            <button type="button" className="list-btn is-plain" aria-label="Change dictation shortcut"
               onClick={(event) => { event.currentTarget.focus(); onChangeShortcut(); }}>Change</button>
           </div>
+          <span className="dc-set__sub">Hold to talk · double-press for hands-free</span>
         </div>
-        <div className="list-row dictation-language">
-          <div className="list-grow">
-            <label className="list-title" htmlFor="dictation-language">Dictation language</label>
-            <div className="list-sub" id="dictation-language-help">Choose a language or let Parello detect it.</div>
-            {languageError && <p className="list-sub is-error" role="alert">{languageError}</p>}
+        <div className="dc-set">
+          <label className="dc-set__label" htmlFor="dictation-language">Language</label>
+          <div className="dc-set__val">
+            <select id="dictation-language" value={language ?? ""}
+              disabled={language === null || !supported.length || savingLanguage}
+              onChange={(event) => void saveLanguage(event.currentTarget.value)}>
+              {language === null && <option value="">Unavailable</option>}
+              <option value="auto">Detect automatically</option>
+              {language && language !== "auto" && !supported.some(({ code }) => code === language)
+                && <option value={language}>{language}</option>}
+              {supported.map(({ code, label }) => <option key={code} value={code}>{label}</option>)}
+            </select>
           </div>
-          <select id="dictation-language" value={language ?? ""} aria-describedby="dictation-language-help"
-            disabled={language === null || !supported.length || savingLanguage} onChange={(event) => void saveLanguage(event.currentTarget.value)}>
-            {language === null && <option value="">Unavailable</option>}
-            <option value="auto">Detect automatically</option>
-            {language && language !== "auto" && !supported.some(({ code }) => code === language)
-              && <option value={language}>{language}</option>}
-            {supported.map(({ code, label }) => <option key={code} value={code}>{label}</option>)}
-          </select>
+          {languageError
+            ? <span className="dc-set__sub is-error" role="alert">{languageError}</span>
+            : <span className="dc-set__sub">Or let Parello detect it</span>}
+        </div>
+        <div className="dc-set">
+          <span className="dc-set__label">Cleanup</span>
+          <div className="dc-set__val">
+            <strong>{off ? "Off" : rewrite}</strong>
+            <button type="button" className="list-btn is-plain" aria-label="Change cleanup" onClick={onOpenRewrites}>Change</button>
+          </div>
+          {!off && <span className="dc-set__sub">Runs on this Mac after each dictation</span>}
         </div>
       </section>
-
-      <div className="list-tools">
-        <label className="list-search">
-          <SearchIcon />
-          <input id="dictation-search" type="search" placeholder="Search your dictations"
-                 aria-label="Search your dictations"
-                 ref={searchRef}
-                 value={history.searchInput}
-                 onChange={(event) => history.setSearchInput(event.currentTarget.value)}
-                 onKeyDown={(event) => {
-                   if (event.key === "Escape" && history.searchInput) {
-                     event.preventDefault();
-                     history.setSearchInput("");
-                   }
-                 }} />
-          <kbd aria-hidden="true">⌘K</kbd>
-        </label>
-        {history.searchInput && (
-          <button type="button" className="list-btn is-plain"
-                  onClick={() => history.setSearchInput("")}>Clear</button>
-        )}
-      </div>
+      {dictationKey === "fn" && (
+        <p className="dc-fn-hint">To use <Keycap>fn</Keycap>, set “Press the globe (fn) key to” to Do Nothing in System Settings › Keyboard.</p>
+      )}
 
       <DictationHistory
         items={history.items}
+        total={history.total}
         loading={history.loading}
         loadingMore={history.loadingMore}
         error={history.error}
+        searchInput={history.searchInput}
         query={history.query}
+        onSearch={history.setSearchInput}
         emptyDescription={history.preferences?.history_enabled === false
           ? "Dictation history is turned off in settings. New dictations won’t be saved here."
-          : "Use your shortcut in any app. Your dictations will appear here."}
+          : "Nothing dictated yet. Hold your shortcut in any app and start talking."}
         nextCursor={history.nextCursor}
         onLoadMore={() => void history.loadMore()}
         onDelete={history.remove}
         onRetryCleanup={history.retryCleanup}
         onUseOriginal={history.useOriginal}
+        onUseCleaned={history.useCleaned}
         onReload={history.reload}
       />
     </div>

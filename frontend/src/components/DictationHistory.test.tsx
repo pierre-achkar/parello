@@ -1,11 +1,15 @@
-import { cleanup, render, screen } from "@testing-library/react";
+import { act, cleanup, fireEvent, render, screen, within } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import { afterEach, expect, it, vi } from "vitest";
 
 import type { DictationHistoryItem } from "../dictation/types";
 import { DictationHistory } from "./DictationHistory";
+import { flushDelete, Toasts } from "./ui/Toast";
 
-afterEach(cleanup);
+afterEach(async () => {
+  cleanup();
+  await act(async () => { await flushDelete(); });
+});
 
 const item: DictationHistoryItem = {
   id: "h1", session_id: "s1", created_at: "2026-11-25T10:00:00Z",
@@ -14,27 +18,145 @@ const item: DictationHistoryItem = {
   cleanup_status: "completed", cleanup_model: "qwen3.5:4b", cleanup_warning: null,
   cleanup_mode: "polished", paste_status: "verified", paste_reason: null, paste_at: null,
 };
+const original: DictationHistoryItem = {
+  ...item, final_text: item.raw_text, cleaned_text: "Ship it Monday.", cleanup_status: "skipped",
+};
 
-function setup(onUseOriginal = vi.fn().mockResolvedValue({ ...item, final_text: item.raw_text, cleanup_status: "skipped" })) {
-  render(<DictationHistory items={[item]} loading={false} loadingMore={false} error={null} query=""
-    emptyDescription="" nextCursor={null} onLoadMore={vi.fn()} onDelete={vi.fn()}
-    onRetryCleanup={vi.fn()} onUseOriginal={onUseOriginal} onReload={vi.fn()} />);
-  return onUseOriginal;
+/** Deleted ids stay hidden for the whole file, so each delete test brings its own. */
+const named = (id: string, text = id): DictationHistoryItem => ({ ...item, id, final_text: text });
+
+function setup(items: DictationHistoryItem[], extra: Partial<Parameters<typeof DictationHistory>[0]> = {}) {
+  const spies = {
+    onDelete: vi.fn().mockResolvedValue(undefined),
+    onRetryCleanup: vi.fn().mockResolvedValue(item),
+    onUseOriginal: vi.fn().mockResolvedValue(original),
+    onUseCleaned: vi.fn().mockResolvedValue(item),
+  };
+  const view = (rows: DictationHistoryItem[]) => (
+    <>
+      <DictationHistory items={rows} total={rows.length} loading={false} loadingMore={false} error={null}
+        searchInput="" query="" emptyDescription="Nothing dictated yet." nextCursor={null} onSearch={vi.fn()}
+        onLoadMore={vi.fn()} onReload={vi.fn()} {...spies} {...extra} />
+      <Toasts />
+    </>
+  );
+  const { rerender } = render(view(items));
+  return { ...spies, user: userEvent.setup(), refresh: (rows: DictationHistoryItem[]) => rerender(view(rows)) };
 }
 
-it("shows word-level changes with a history-only hint", async () => {
-  const user = userEvent.setup();
-  setup();
-  await user.click(screen.getByRole("button", { name: "Show changes" }));
+const dialog = () => within(screen.getByRole("dialog", { name: "Dictation" }));
 
-  expect(document.querySelector("del")?.textContent).toBe("um ");
-  expect(document.querySelector("ins")?.textContent).toContain("go.");
-  expect(screen.getByText(/History only/)).toBeTruthy();
+it("shows duration, language and cleanup under the text", () => {
+  setup([item]);
+  expect(screen.getByText("3 sec · English · Cleaned")).toBeTruthy();
+  expect(screen.getByText("1 dictation")).toBeTruthy();
 });
 
-it("Use original asks the server to restore the raw text", async () => {
-  const user = userEvent.setup();
-  const onUseOriginal = setup();
-  await user.click(screen.getByRole("button", { name: "Use original" }));
+it("shows word-level changes once, in the sheet, and can use the original", async () => {
+  const { user, onUseOriginal } = setup([item]);
+  await user.click(screen.getByRole("article"));
+  await user.click(dialog().getByRole("button", { name: "Changes" }));
+  expect(document.querySelector("del")?.textContent).toBe("um ");
+  expect(document.querySelector("ins")?.textContent).toContain("go.");
+  await user.click(dialog().getByRole("button", { name: "Use original" }));
   expect(onUseOriginal).toHaveBeenCalledWith("h1");
+});
+
+it("marks a dictation that uses its original, and can go back", async () => {
+  const { user, onUseCleaned } = setup([original]);
+  expect(screen.getByText("Original used")).toBeTruthy();
+  expect(screen.queryByText("Not cleaned")).toBeNull();
+  await user.click(screen.getByRole("article"));
+  expect(dialog().getByText("Ship it Monday.")).toBeTruthy();
+  expect(dialog().getByText("The original text was used · Cleanup kept for reference")).toBeTruthy();
+  await user.click(screen.getByRole("button", { name: "Use cleaned" }));
+  expect(onUseCleaned).toHaveBeenCalledWith(item.id);
+});
+
+it("offers to clean a dictation whose cleanup failed", async () => {
+  const { user, onRetryCleanup } = setup([{ ...item, cleanup_status: "failed" }]);
+  expect(screen.getByText("Not cleaned")).toBeTruthy();
+  await user.click(screen.getByRole("button", { name: "Retry cleanup" }));
+  expect(onRetryCleanup).toHaveBeenCalledWith(item.id);
+  expect(screen.queryByRole("dialog")).toBeNull();
+});
+
+it("keeps the keyboard on the row and offers no second retry while cleaning", async () => {
+  let finish!: (value: DictationHistoryItem) => void;
+  const onRetryCleanup = vi.fn(() => new Promise<DictationHistoryItem>((resolve) => { finish = resolve; }));
+  const { user } = setup([{ ...item, cleanup_status: "failed" }], { onRetryCleanup });
+  await user.click(screen.getByRole("button", { name: "Retry cleanup" }));
+  expect(screen.getByText("Cleaning…")).toBeTruthy();
+  expect(screen.queryByRole("button", { name: "Retry cleanup" })).toBeNull();
+  expect(document.activeElement).toBe(screen.getByRole("article"));
+  await act(async () => { finish(item); });
+  expect(onRetryCleanup).toHaveBeenCalledTimes(1);
+});
+
+it("opens with Enter and Space, not from a button inside the row, and returns the keyboard", async () => {
+  const { user } = setup([item]);
+  await user.click(screen.getByRole("button", { name: "Copy" }));
+  expect(screen.queryByRole("dialog")).toBeNull();
+  screen.getByRole("button", { name: "Copy" }).focus();
+  await user.keyboard("{Enter}");
+  expect(screen.queryByRole("dialog")).toBeNull();
+  for (const key of ["{Enter}", " "]) {
+    screen.getByRole("article").focus();
+    await user.keyboard(key);
+    expect(screen.getByRole("dialog", { name: "Dictation" })).toBeTruthy();
+    await user.keyboard("{Escape}");
+    expect(screen.queryByRole("dialog")).toBeNull();
+    expect(document.activeElement).toBe(screen.getByRole("article"));
+  }
+});
+
+it("keeps the sheet on its dictation through a refresh, and closes it when that is gone", async () => {
+  const { user, refresh } = setup([item]);
+  await user.click(screen.getByRole("article"));
+  refresh([named("newer"), { ...item, final_text: "We go now." }]);
+  expect(dialog().getByText("We go now.")).toBeTruthy();
+  refresh([named("newer")]);
+  expect(screen.queryByRole("dialog")).toBeNull();
+  refresh([item]);
+  expect(screen.queryByRole("dialog")).toBeNull();
+});
+
+it("keeps a deleted row away when the list refreshes before the undo time ends", async () => {
+  const gone = named("gone");
+  const { user, onDelete, refresh } = setup([gone]);
+  await user.click(screen.getByRole("button", { name: "Delete" }));
+  refresh([{ ...gone }]); // the 5-second poll still returns it
+  expect(screen.queryByRole("article")).toBeNull();
+  expect(onDelete).not.toHaveBeenCalled();
+  await user.click(screen.getByRole("button", { name: "Undo" }));
+  expect(screen.getByRole("article")).toBeTruthy();
+});
+
+it("moves to the next row's delete, then the previous one, then the search", async () => {
+  const { user } = setup([named("a"), named("b"), named("c")]);
+  const button = (text: string) =>
+    within(screen.getByText(text).closest("article")!).getByRole("button", { name: "Delete" });
+  await user.click(button("b"));
+  expect(document.activeElement).toBe(button("c"));
+  await user.click(button("c"));
+  expect(document.activeElement).toBe(button("a"));
+  await user.click(button("a"));
+  expect(document.activeElement).toBe(screen.getByRole("searchbox"));
+});
+
+it("deletes from the sheet with undo and moves to the next row", async () => {
+  const { user } = setup([named("d"), named("e")]);
+  await user.click(screen.getByText("d"));
+  await user.click(dialog().getByRole("button", { name: "Delete" }));
+  expect(screen.queryByRole("dialog")).toBeNull();
+  expect(screen.queryByText("d")).toBeNull();
+  expect(screen.getByRole("button", { name: "Undo" })).toBeTruthy();
+  expect(document.activeElement).toBe(screen.getByRole("article"));
+});
+
+it("does not let a held Enter delete the next row", () => {
+  setup([item]);
+  const button = screen.getByRole("button", { name: "Delete" });
+  expect(fireEvent.keyDown(button, { key: "Enter", repeat: true })).toBe(false);
+  expect(fireEvent.keyDown(button, { key: "Enter" })).toBe(true);
 });

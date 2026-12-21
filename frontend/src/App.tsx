@@ -336,6 +336,7 @@ export default function App() {
                 onFixDictationKey={() => void fixDictationKey()}
                 dictationKeyRecoveryLabel={permissions?.accessibility === "granted" && permissions.input_monitoring === "granted" ? "Retry shortcut" : undefined}
                 onChangeShortcut={() => setDictationSetup("shortcut")}
+                onOpenRewrites={() => setView("transforms")}
                 language={dictationPreferences?.language ?? null}
                 languages={caps?.languages ?? []}
                 onSaveLanguage={(language) => saveDictationPreferences({ language })}

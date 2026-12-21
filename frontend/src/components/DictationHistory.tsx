@@ -1,216 +1,217 @@
-import { useEffect, useState } from "react";
+/** The dictation history: day groups of rows, each opening a sheet. */
+import { useEffect, useRef, useState } from "react";
 
-import { CheckIcon, CopyIcon, TrashIcon } from "../icons";
 import type { DictationHistoryItem } from "../dictation/types";
-import { wordDiff } from "../dictation/wordDiff";
-import { durationLabel, pasteLabel } from "../format";
+import { dayLabel, durationLabel, recency, RECENCY_LABEL, type Recency } from "../format";
+import { CheckIcon, CopyIcon, MicIcon, SearchIcon, TrashIcon } from "../icons";
+import { CopyButton, DictationSheet, isCleaned, languageName } from "./DictationSheet";
+import { deletePending, deleteWithUndo, ignoreRepeat, toast, useHiddenIds } from "./ui/Toast";
 
 interface Props {
   items: DictationHistoryItem[];
+  /** All saved dictations, without those waiting to be deleted. */
+  total: number | null;
   loading: boolean;
   loadingMore: boolean;
   error: string | null;
+  searchInput: string;
   query: string;
   emptyDescription: string;
   nextCursor: string | null;
+  onSearch: (text: string) => void;
   onLoadMore: () => void;
   onDelete: (id: string) => Promise<void>;
   onRetryCleanup: (id: string) => Promise<DictationHistoryItem>;
   onUseOriginal: (id: string) => Promise<DictationHistoryItem>;
+  onUseCleaned: (id: string) => Promise<DictationHistoryItem>;
   onReload: () => void;
 }
 
-function dayGroup(iso: string): string {
-  const date = new Date(iso);
-  if (Number.isNaN(date.getTime())) return "Earlier";
-  const today = new Date();
-  const startToday = new Date(today.getFullYear(), today.getMonth(), today.getDate());
-  const startDate = new Date(date.getFullYear(), date.getMonth(), date.getDate());
-  const days = Math.round((startToday.getTime() - startDate.getTime()) / 86_400_000);
-  if (days <= 0) return "Today";
-  if (days === 1) return "Yesterday";
-  if (days < 7) return "This week";
-  return new Intl.DateTimeFormat(undefined, { month: "long", day: "numeric", year: "numeric" }).format(date);
-}
+const clock = new Intl.DateTimeFormat(undefined, { hour: "numeric", minute: "2-digit" });
+const savedText = (item: DictationHistoryItem) => item.final_text || item.raw_text;
+/** A message would end the Undo of a waiting delete, and the screen already shows the change. */
+const flash = (text: string) => { if (!deletePending()) toast(text); };
+const fail = (reason: unknown, fallback: string) => toast(reason instanceof Error ? reason.message : fallback, true);
 
-function timeLabel(iso: string): string {
-  const date = new Date(iso);
-  return Number.isNaN(date.getTime())
-    ? ""
-    : new Intl.DateTimeFormat(undefined, { hour: "numeric", minute: "2-digit" }).format(date);
-}
-
-function ResultCard({
-  item,
-  onDelete,
-  onRetryCleanup,
-  onUseOriginal,
-}: {
+function Row({ item, open, retrying, onOpen, onRetry, onDelete }: {
   item: DictationHistoryItem;
-  onDelete: (id: string) => Promise<void>;
-  onRetryCleanup: (id: string) => Promise<DictationHistoryItem>;
-  onUseOriginal: (id: string) => Promise<DictationHistoryItem>;
+  open: boolean;
+  retrying: boolean;
+  onOpen: () => void;
+  onRetry: () => void;
+  onDelete: (button: HTMLButtonElement) => void;
 }) {
-  const [actionError, setActionError] = useState<string | null>(null);
-  const [retrying, setRetrying] = useState(false);
-  const [showRaw, setShowRaw] = useState(false);
-  const [showChanges, setShowChanges] = useState(false);
   const [copied, setCopied] = useState(false);
-  const cleaned = item.cleanup_status === "completed";
-  const mainText = cleaned ? item.final_text : (item.final_text || item.raw_text);
-  const hasRawVersion = item.raw_text !== item.final_text;
-  const visibleText = showRaw ? item.raw_text : mainText;
-
-  useEffect(() => {
-    if (cleaned) setShowRaw(false);
-  }, [cleaned, item.final_text]);
+  const cleaned = isCleaned(item);
+  const raw = !cleaned && item.cleanup_status !== "pending";
+  const time = Date.parse(item.created_at);
+  const at = Number.isNaN(time) ? "" : clock.format(time);
+  const meta = [durationLabel(item.duration_s), languageName(item.language), cleaned ? "Cleaned" : ""]
+    .filter(Boolean).join(" · ");
 
   async function copy() {
-    setActionError(null);
     try {
-      if (!navigator.clipboard?.writeText) throw new Error("Clipboard access is unavailable.");
-      await navigator.clipboard.writeText(visibleText);
+      await navigator.clipboard.writeText(savedText(item));
       setCopied(true);
       window.setTimeout(() => setCopied(false), 1600);
     } catch {
-      setActionError("Could not copy. Select the transcript text and copy it manually.");
-    }
-  }
-
-  async function retryCleanup() {
-    setActionError(null);
-    setRetrying(true);
-    try {
-      await onRetryCleanup(item.id);
-    } catch (reason) {
-      setActionError(reason instanceof Error ? reason.message : "Cleanup could not be retried.");
-    } finally {
-      setRetrying(false);
-    }
-  }
-
-  async function useOriginal() {
-    setActionError(null);
-    try {
-      await onUseOriginal(item.id);
-      setShowChanges(false);
-    } catch (reason) {
-      setActionError(reason instanceof Error ? reason.message : "The original could not be restored.");
-    }
-  }
-
-  async function remove() {
-    if (!window.confirm("Delete this saved transcript? This only removes its local history entry.")) return;
-    setActionError(null);
-    try {
-      await onDelete(item.id);
-    } catch (reason) {
-      setActionError(reason instanceof Error ? reason.message : "The transcript could not be deleted.");
+      toast("Could not copy. Select the text and copy it manually.", true);
     }
   }
 
   return (
-    <article className="list-row" aria-label={`Dictation from ${timeLabel(item.created_at) || "unknown time"}`}>
+    <article className={`list-row dc-row${open ? " is-open" : ""}`} tabIndex={0} data-id={item.id}
+      aria-label={`Dictation from ${at ? `${dayLabel(time)}, ${at}` : "unknown time"}`}
+      onClick={(event) => {
+        if ((event.target as Element).closest("button")) return;
+        event.currentTarget.focus(); // so closing the sheet comes back here
+        onOpen();
+      }}
+      onKeyDown={(event) => {
+        if (event.target !== event.currentTarget || (event.key !== "Enter" && event.key !== " ")) return;
+        event.preventDefault();
+        if (!event.repeat) onOpen();
+      }}>
+      <span className="dc-row__ico"><MicIcon size={15} /></span>
       <div className="list-grow">
-        <p className="list-title is-wrap" dir="auto"
-           aria-label={cleaned && !showRaw ? "Cleaned transcript" : "Original transcript"}>
-          {showChanges && cleaned && hasRawVersion
-            ? wordDiff(item.raw_text, item.final_text).map((part, index) => part.kind === "same"
-              ? <span key={index}>{part.text}</span>
-              : part.kind === "del"
-                ? <del key={index} className="diff-del">{part.text}</del>
-                : <ins key={index} className="diff-ins">{part.text}</ins>)
-            : visibleText || "No transcript text was returned."}
-        </p>
-        {showChanges && cleaned && hasRawVersion && (
-          <div className="list-sub">
-            Use original changes History only; text already inserted in another app stays as it is.
-          </div>
-        )}
-        <div className="list-sub">
-          <time dateTime={item.created_at}>{timeLabel(item.created_at)}</time>
-          {durationLabel(item.duration_s) && <span> · {durationLabel(item.duration_s)}</span>}
-          {" · "}<span className={item.paste_status === "verified" ? "" : "is-warn"}>{pasteLabel(item)}</span>
+        <p className="list-title dc-row__text" dir="auto">{savedText(item) || "No transcript text was returned."}</p>
+        <div className="list-sub dc-row__meta">
+          <span>{meta}</span>
+          {raw && <span className="pill pill--warn">Not cleaned</span>}
+          {item.cleaned_text != null && <span className="dc-tag">Original used</span>}
+          {item.cleanup_status === "pending" && <span role="status">Cleaning up…</span>}
         </div>
-        <div className="list-sub">
-          <span>{item.language || "Language detected"}</span>
-          {" · "}<span>{item.backend || "On-device speech recognition"}</span>
-          {item.cleanup_model && <>{" · "}<span>{cleaned ? "Cleaned with" : "Cleanup model:"} {item.cleanup_model}</span></>}
-        </div>
-        {item.cleanup_status === "pending" && <div className="list-sub" role="status">Cleaning up…</div>}
-        {!cleaned && item.cleanup_status === "failed" && (
-          <div className="list-sub is-error">Cleanup failed. Your raw text is safe.</div>
-        )}
-        {item.cleanup_warning && <div className="list-sub is-warn" role="status">{item.cleanup_warning}</div>}
-        {actionError && <div className="list-sub is-error" role="alert">{actionError}</div>}
+        {item.cleanup_warning
+          ? <div className="list-sub is-warn" role="status">{item.cleanup_warning}</div>
+          : item.cleanup_status === "failed" && <div className="list-sub is-error">Cleanup failed. Your raw text is safe.</div>}
       </div>
-      {hasRawVersion && (
-        <button type="button" className="list-btn is-plain" aria-pressed={showRaw}
-                onClick={() => setShowRaw((value) => !value)}>
-          {showRaw ? "Show cleaned" : "Show original"}
+      {raw && !!item.raw_text.trim() && (retrying ? (
+        <span className="list-btn is-busy dc-retry" role="status"><span className="spin" />Cleaning…</span>
+      ) : (
+        <button type="button" className="list-btn dc-retry" onClick={(event) => {
+          event.currentTarget.closest("article")?.focus(); // the button is about to go
+          onRetry();
+        }}>Retry cleanup</button>
+      ))}
+      <div className="dc-row__acts">
+        <button type="button" className="list-btn is-icon" aria-label="Copy" title="Copy" onClick={() => void copy()}>
+          {copied ? <CheckIcon size={14} /> : <CopyIcon size={15} />}
         </button>
-      )}
-      {cleaned && hasRawVersion && (
-        <>
-          <button type="button" className="list-btn is-plain" aria-pressed={showChanges}
-                  onClick={() => setShowChanges((value) => !value)}>
-            {showChanges ? "Hide changes" : "Show changes"}
-          </button>
-          <button type="button" className="list-btn is-plain" onClick={() => void useOriginal()}>
-            Use original
-          </button>
-        </>
-      )}
-      {!cleaned && item.cleanup_status !== "pending" && !!item.raw_text.trim() && (
-        <button type="button" className="list-btn" disabled={retrying} onClick={retryCleanup}>
-          {retrying ? "Cleaning…" : "Retry Cleanup"}
-        </button>
-      )}
-      <button type="button" className="list-btn is-icon" aria-label={copied ? "Copied" : "Copy transcript"}
-              title="Copy transcript" onClick={copy}>
-        {copied ? <CheckIcon /> : <CopyIcon />}
-      </button>
-      <button type="button" className="list-btn is-icon" aria-label="Delete transcript"
-              title="Delete transcript" onClick={remove}>
-        <TrashIcon />
-      </button>
+        <button type="button" className="list-btn is-icon" aria-label="Delete" title="Delete" data-delete
+          onKeyDown={ignoreRepeat} onClick={(event) => onDelete(event.currentTarget)}><TrashIcon size={15} /></button>
+      </div>
+      <span className="dc-row__time">{at}</span>
+      <span className="dc-row__chev">
+        <svg aria-hidden="true" width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2"
+             strokeLinecap="round" strokeLinejoin="round"><path d="m9 6 6 6-6 6" /></svg>
+      </span>
       <span className="list-sr-only" aria-live="polite">{copied ? "Transcript copied." : ""}</span>
     </article>
   );
 }
 
 export function DictationHistory({
-  items,
-  loading,
-  loadingMore,
-  error,
-  query,
-  emptyDescription,
-  nextCursor,
-  onLoadMore,
-  onDelete,
-  onRetryCleanup,
-  onUseOriginal,
-  onReload,
+  items, total, loading, loadingMore, error, searchInput, query, emptyDescription, nextCursor,
+  onSearch, onLoadMore, onDelete, onRetryCleanup, onUseOriginal, onUseCleaned, onReload,
 }: Props) {
-  const groups = new Map<string, DictationHistoryItem[]>();
-  for (const item of items) {
-    const label = dayGroup(item.created_at);
-    groups.set(label, [...(groups.get(label) ?? []), item]);
+  const [openID, setOpenID] = useState<string | null>(null);
+  const [retrying, setRetrying] = useState<ReadonlySet<string>>(new Set());
+  const section = useRef<HTMLElement>(null);
+  const searchRef = useRef<HTMLInputElement>(null);
+  /** Takes the keyboard once the sheet has closed after a delete. */
+  const focusNext = useRef<HTMLElement | null>(null);
+  const hidden = useHiddenIds();
+  const visible = items.filter((item) => !hidden.has(`dictation:${item.id}`));
+  const openItem = visible.find((item) => item.id === openID) ?? null;
+
+  useEffect(() => {
+    const onShortcut = (event: KeyboardEvent) => {
+      if ((event.metaKey || event.ctrlKey) && event.key.toLowerCase() === "k") {
+        event.preventDefault();
+        searchRef.current?.focus();
+      }
+    };
+    window.addEventListener("keydown", onShortcut);
+    return () => window.removeEventListener("keydown", onShortcut);
+  }, []);
+
+  // The open dictation is gone: close for good, so it cannot reopen by itself.
+  useEffect(() => {
+    if (openID === null || openItem) return;
+    setOpenID(null);
+    searchRef.current?.focus();
+  }, [openID, openItem]);
+
+  useEffect(() => {
+    if (openID !== null) return;
+    focusNext.current?.focus();
+    focusNext.current = null;
+  });
+
+  /** The next one, else the previous one, else the search. */
+  const neighbour = (all: HTMLElement[], at: number) => all[at + 1] ?? all[at - 1] ?? searchRef.current;
+  const find = (selector: string) => [...section.current!.querySelectorAll<HTMLElement>(selector)];
+  const remove = (item: DictationHistoryItem) =>
+    deleteWithUndo(`dictation:${item.id}`, savedText(item), () => onDelete(item.id));
+
+  async function retry(id: string) {
+    setRetrying((current) => new Set([...current, id]));
+    try {
+      const updated = await onRetryCleanup(id);
+      if (updated.cleanup_status === "completed") {
+        flash(updated.final_text === updated.raw_text ? "Cleaned up. Nothing needed changing" : "Cleaned up");
+      }
+    } catch (reason) {
+      fail(reason, "Cleanup could not be retried.");
+    } finally {
+      setRetrying((current) => new Set([...current].filter((other) => other !== id)));
+    }
   }
-  const empty = !loading && !error && items.length === 0;
+
+  async function switchVersion(item: DictationHistoryItem) {
+    const back = item.cleaned_text != null;
+    try {
+      await (back ? onUseCleaned : onUseOriginal)(item.id);
+      flash(back ? "Cleaned text is used again" : "Original text is used");
+    } catch (reason) {
+      fail(reason, back ? "The cleaned text could not be restored." : "The original could not be restored.");
+    }
+  }
+
+  const groups = new Map<Recency, DictationHistoryItem[]>();
+  for (const item of visible) {
+    const when = recency(Date.parse(item.created_at) || 0);
+    groups.set(when, [...(groups.get(when) ?? []), item]);
+  }
+  const empty = !loading && !error && visible.length === 0 && !nextCursor;
 
   return (
-    <section aria-labelledby="dictation-history-title" aria-busy={loading}>
-      <h2 className="list-heading" id="dictation-history-title">History</h2>
+    <section ref={section} className="dc-history" aria-labelledby="dictation-history-title" aria-busy={loading}>
+      <div className="dc-hist-head">
+        <h2 className="list-heading" id="dictation-history-title">History</h2>
+        {total != null && <span className="tool-count">{total} {total === 1 ? "dictation" : "dictations"}</span>}
+        <span className="grow" />
+        <label className="list-search dc-search">
+          <SearchIcon size={15} />
+          <input ref={searchRef} aria-label="Search your dictations" placeholder="Search your dictations" type="search"
+            value={searchInput} onChange={(event) => onSearch(event.target.value)}
+            onKeyDown={(event) => {
+              if (event.key === "Escape" && searchInput) {
+                event.preventDefault();
+                onSearch("");
+              }
+            }} />
+          <kbd aria-hidden="true">⌘K</kbd>
+        </label>
+      </div>
 
-      {loading && items.length === 0 && (
+      {loading && visible.length === 0 && (
         <div className="list-group list-loading" role="status" aria-label="Loading dictations">
           <span /><span /><span />
         </div>
       )}
 
-      {!loading && error && items.length === 0 && (
+      {!loading && error && visible.length === 0 && (
         <div className="list-group"><div className="list-empty is-error" role="alert">
           <div className="list-title">Couldn’t load your dictations</div>
           <div>{error}</div>
@@ -218,31 +219,53 @@ export function DictationHistory({
         </div></div>
       )}
 
-      {empty && (
-        <div className="list-group"><div className="list-empty">
-          <div className="list-title">{query ? "No dictations found" : "Nothing here yet"}</div>
-          {query ? "Try another phrase or clear your search." : emptyDescription}
-        </div></div>
-      )}
-
-      {[...groups.entries()].map(([label, group]) => (
-        <div key={label}>
-          <h3 className="list-caption">{label}</h3>
+      {[...groups].map(([when, group]) => (
+        <div key={when} className={`day-group day-group--${when}`}>
+          <h3 className="list-caption">{RECENCY_LABEL[when]}</h3>
           <div className="list-group" style={{ marginTop: 6 }}>
             {group.map((item) => (
-              <ResultCard key={item.id} item={item}
-                onDelete={onDelete} onRetryCleanup={onRetryCleanup} onUseOriginal={onUseOriginal} />
+              <Row key={item.id} item={item} open={item.id === openID} retrying={retrying.has(item.id)}
+                onOpen={() => setOpenID(item.id)} onRetry={() => void retry(item.id)}
+                onDelete={(button) => {
+                  const buttons = find("[data-delete]");
+                  neighbour(buttons, buttons.indexOf(button))?.focus();
+                  remove(item);
+                }} />
             ))}
           </div>
         </div>
       ))}
 
-      {error && items.length > 0 && <p className="list-caption is-error" role="alert">{error}</p>}
+      {empty && <p className="list-empty">{query ? `No dictation matches “${query}”.` : emptyDescription}</p>}
+      {error && visible.length > 0 && <p className="list-caption is-error" role="alert">{error}</p>}
       {nextCursor && (
         <button className="list-btn list-more" type="button" disabled={loadingMore} onClick={onLoadMore}>
           {loadingMore ? "Loading…" : "Load more"}
         </button>
       )}
+
+      <DictationSheet
+        item={openItem}
+        onClose={() => setOpenID(null)}
+        footer={(_view, text) => openItem && (
+          <>
+            <button type="button" className="list-btn is-icon" aria-label="Delete" title="Delete" onKeyDown={ignoreRepeat}
+              onClick={() => {
+                const rows = find("article");
+                focusNext.current = neighbour(rows, rows.findIndex((row) => row.dataset.id === openItem.id));
+                setOpenID(null);
+                remove(openItem);
+              }}><TrashIcon size={15} /></button>
+            <span className="grow" />
+            {isCleaned(openItem) && (
+              <button type="button" className="list-btn is-plain" onClick={() => void switchVersion(openItem)}>
+                {openItem.cleaned_text != null ? "Use cleaned" : "Use original"}
+              </button>
+            )}
+            <CopyButton key={text} text={text} />
+          </>
+        )}
+      />
     </section>
   );
 }

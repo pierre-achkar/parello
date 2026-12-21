@@ -451,6 +451,7 @@ input.is-attention { border-color: var(--beak) !important; box-shadow: 0 0 0 3px
 .dc-set__val .list-btn.is-plain { margin-left: auto; }
 .list-page .dc-set__val select { width: 100%; }
 .dc-set__sub { color: var(--muted); font-size: 12px; }
+.list-page > .alert { margin-top: 14px; }
 .dc-fn-hint { margin: 8px 2px 0; color: var(--muted); font-size: 12px; }
 .dc-history { margin-top: 26px; }
 .dc-hist-head { display: flex; align-items: center; gap: 10px; margin-bottom: 4px; }

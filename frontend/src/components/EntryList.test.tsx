@@ -214,3 +214,10 @@ it("closes the row with Escape from its buttons, and Enter still presses them", 
   await user.keyboard("{Enter}");
   expect(onUpdate).toHaveBeenCalledOnce();
 });
+
+it("does not let a held Enter delete the next row", () => {
+  setup("term");
+  const button = screen.getByRole("button", { name: "Delete Helios" });
+  expect(fireEvent.keyDown(button, { key: "Enter", repeat: true })).toBe(false);
+  expect(fireEvent.keyDown(button, { key: "Enter" })).toBe(true);
+});

@@ -6,23 +6,41 @@ import type { DictationHistoryItem } from "../dictation/types";
 import { wordDiff } from "../dictation/wordDiff";
 import { dayLabel, durationLabel, pasteLabel } from "../format";
 import { Modal } from "./ui/Modal";
+import { toast } from "./ui/Toast";
 
 type View = "clean" | "orig" | "diff";
 
 interface Props {
   item: DictationHistoryItem | null;
   onClose: () => void;
-  /** `text` is what the shown view stands for: the original, else the saved text. */
+  /** `text` is what the shown view stands for: the original, else the cleaned or saved text. */
   footer: (view: View, text: string) => ReactNode;
 }
 
 const clock = new Intl.DateTimeFormat(undefined, { hour: "numeric", minute: "2-digit" });
 
-function languageName(code: string | null): string {
+export function languageName(code: string | null): string {
   if (!code || code === "auto") return "";
   try { return new Intl.DisplayNames(["en"], { type: "language" }).of(code) ?? code; }
   catch { return code; }
 }
+
+export function CopyButton({ text }: { text: string }) {
+  const [copied, setCopied] = useState(false);
+  async function copy() {
+    try {
+      await navigator.clipboard.writeText(text);
+      setCopied(true);
+      window.setTimeout(() => setCopied(false), 1600);
+    } catch {
+      toast("Could not copy. Select the text and copy it manually.", true);
+    }
+  }
+  return <button type="button" className="list-btn" onClick={() => void copy()}>{copied ? "Copied" : "Copy"}</button>;
+}
+
+/** True when there is a cleaned version, also while the original is in use. */
+export const isCleaned = (item: DictationHistoryItem) => item.cleanup_status === "completed" || item.cleaned_text != null;
 
 export function DictationSheet({ item, ...props }: Props) {
   return item && <Sheet key={item.id} item={item} {...props} />;
@@ -30,9 +48,10 @@ export function DictationSheet({ item, ...props }: Props) {
 
 function Sheet({ item, onClose, footer }: Props & { item: DictationHistoryItem }) {
   const [chosen, setView] = useState<View>("clean");
-  const cleaned = item.cleanup_status === "completed";
+  const cleaned = isCleaned(item);
+  const cleanedText = item.cleaned_text ?? item.final_text;
   const view = cleaned ? chosen : "orig";
-  const text = view === "orig" ? item.raw_text : item.final_text;
+  const text = view === "orig" ? item.raw_text : cleanedText;
   const time = Date.parse(item.created_at);
   const meta = [
     Number.isNaN(time) ? "" : `${dayLabel(time)}, ${clock.format(time)}`,
@@ -56,7 +75,7 @@ function Sheet({ item, onClose, footer }: Props & { item: DictationHistoryItem }
         </div>
         <p className="dict-sheet__text" dir="auto">
           {view === "diff"
-            ? wordDiff(item.raw_text, item.final_text).map((part, index) => part.kind === "same"
+            ? wordDiff(item.raw_text, cleanedText).map((part, index) => part.kind === "same"
               ? <span key={index}>{part.text}</span>
               : part.kind === "del"
                 ? <del key={index} className="diff-del">{part.text}</del>
@@ -64,8 +83,9 @@ function Sheet({ item, onClose, footer }: Props & { item: DictationHistoryItem }
             : text}
         </p>
         <div className="dict-sheet__meta">
-          {item.paste_status === "verified" ? "Typed where your cursor was" : pasteLabel(item)}
-          {cleaned && " · Cleaned up on this Mac"}
+          {item.cleaned_text != null
+            ? `${item.paste_status === "verified" ? "" : `${pasteLabel(item)} · `}The original text was used · Cleanup kept for reference`
+            : `${item.paste_status === "verified" ? "Typed where your cursor was" : pasteLabel(item)} · ${cleaned ? "Cleaned up on this Mac" : "Not cleaned up yet"}`}
         </div>
         <div className="dict-sheet__foot">{footer(view, text)}</div>
       </div>

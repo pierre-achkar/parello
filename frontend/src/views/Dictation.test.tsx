@@ -49,8 +49,11 @@ function prepareApp() {
     recording_reminder: true, recording_indicator: true, meeting_suggestion: true, quiet_stop: "stop", audio_retention: "keep", brief_template: "protocol", brief_language: "auto", display_name: "",
   } satisfies Settings);
   vi.spyOn(api, "listDictionary").mockResolvedValue([]);
+  vi.spyOn(api, "listTransforms").mockResolvedValue({ selected_transform_id: "minimal-cleanup", transforms: [
+    { id: "minimal-cleanup", name: "Minimal cleanup", is_builtin: true, prompt: "" },
+  ] });
   vi.spyOn(api, "listJobs").mockResolvedValue([]);
-  vi.spyOn(api, "listDictationHistory").mockResolvedValue({ items: [], next_cursor: null });
+  vi.spyOn(api, "listDictationHistory").mockResolvedValue({ items: [], next_cursor: null, total: 0 });
   vi.spyOn(api, "getDictationPreferences").mockResolvedValue({
     version: 1,
     setup_version: 1,
@@ -109,10 +112,11 @@ it("opens Dictation when explicitly routed", async () => {
 
   expect(await screen.findByRole("heading", { name: "Dictation" })).toBeTruthy();
   expect(screen.getByText("Speak into any app. Audio is never kept.")).toBeTruthy();
-  expect(await screen.findByText("Nothing here yet")).toBeTruthy();
+  expect(await screen.findByText(/^Nothing dictated yet/)).toBeTruthy();
   expect(await screen.findByText("Ready")).toBeTruthy();
-  expect(screen.getByText("Accurate profile · Cleanup on")).toBeTruthy();
-  expect(screen.getByText("Hold to talk. Double-press for hands-free.")).toBeTruthy();
+  expect(await screen.findByText("Minimal cleanup")).toBeTruthy();
+  expect(screen.getByText("Hold to talk · double-press for hands-free")).toBeTruthy();
+  expect(screen.getByText("0 dictations")).toBeTruthy();
   expect(screen.queryByText("Dictation key")).toBeNull();
   expect(screen.queryByRole("button", { name: "Try It" })).toBeNull();
   expect(screen.queryByRole("button", { name: /record/i })).toBeNull();
@@ -167,8 +171,8 @@ it("announces the initial history loading state", async () => {
   render(<App />);
 
   expect(screen.getByRole("status", { name: "Loading dictations" })).toBeTruthy();
-  await act(async () => { resolvePage({ items: [], next_cursor: null }); });
-  expect(await screen.findByText("Nothing here yet")).toBeTruthy();
+  await act(async () => { resolvePage({ items: [], next_cursor: null, total: 0 }); });
+  expect(await screen.findByText(/^Nothing dictated yet/)).toBeTruthy();
 });
 
 it("says why dictation is not ready instead of showing Ready", async () => {
@@ -202,12 +206,12 @@ it("shows the configured shortcut in Dictation settings", async () => {
 
   const settings = await screen.findByRole("region", { name: "Dictation settings" });
   expect(within(settings).getByText("Shortcut")).toBeTruthy();
-  expect(screen.getByText("Hold to talk. Double-press for hands-free.")).toBeTruthy();
+  expect(screen.getByText("Hold to talk · double-press for hands-free")).toBeTruthy();
   expect(within(settings).getByRole("button", { name: "Change dictation shortcut" })).toBeTruthy();
   expect(screen.getByText(/Press the globe \(fn\) key to/)).toBeTruthy();
   expect(screen.queryByRole("button", { name: "Change in Settings" })).toBeNull();
-  expect(await screen.findByText("Fast profile · Cleanup off")).toBeTruthy();
-  expect(await screen.findByText("Use your shortcut in any app. Your dictations will appear here.")).toBeTruthy();
+  expect(await within(settings).findByText("Off")).toBeTruthy();
+  expect(await screen.findByText(/^Nothing dictated yet/)).toBeTruthy();
 });
 
 it("focuses history search with the advertised command shortcut", () => {
@@ -237,11 +241,12 @@ it("labels a background cleanup in progress and hides Retry Cleanup until it set
   vi.mocked(api.listDictationHistory).mockResolvedValue({
     items: [dictation({ cleanup_status: "pending", final_text: "we ship 42 things" })],
     next_cursor: null,
+    total: 1,
   });
   render(<App />);
 
   expect(await screen.findByText("Cleaning up…")).toBeTruthy();
-  expect(screen.queryByRole("button", { name: "Retry Cleanup" })).toBeNull();
+  expect(screen.queryByRole("button", { name: "Retry cleanup" })).toBeNull();
 });
 
 it("shows saved transcript recovery, cleanup retry, and copies the selected text", async () => {
@@ -256,6 +261,7 @@ it("shows saved transcript recovery, cleanup retry, and copies the selected text
       paste_at: null,
     })],
     next_cursor: null,
+    total: 1,
   });
   const retried = dictation({
     cleanup_status: "completed",
@@ -273,18 +279,17 @@ it("shows saved transcript recovery, cleanup retry, and copies the selected text
 
   expect(await screen.findByText("we ship 42 things")).toBeTruthy();
   expect(screen.getByText("Local cleanup is unavailable; original text kept.")).toBeTruthy();
-  expect(screen.getByText("Cleanup failed. Your raw text is safe.")).toBeTruthy();
-  expect(screen.getByText("Cleanup model: qwen3.5:4b")).toBeTruthy();
-  await user.click(screen.getByRole("button", { name: "Copy transcript" }));
+  expect(screen.getByText("Not cleaned")).toBeTruthy();
+  await user.click(screen.getByRole("button", { name: "Copy" }));
   expect(writeText).toHaveBeenCalledWith("we ship 42 things");
-  await user.click(screen.getByRole("button", { name: "Retry Cleanup" }));
+  await user.click(screen.getByRole("button", { name: "Retry cleanup" }));
   expect(await screen.findByText("We ship 42 things.")).toBeTruthy();
   expect(retryCleanup).toHaveBeenCalledWith("history-1");
   expect(retryCleanup.mock.calls[0]).toEqual(["history-1"]);
 });
 
 it.each([
-  ["verified", "Inserted (verified)"],
+  ["verified", "Typed where your cursor was"],
   ["dispatched", "Sent, unverified"],
   ["skipped", "Not inserted"],
   ["failed", "Insertion failed"],
@@ -294,10 +299,12 @@ it.each([
   vi.mocked(api.listDictationHistory).mockResolvedValue({
     items: [dictation({ paste_status, paste_reason: null })],
     next_cursor: null,
+    total: 1,
   });
   render(<App />);
 
-  expect(await screen.findByText(label)).toBeTruthy();
+  await userEvent.click(await screen.findByRole("article"));
+  expect(screen.getByText(label, { exact: false })).toBeTruthy();
 });
 
 it("debounces history search for 300ms and returns to the first page when cleared", async () => {
@@ -319,7 +326,7 @@ it("debounces history search for 300ms and returns to the first page when cleare
   expect(list).toHaveBeenCalledTimes(2);
   expect(list).toHaveBeenLastCalledWith({ query: "hello world", limit: 25 });
 
-  fireEvent.click(screen.getByRole("button", { name: "Clear" }));
+  fireEvent.keyDown(screen.getByRole("searchbox", { name: "Search your dictations" }), { key: "Escape" });
   await act(async () => { await vi.advanceTimersByTimeAsync(300); });
   await act(async () => { await Promise.resolve(); await Promise.resolve(); });
   expect(list).toHaveBeenCalledTimes(3);
@@ -331,12 +338,14 @@ it("uses keyset cursors for ten-item follow-up pages", async () => {
   vi.mocked(api.listDictationHistory).mockResolvedValue({
     items: [dictation()],
     next_cursor: "stable/cursor",
+    total: 1,
   });
   const user = userEvent.setup();
-  const loadMoreResponse = { items: [], next_cursor: null };
+  const loadMoreResponse = { items: [], next_cursor: null, total: 1 };
   vi.mocked(api.listDictationHistory).mockResolvedValueOnce({
     items: [dictation()],
     next_cursor: "stable/cursor",
+    total: 1,
   }).mockResolvedValueOnce(loadMoreResponse);
   render(<App />);
   await screen.findByText("We ship 42 things.");
@@ -351,7 +360,7 @@ it("uses keyset cursors for ten-item follow-up pages", async () => {
 });
 
 it("searches local dictation history with its stable next-page cursor", async () => {
-  const page = { items: [], next_cursor: "cursor/one" };
+  const page = { items: [], next_cursor: "cursor/one", total: 0 };
   const fetchMock = vi.fn().mockResolvedValue({
     ok: true,
     status: 200,
@@ -438,4 +447,39 @@ it("retries cleanup by stored record id without sending text or a paste action",
   expect(fetchMock.mock.calls[0][0]).toBe("/api/dictation-history/record-42/cleanup");
   expect(fetchMock.mock.calls[0][1]).toMatchObject({ method: "POST" });
   expect(fetchMock.mock.calls[0][1]).not.toHaveProperty("body");
+});
+
+it("finds the search with ⌘K", async () => {
+  prepareApp();
+  const user = userEvent.setup();
+  render(<App />);
+  await user.keyboard("{Meta>}k{/Meta}");
+  expect(document.activeElement).toBe(screen.getByRole("searchbox", { name: "Search your dictations" }));
+});
+
+it("keeps loaded pages and an honest count through the refresh and a waiting delete", async () => {
+  prepareApp();
+  vi.useFakeTimers({ shouldAdvanceTime: true });
+  const newest = dictation({ id: "page-1", final_text: "First page.", created_at: "2026-10-20T10:10:00Z" });
+  const older = dictation({ id: "page-2", final_text: "Second page.", created_at: "2026-10-19T10:10:00Z" });
+  vi.mocked(api.listDictationHistory).mockImplementation(async (params) => params?.before
+    ? { items: [older], next_cursor: null, total: 2 }
+    : { items: [newest], next_cursor: "cursor/one", total: 2 });
+  const remove = vi.spyOn(api, "deleteDictationHistory").mockResolvedValue(null);
+  render(<App />);
+
+  fireEvent.click(await screen.findByRole("button", { name: "Load more" }));
+  await screen.findByText("Second page.");
+  await act(async () => { await vi.advanceTimersByTimeAsync(5100); });
+  expect(screen.getByText("Second page.")).toBeTruthy();
+  expect(screen.queryByRole("button", { name: "Load more" })).toBeNull();
+
+  const row = screen.getByText("Second page.").closest("article")!;
+  fireEvent.click(within(row).getByRole("button", { name: "Delete" }));
+  expect(screen.getByText("1 dictation")).toBeTruthy();
+  expect(remove).not.toHaveBeenCalled();
+  vi.mocked(api.listDictationHistory).mockResolvedValue({ items: [newest], next_cursor: null, total: 1 });
+  await act(async () => { await vi.advanceTimersByTimeAsync(5100); });
+  expect(remove).toHaveBeenCalledWith("page-2");
+  expect(screen.getByText("1 dictation")).toBeTruthy();
 });

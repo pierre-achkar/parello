@@ -649,7 +649,7 @@ test("Workbench language choices are independent and survive reload", async ({ p
 
   await page.getByRole("button", { name: "Dictation", exact: true }).click();
   const dictation = page.getByRole("region", { name: "Dictation settings" });
-  const language = dictation.getByRole("combobox", { name: "Dictation language" });
+  const language = dictation.getByRole("combobox", { name: "Language", exact: true });
   await expect(language).toHaveValue("auto");
   await language.selectOption("en");
   await expect(language).toHaveValue("en");

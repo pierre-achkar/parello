@@ -123,6 +123,11 @@ export const api = {
       method: "POST",
     }),
 
+  useCleanedDictation: (id: string) =>
+    request<DictationHistoryItem>(`/api/dictation-history/${encodeURIComponent(id)}/use-cleaned`, {
+      method: "POST",
+    }),
+
   listJobs: () => request<{ jobs: Job[] }>("/api/jobs").then((r) => r.jobs),
   listLiveRecoveries: () => request<{ sessions: LiveRecovery[] }>("/api/live/recoveries").then((r) => r.sessions),
   recoverLiveSession: (id: string) =>

@@ -36,7 +36,7 @@ it("offers only the original when the text was not cleaned", () => {
   expect(screen.getByRole("button", { name: "Cleaned" })).toHaveProperty("disabled", true);
   expect(screen.getByRole("button", { name: "Changes" })).toHaveProperty("disabled", true);
   expect(screen.getByRole("button", { name: "Original" }).getAttribute("aria-pressed")).toBe("true");
-  expect(screen.getByText("Not inserted")).toBeTruthy();
+  expect(screen.getByText("Not inserted · Not cleaned up yet")).toBeTruthy();
   expect(screen.getByText(/· 9 sec$/)).toBeTruthy();
 });
 

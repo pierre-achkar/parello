@@ -64,7 +64,7 @@ function renderHome({
     cleanup_enabled: true, local_model: "local-model",
   });
   if (!vi.mocked(api.listDictationHistory).getMockImplementation()) {
-    vi.mocked(api.listDictationHistory).mockResolvedValue({ items: [dictation()], next_cursor: null });
+    vi.mocked(api.listDictationHistory).mockResolvedValue({ items: [dictation()], next_cursor: null, total: 0 });
   }
   vi.mocked(api.insights).mockResolvedValue(insights);
   const props = {
@@ -121,7 +121,7 @@ it.each([[4, "Good evening!"], [5, "Good morning!"], [12, "Good afternoon!"], [1
 it("greets by name", () => expect(greeting(9, "Ada")).toBe("Good morning, Ada!"));
 
 it("shows honest empty states", async () => {
-  vi.mocked(api.listDictationHistory).mockResolvedValue({ items: [], next_cursor: null });
+  vi.mocked(api.listDictationHistory).mockResolvedValue({ items: [], next_cursor: null, total: 0 });
   renderHome({
     jobs: [],
     insights: {

@@ -78,6 +78,8 @@ export interface DictationHistoryItem {
   cleanup_model: string | null;
   cleanup_warning: string | null;
   cleanup_mode?: "minimal" | "polished" | null;
+  /** The cleaned text, set only while the original is in use. */
+  cleaned_text?: string | null;
   paste_status: "verified" | "dispatched" | "skipped" | "failed" | null;
   paste_reason: string | null;
   paste_at: string | null;
@@ -86,6 +88,7 @@ export interface DictationHistoryItem {
 export interface DictationHistoryPage {
   items: DictationHistoryItem[];
   next_cursor: string | null;
+  total: number;
 }
 
 export interface DictationPreferences {

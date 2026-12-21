@@ -2,7 +2,7 @@
 import { useRef, useState, type KeyboardEvent, type ReactNode } from "react";
 
 import { SearchIcon, TrashIcon } from "../icons";
-import { deleteWithUndo, flushDelete, toast, useHiddenIds } from "./ui/Toast";
+import { deleteWithUndo, flushDelete, ignoreRepeat, toast, useHiddenIds } from "./ui/Toast";
 
 export interface Entry { id: string; key: string; value: string }
 
@@ -214,7 +214,7 @@ export function EntryList({ kind, entries, copy, onAdd, onUpdate, onDelete, onCh
                   <button aria-label={`Edit ${entry.key}`} className="list-btn is-plain" type="button"
                           autoFocus={returnTo === entry.id} onBlur={() => setReturnTo("")}
                           onClick={() => open(entry)}>Edit</button>
-                  <button aria-label={`Delete ${entry.key}`} className="list-btn is-icon" type="button" data-delete
+                  <button aria-label={`Delete ${entry.key}`} className="list-btn is-icon" type="button" data-delete onKeyDown={ignoreRepeat}
                           onClick={(event) => remove(entry, event.currentTarget)}><TrashIcon /></button>
                 </>
               )}

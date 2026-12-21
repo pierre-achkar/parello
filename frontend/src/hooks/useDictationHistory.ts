@@ -1,5 +1,6 @@
 import { useCallback, useEffect, useRef, useState } from "react";
 
+import { useHiddenIds } from "../components/ui/Toast";
 import { api } from "../api";
 import type {
   DictationHistoryItem, DictationHistoryPage, DictationPreferences,
@@ -8,6 +9,8 @@ import type {
 const SEARCH_DELAY_MS = 300;
 const FIRST_PAGE_SIZE = 25;
 const NEXT_PAGE_SIZE = 10;
+/** Deletes the server has confirmed: its total no longer counts them. */
+const removed = new Set<string>();
 
 export function useDictationHistory() {
   const [searchInput, setSearchInput] = useState("");
@@ -24,8 +27,14 @@ export function useDictationHistory() {
   const loadingMoreRef = useRef(false);
   const itemsRef = useRef<DictationHistoryItem[]>([]);
   const lastQuery = useRef<string | null>(null);
+  const [serverTotal, setServerTotal] = useState<number | null>(null);
+  /** Counts local changes, so a refresh asked for before one cannot undo it. */
+  const edits = useRef(0);
+  const cursorRef = useRef<string | null>(null);
+  const hidden = useHiddenIds();
 
   useEffect(() => { itemsRef.current = items; }, [items]);
+  useEffect(() => { cursorRef.current = nextCursor; }, [nextCursor]);
 
   useEffect(() => {
     const timer = window.setTimeout(() => setQuery(searchInput.trim()), SEARCH_DELAY_MS);
@@ -45,12 +54,21 @@ export function useDictationHistory() {
       setNextCursor(null);
     }
 
+    const editsBefore = edits.current;
     api.listDictationHistory({ query, limit: FIRST_PAGE_SIZE })
       .then((page: DictationHistoryPage) => {
         if (!current || generation.current !== activeGeneration) return;
-        itemsRef.current = page.items;
-        setItems(page.items);
-        setNextCursor(page.next_cursor);
+        if (keepVisibleResults && edits.current !== editsBefore) return;
+        // A refresh only reads the first page; keep what "Load more" added below it.
+        const last = page.items.at(-1);
+        const ids = new Set(page.items.map((item) => item.id));
+        const older = keepVisibleResults && page.next_cursor && last
+          ? itemsRef.current.filter((item) => !ids.has(item.id) && item.created_at <= last.created_at)
+          : [];
+        itemsRef.current = [...page.items, ...older];
+        setItems(itemsRef.current);
+        setNextCursor(older.length ? cursorRef.current : page.next_cursor);
+        setServerTotal(page.total);
       })
       .catch((reason: Error) => {
         if (current && generation.current === activeGeneration) {
@@ -113,34 +131,29 @@ export function useDictationHistory() {
     }
   }, [nextCursor, query]);
 
+  const change = useCallback((update: (current: DictationHistoryItem[]) => DictationHistoryItem[]) => {
+    edits.current += 1;
+    setItems((current) => {
+      const next = update(current);
+      itemsRef.current = next;
+      return next;
+    });
+  }, []);
+
   const remove = useCallback(async (id: string) => {
     await api.deleteDictationHistory(id);
-    setItems((current) => {
-      const next = current.filter((item) => item.id !== id);
-      itemsRef.current = next;
-      return next;
-    });
-  }, []);
+    removed.add(`dictation:${id}`);
+    setServerTotal((count) => count === null ? null : count - 1);
+    change((current) => current.filter((item) => item.id !== id));
+  }, [change]);
 
-  const retryCleanup = useCallback(async (id: string) => {
-    const updated = await api.retryDictationCleanup(id);
-    setItems((current) => {
-      const next = current.map((item) => item.id === id ? updated : item);
-      itemsRef.current = next;
-      return next;
-    });
+  const replace = useCallback((updated: DictationHistoryItem) => {
+    change((current) => current.map((item) => item.id === updated.id ? updated : item));
     return updated;
-  }, []);
-
-  const useOriginal = useCallback(async (id: string) => {
-    const updated = await api.useOriginalDictation(id);
-    setItems((current) => {
-      const next = current.map((item) => item.id === id ? updated : item);
-      itemsRef.current = next;
-      return next;
-    });
-    return updated;
-  }, []);
+  }, [change]);
+  const retryCleanup = useCallback((id: string) => api.retryDictationCleanup(id).then(replace), [replace]);
+  const useOriginal = useCallback((id: string) => api.useOriginalDictation(id).then(replace), [replace]);
+  const useCleaned = useCallback((id: string) => api.useCleanedDictation(id).then(replace), [replace]);
 
   const reload = useCallback(() => setRefreshVersion((current) => current + 1), []);
 
@@ -159,6 +172,9 @@ export function useDictationHistory() {
     remove,
     retryCleanup,
     useOriginal,
+    useCleaned,
+    total: serverTotal === null ? null : Math.max(0, serverTotal
+      - [...hidden].filter((id) => id.startsWith("dictation:") && !removed.has(id)).length),
     reload,
   };
 }

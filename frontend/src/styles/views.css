@@ -412,7 +412,6 @@
   .list-check { flex: none; color: var(--flow-accent-text); }
   .list-grow { flex: 1; min-width: 0; }
   .list-title { margin: 0; overflow: hidden; font-weight: 500; text-overflow: ellipsis; white-space: nowrap; }
-  .list-title.is-wrap { font-weight: 400; line-height: 1.45; overflow-wrap: anywhere; white-space: pre-wrap; }
   .diff-del { color: var(--danger); text-decoration: line-through; }
   .diff-ins { background: color-mix(in srgb, var(--green) 22%, transparent); text-decoration: none; }
   .list-sub { color: var(--muted); font-size: 12px; overflow-wrap: anywhere; }
@@ -441,7 +440,6 @@
   .list-page textarea[readonly] { background: var(--flow-group); }
   .list-page input::placeholder { color: var(--muted-2); }
   .list-page input[aria-invalid="true"] { border-color: var(--danger); }
-  .list-tools { display: flex; flex-wrap: wrap; align-items: center; gap: 10px; margin-top: 28px; }
   .list-search { position: relative; display: flex; flex: 1 1 220px; align-items: center; margin: 0; color: var(--muted); }
   .list-search svg { position: absolute; left: 9px; pointer-events: none; }
   .list-page .list-search input { padding-left: 29px; padding-right: 44px; }
@@ -554,12 +552,6 @@
 .tfield > span:first-child { flex: 0 0 78px; }
 .tfield strong { color: var(--ink); font-weight: 550; overflow-wrap: anywhere; }
 .tnew__fields > .tfield { min-height: 32px; }
-.dictation-settings > .list-heading { margin: 0; padding: 13px; }
-.dictation-language { flex-wrap: wrap; }
-.dictation-language .list-grow { flex: 1 1 190px; }
-.dictation-language select { width: auto; max-width: 100%; }
-.dictation-change { display: flex; align-items: center; gap: 8px; flex-wrap: wrap; }
-.dictation-change .list-btn { flex: none; }
 .dictation-modal { padding: 18px 24px; }
 .dictation-modal > .list-group { margin-top: 12px; }
 .dictation-modal .key-recorder { flex: 0 1 auto; min-width: 0; }

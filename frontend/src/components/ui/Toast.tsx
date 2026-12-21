@@ -75,6 +75,14 @@ function undo() {
   report();
 }
 
+/** True while a delete can still be undone; a new message would end that. */
+export const deletePending = () => state.pending !== null;
+
+/** For delete buttons: a held Enter must not go on to the row that takes the focus. */
+export const ignoreRepeat = (event: { repeat: boolean; preventDefault(): void }) => {
+  if (event.repeat) event.preventDefault();
+};
+
 /** Ids that are deleted or about to be; lists leave them out. */
 export const useHiddenIds = () => useSyncExternalStore(subscribe, () => state.hidden);
 

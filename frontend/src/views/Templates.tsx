@@ -37,8 +37,23 @@ const titlesOf = (prompt: string) => parsePrompt(prompt).sections.map((s) => s.t
 
 /** A `#` line typed into the extra instructions must not turn into a section. Untouched notes stay as stored. */
 function compose(draft: Draft, stored: Draft): string {
-  const notes = draft.notes === stored.notes ? draft.notes : draft.notes.replace(/^[ \t]*#+[ \t]*/gm, "");
+  const notes = draft.notes === stored.notes ? draft.notes : draft.notes.replace(/^[^\S\n]*(?:#+[^\S\n]*)+/gm, "");
   return buildPrompt({ notes, sections: draft.sections });
+}
+
+/** The backend matches a brief's lines to sections by trimmed, casefolded title. */
+const titleKey = (title: string) => title.trim().toLowerCase().toUpperCase().toLowerCase();
+
+/** The first two titled sections a brief could not tell apart, as indexes. */
+function sameTitles(sections: Section[]): [number, number] | null {
+  const seen = new Map<string, number>();
+  for (const [i, section] of sections.entries()) {
+    const key = titleKey(section.title);
+    const first = seen.get(key);
+    if (first !== undefined) return [first, i];
+    if (key) seen.set(key, i);
+  }
+  return null;
 }
 
 export function Templates({ fromMeeting = false, onBack, onUse }: Props) {
@@ -65,17 +80,22 @@ export function Templates({ fromMeeting = false, onBack, onUse }: Props) {
     focus.current = "";
   });
 
-  function load() {
+  /** After a retry, the button that was pressed is gone, so the keyboard is placed again. */
+  function load(retry = false) {
+    const settled = (next: string) => {
+      setLoading(false);
+      if (retry && document.activeElement === document.body) focus.current = next;
+    };
     setLoading(true);
     setLoadError("");
     api.listBriefTemplates().then((r) => {
       setTemplates(r.templates);
       // A new template typed while the list was unavailable stays open.
       setViewedId((current) => current ?? (r.templates.find((t) => !isMine(t)) ?? r.templates[0])?.id ?? null);
-      setLoading(false);
-    }).catch((reason: Error) => { setLoadError(reason.message); setLoading(false); });
+      settled('.tp-list [aria-pressed="true"]');
+    }).catch((reason: Error) => { setLoadError(reason.message); settled("#template-retry"); });
   }
-  useEffect(load, []);
+  useEffect(() => load(), []);
 
   const viewed = templates.find((t) => t.id === viewedId) ?? null;
   const isNew = viewedId === NEW;
@@ -86,7 +106,8 @@ export function Templates({ fromMeeting = false, onBack, onUse }: Props) {
   const titled = form?.sections.filter((s) => s.title.trim()).length ?? 0;
   // A section without a title is left out of the prompt, so its hidden text would go with it.
   const untitled = form?.sections.findIndex((s) => !s.title.trim() && s.instruction) ?? -1;
-  const cantSave = busy || !dirty || untitled >= 0 || !form?.name.trim() || !(titled || form.notes.trim());
+  const twins = form && !readOnly ? sameTitles(form.sections) : null;
+  const cantSave = busy || !dirty || untitled >= 0 || twins !== null || !form?.name.trim() || !(titled || form.notes.trim());
   const mine = templates.filter(isMine);
   const builtins = templates.filter((t) => !isMine(t));
 
@@ -194,7 +215,7 @@ export function Templates({ fromMeeting = false, onBack, onUse }: Props) {
       }
       setDeleting(false);
       focus.current = '.tp-list [aria-pressed="true"]';
-      toast("Template deleted");
+      toast(viewed.builtin ? "Template restored" : "Template deleted");
     } catch (reason) {
       setDeleteError((reason as Error).message);
     } finally {
@@ -237,7 +258,7 @@ export function Templates({ fromMeeting = false, onBack, onUse }: Props) {
       {loadError && (
         <p className="list-caption is-error" role="alert">
           {loadError}{" "}
-          <button className="list-btn is-plain" type="button" onClick={load}>Retry</button>
+          <button id="template-retry" className="list-btn is-plain" type="button" onClick={() => load(true)}>Retry</button>
         </p>
       )}
       {error && <p className="list-caption is-error" role="alert">{error}</p>}
@@ -354,6 +375,11 @@ export function Templates({ fromMeeting = false, onBack, onUse }: Props) {
                         Section {untitled + 1} needs a title, or its hidden instructions would be lost. Name it or remove it.
                       </p>
                     )}
+                    {twins && (
+                      <p className="list-caption is-error" role="alert">
+                        Sections {twins[0] + 1} and {twins[1] + 1} have the same title, so a brief would give both the same lines. Rename or remove one.
+                      </p>
+                    )}
                   </>
                 )}
                 <div className="tp-extra">
@@ -386,7 +412,7 @@ export function Templates({ fromMeeting = false, onBack, onUse }: Props) {
       </ConfirmModal>
       <ConfirmModal open={deleting} title="Delete this template?" confirmLabel="Delete" busy={busy} error={deleteError}
                     onCancel={() => { if (!busy) setDeleting(false); }} onConfirm={() => void remove()}>
-        “{viewed?.name}” will be removed.
+        {viewed?.builtin ? `“${viewed.name}” will go back to the original “${viewed.default_name}”.` : `“${viewed?.name}” will be removed.`}
         <span className="sub">Briefs you already made with it stay as they are.</span>
       </ConfirmModal>
     </div>

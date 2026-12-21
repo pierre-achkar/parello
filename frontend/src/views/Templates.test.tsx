@@ -73,10 +73,13 @@ it("lists a built-in the user edited under Your templates, and deleting it resto
   const mine = await screen.findByRole("group", { name: "Your templates" });
   await user.click(within(mine).getByRole("button", { name: /^Daily/ }));
   await press(user, "Delete template");
+  expect(screen.getByRole("dialog").textContent).toContain("“Daily” will go back to the original “Stand-up”.");
+  expect(screen.getByRole("dialog").textContent).toContain("Briefs you already made with it stay as they are.");
   await press(user, "Delete");
   expect(update).toHaveBeenCalledWith("stand-up", "Stand-up", standUp.default_prompt);
   expect(remove).not.toHaveBeenCalled();
-  expect(await screen.findByText("Template deleted")).toBeTruthy();
+  expect(await screen.findByText("Template restored")).toBeTruthy();
+  expect(screen.queryByText("Template deleted")).toBeNull();
   expect(document.activeElement).toBe(button(/^Stand-up/));
 });
 
@@ -87,6 +90,7 @@ it("deletes a custom template only after confirming, and cannot be dismissed whi
   await open(user, /^Weekly/);
   await press(user, "Delete template");
   expect(remove).not.toHaveBeenCalled();
+  expect(screen.getByRole("dialog").textContent).toContain("“Weekly” will be removed.");
   expect(screen.getByText("Briefs you already made with it stay as they are.")).toBeTruthy();
   await press(user, "Delete");
   await press(user, "Cancel");
@@ -117,9 +121,9 @@ it("does not let a # line in the extra instructions become a section", async () 
   const user = setup();
   const update = saver();
   await open(user, /^Weekly/);
-  await user.type(field("Extra instructions optional"), "# Be brief");
+  await user.type(field("Extra instructions optional"), "# # Be brief{Enter}  ## #Now");
   await press(user, "Save");
-  expect(update).toHaveBeenCalledWith("weekly", "Weekly", expect.stringMatching(/^Be brief\n\n## Wins/));
+  expect(update).toHaveBeenCalledWith("weekly", "Weekly", expect.stringMatching(/^Be brief\nNow\n\n## Wins/));
 });
 
 it.each([
@@ -136,15 +140,29 @@ it.each([
   expect(update.mock.calls[0][2]).toBe(prompt.replace(/^#{1,6} /gm, "## "));
 });
 
-it("keeps two sections with the same title and titles containing #", async () => {
-  const user = setup([standUp, { ...weekly, prompt: "## Same\nfirst\n\n## Same\nsecond" }]);
+it.each([["Same", "Same"], ["Straße", " STRASSE "]])("opens a template titled %j and %j, but blocks Save and says why", async (one, two) => {
+  const user = setup([standUp, { ...weekly, prompt: `## ${one}\nfirst\n\n## ${two.trim()}\nsecond` }]);
+  const update = saver();
+  await open(user, /^Weekly/);
+  expect(titles().map((t) => t.value)).toEqual([one, two.trim()]);
+  await user.type(field("Template name"), "!");
+  expect(button("Save").disabled).toBe(true);
+  expect(screen.getByRole("alert").textContent).toContain("Sections 1 and 2 have the same title");
+  await user.type(titles()[1], " too");
+  expect(screen.queryByRole("alert")).toBeNull();
+  await press(user, "Save");
+  expect(update).toHaveBeenCalledWith("weekly", "Weekly!", `## ${one}\nfirst\n\n## ${two.trim()} too\nsecond`);
+});
+
+it("keeps titles containing #", async () => {
+  const user = setup();
   const update = saver();
   await open(user, /^Weekly/);
   await press(user, "Add section");
   expect(document.activeElement).toBe(titles()[2]);
   await user.type(titles()[2], "# of C#");
   await press(user, "Save");
-  expect(update).toHaveBeenCalledWith("weekly", "Weekly", "## Same\nfirst\n\n## Same\nsecond\n\n## # of C#");
+  expect(update).toHaveBeenCalledWith("weekly", "Weekly", `${weekly.prompt}\n\n## # of C#`);
 });
 
 it("never drops a hidden instruction silently when its title is emptied", async () => {
@@ -240,6 +258,51 @@ it("shows why the list failed, offers a retry, and still creates templates", asy
   list.mockResolvedValue({ templates: [standUp] });
   await press(user, "Retry");
   expect(await screen.findByRole("button", { name: /^Stand-up/ })).toBeTruthy();
+  expect(document.activeElement).toBe(button(/^Mine/));
   expect(field("Template name").value).toBe("Mine");
   expect(screen.queryByRole("alert")).toBeNull();
+});
+
+it("takes the keyboard to Retry again after a failed retry, and to the selected row after a good one", async () => {
+  const list = vi.spyOn(api, "listBriefTemplates").mockRejectedValue(new Error("Templates are unavailable."));
+  const user = userEvent.setup();
+  render(<Templates />);
+  await screen.findByRole("alert");
+  expect(document.activeElement).toBe(document.body);
+  await press(user, "Retry");
+  await screen.findByRole("alert");
+  expect(document.activeElement).toBe(button("Retry"));
+  list.mockResolvedValue({ templates: [standUp] });
+  await press(user, "Retry");
+  await screen.findByRole("heading", { name: "Stand-up" });
+  expect(document.activeElement).toBe(button(/^Stand-up/));
+});
+
+it("does not take the keyboard on the first load", async () => {
+  setup();
+  await screen.findByRole("group", { name: "Your templates" });
+  expect(document.activeElement).toBe(document.body);
+});
+
+it("saves and uses an edited template from a meeting", async () => {
+  const onUse = vi.fn();
+  const user = setup(undefined, { fromMeeting: true, onUse });
+  saver();
+  await open(user, /^Weekly/);
+  await user.type(field("Template name"), "!");
+  await press(user, "Save and use");
+  expect(onUse).toHaveBeenCalledWith("weekly");
+});
+
+it("uses a duplicate from a meeting only once it is changed and saved", async () => {
+  const onUse = vi.fn();
+  const user = setup(undefined, { fromMeeting: true, onUse });
+  adder();
+  saver();
+  await open(user, /^Stand-up/);
+  await press(user, "Duplicate and edit");
+  expect(onUse).not.toHaveBeenCalled();
+  await user.type(field("Template name"), "!");
+  await press(user, "Save and use");
+  expect(onUse).toHaveBeenCalledWith("new");
 });

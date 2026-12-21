@@ -3,21 +3,25 @@
 export interface TemplateSection { title: string; instruction: string }
 export interface TemplateParts { notes: string; sections: TemplateSection[] }
 
-const HEADING = /^ {0,3}#{1,6}[ \t]+(\S.*)$/gm;
+/** Exactly the backend's `^\s{0,3}#{1,6}\s+(.+)$`: its `\s` crosses lines and only `\n` ends one. */
+const HEADING = /(?:^|\n)\s{0,3}#{1,6}\s+([^\n]+)/g;
+
+/** Drops surrounding blank lines only: an indented first line stays indented, or `#` code would become a heading. */
+const trimBlank = (text: string) => text.replace(/^(?:[^\S\n]*\n)+/, "").trimEnd();
 
 export function parsePrompt(prompt: string): TemplateParts {
   const found = [...prompt.matchAll(HEADING)];
-  if (!found.length) return { notes: prompt.trim(), sections: [] };
+  if (!found.length) return { notes: trimBlank(prompt), sections: [] };
   return {
-    notes: prompt.slice(0, found[0].index).trim(),
+    notes: trimBlank(prompt.slice(0, found[0].index)),
     sections: found.map((match, i) => ({
       title: match[1].trim(),
-      instruction: prompt.slice(match.index + match[0].length, found[i + 1]?.index).trim(),
+      instruction: trimBlank(prompt.slice(match.index + match[0].length, found[i + 1]?.index)),
     })),
   };
 }
 
 export function buildPrompt({ notes, sections }: TemplateParts): string {
-  return [notes.trim(), ...sections.filter((s) => s.title.trim()).map((s) => `## ${s.title.trim()}\n${s.instruction}`.trim())]
+  return [trimBlank(notes), ...sections.filter((s) => s.title.trim()).map((s) => `## ${s.title.trim()}\n${trimBlank(s.instruction)}`.trimEnd())]
     .filter(Boolean).join("\n\n");
 }

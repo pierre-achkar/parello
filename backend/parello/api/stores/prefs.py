@@ -23,6 +23,7 @@ MAX_TEXT = 2000
 MAX_SPEAKERS = 50
 MAX_MODEL_NAME = 200
 MAX_RECENT_LANGUAGES = 3
+MAX_DISPLAY_NAME = 30
 
 DEFAULTS: dict[str, Any] = {
     "output_folder": "",
@@ -59,6 +60,8 @@ DEFAULTS: dict[str, Any] = {
     # ("auto" = the meeting's own language).
     "brief_template": "protocol",
     "brief_language": "auto",
+    # What Home greets the user with. "" = no name.
+    "display_name": "",
 }
 BRIEF_LANGUAGES = ("auto", "en", "de")
 AUDIO_RETENTION = ("keep", "30d", "after_final")
@@ -117,6 +120,9 @@ def clean(raw: object) -> dict[str, Any]:
     for key in ("speaker_names", "initial_prompt"):
         value = data.get(key)
         out[key] = value.strip()[:MAX_TEXT] if isinstance(value, str) else ""
+
+    name = data.get("display_name")
+    out["display_name"] = " ".join(name.split())[:MAX_DISPLAY_NAME].strip() if isinstance(name, str) else ""
 
     out["timestamps"] = bool(data.get("timestamps"))
     for key in ("recording_reminder", "recording_indicator", "meeting_suggestion"):

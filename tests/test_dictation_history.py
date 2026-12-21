@@ -314,6 +314,7 @@ def test_use_original_restores_raw_text_and_old_databases_migrate(tmp_path, samp
 
     with sqlite3.connect(path) as connection:  # downgrade to schema 1
         connection.execute("ALTER TABLE dictations DROP COLUMN cleanup_mode")
+        connection.execute("ALTER TABLE dictations DROP COLUMN cleaned_text")
         connection.execute("PRAGMA user_version = 1")
     assert DictationHistory(path).get(record_id)["cleanup_mode"] is None
 
@@ -326,3 +327,42 @@ def test_use_original_route(persistent_dictation_client):
     record_id = client.get("/api/dictation-history").json()["items"][0]["id"]
     assert client.post(f"/api/dictation-history/{record_id}/use-original").json()["final_text"] == "um hi"
     assert client.post("/api/dictation-history/nope/use-original").status_code == 404
+
+
+def test_original_and_cleaned_text_can_be_swapped_without_losing_either(tmp_path, sample_dictation):
+    store = DictationHistory(tmp_path / "dictations.sqlite")
+    record_id = store.add({**sample_dictation, "raw_text": "um hello", "final_text": "Hello.", "cleanup_status": "completed"})
+    store.use_original(record_id)
+    assert store.use_original(record_id)["cleaned_text"] == "Hello.", "a second press must not overwrite the cleaned text"
+    back = store.use_cleaned(record_id)
+    assert (back["final_text"], back["cleanup_status"], back["cleaned_text"]) == ("Hello.", "completed", None)
+    assert store.use_cleaned(record_id)["final_text"] == "Hello."
+    assert store.use_cleaned("missing") is None
+
+
+def test_use_cleaned_route(persistent_dictation_client):
+    client, app, _ = persistent_dictation_client
+    app.state.ctx.dictation_history.add({
+        "session_id": "00000000-0000-4000-8000-0000000000ab", "raw_text": "um hi", "final_text": "Hi.",
+        "duration_s": 1, "timing_ms": {}, "cleanup_status": "completed", "cleanup_mode": "polished"})
+    record_id = client.get("/api/dictation-history").json()["items"][0]["id"]
+    client.post(f"/api/dictation-history/{record_id}/use-original")
+    assert client.post(f"/api/dictation-history/{record_id}/use-cleaned").json()["final_text"] == "Hi."
+    assert client.post("/api/dictation-history/nope/use-cleaned").status_code == 404
+
+
+def test_a_version_2_history_gains_the_cleaned_text_column(tmp_path, sample_dictation):
+    import sqlite3
+    path = tmp_path / "dictations.sqlite"
+    record_id = DictationHistory(path).add(sample_dictation)
+    with sqlite3.connect(path) as connection:
+        connection.execute("ALTER TABLE dictations DROP COLUMN cleaned_text")
+        connection.execute("PRAGMA user_version = 2")
+    assert DictationHistory(path).use_original(record_id)["cleaned_text"] == sample_dictation["final_text"]
+
+
+def test_total_counts_everything_not_just_the_page(tmp_path, sample_dictation):
+    store = DictationHistory(tmp_path / "dictations.sqlite")
+    for n in range(1, 4):
+        store.add({**sample_dictation, "session_id": f"00000000-0000-4000-8000-00000000000{n}"})
+    assert store.list(limit=1)["total"] == 3

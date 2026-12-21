@@ -14,7 +14,7 @@ from datetime import datetime, timezone
 from pathlib import Path
 from typing import Any, Callable
 
-SCHEMA_VERSION = 2
+SCHEMA_VERSION = 3
 MAX_PAGE_SIZE = 100
 MAX_QUERY_CHARS = 256
 MAX_TEXT_CHARS = 256 * 1024
@@ -78,6 +78,7 @@ class DictationHistory:
                             cleanup_model TEXT,
                             cleanup_warning TEXT,
                             cleanup_mode TEXT,
+                            cleaned_text TEXT,
                             paste_status TEXT,
                             paste_reason TEXT,
                             paste_at TEXT
@@ -91,10 +92,12 @@ class DictationHistory:
                 except Exception:
                     connection.rollback()
                     raise
-            elif version == 1:
+            elif version < SCHEMA_VERSION:
                 connection.execute("BEGIN IMMEDIATE")
                 try:
-                    connection.execute("ALTER TABLE dictations ADD COLUMN cleanup_mode TEXT")
+                    if version == 1:
+                        connection.execute("ALTER TABLE dictations ADD COLUMN cleanup_mode TEXT")
+                    connection.execute("ALTER TABLE dictations ADD COLUMN cleaned_text TEXT")
                     connection.execute(f"PRAGMA user_version = {SCHEMA_VERSION}")
                     connection.commit()
                 except Exception:
@@ -212,10 +215,11 @@ class DictationHistory:
                 f"SELECT * FROM dictations{where} ORDER BY created_at DESC, session_id DESC LIMIT ?",
                 (*parameters, limit + 1),
             ).fetchall()
+            total = connection.execute("SELECT COUNT(*) FROM dictations").fetchone()[0]
         has_more = len(rows) > limit
         visible = rows[:limit]
         next_cursor = self._encode_cursor(visible[-1]) if has_more and visible else None
-        return {"items": [self._item(row) for row in visible], "next_cursor": next_cursor}
+        return {"items": [self._item(row) for row in visible], "next_cursor": next_cursor, "total": total}
 
     def delete(self, record_id: str) -> bool:
         with self._lock, closing(self._connect()) as connection:
@@ -261,7 +265,7 @@ class DictationHistory:
                 connection.execute(
                     """UPDATE dictations
                        SET final_text = ?, timing_ms = ?, cleanup_status = ?,
-                           cleanup_model = ?, cleanup_warning = ?
+                           cleanup_model = ?, cleanup_warning = ?, cleaned_text = NULL
                        WHERE id = ?""",
                     (final_text, json.dumps(timing, separators=(",", ":")), cleanup_status,
                      cleanup_model, cleanup_warning, record_id),
@@ -281,8 +285,9 @@ class DictationHistory:
             connection.execute("BEGIN IMMEDIATE")
             try:
                 connection.execute(
-                    """UPDATE dictations SET final_text = raw_text, cleanup_status = 'skipped',
-                       cleanup_warning = NULL WHERE id = ?""",
+                    """UPDATE dictations SET
+                       cleaned_text = CASE cleanup_status WHEN 'completed' THEN final_text ELSE cleaned_text END,
+                       final_text = raw_text, cleanup_status = 'skipped', cleanup_warning = NULL WHERE id = ?""",
                     (record_id,),
                 )
                 row = connection.execute("SELECT * FROM dictations WHERE id = ?", (record_id,)).fetchone()
@@ -290,6 +295,18 @@ class DictationHistory:
             except Exception:
                 connection.rollback()
                 raise
+        return self._item(row) if row else None
+
+    def use_cleaned(self, record_id: str) -> dict[str, Any] | None:
+        """Undo `use_original`. Unchanged when no cleaned text was set aside."""
+        with self._lock, closing(self._connect()) as connection:
+            connection.execute(
+                """UPDATE dictations SET final_text = cleaned_text, cleanup_status = 'completed',
+                   cleaned_text = NULL WHERE id = ? AND cleaned_text IS NOT NULL""",
+                (record_id,),
+            )
+            connection.commit()
+            row = connection.execute("SELECT * FROM dictations WHERE id = ?", (record_id,)).fetchone()
         return self._item(row) if row else None
 
     def acknowledge_paste(

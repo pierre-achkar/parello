@@ -104,6 +104,15 @@ def use_original(record_id: str, history: DictationHistoryStore) -> dict:
     return updated
 
 
+@router.post("/{record_id}/use-cleaned")
+def use_cleaned(record_id: str, history: DictationHistoryStore) -> dict:
+    """Go back to the cleaned text after `use-original`."""
+    updated = history.use_cleaned(record_id)
+    if updated is None:
+        raise HTTPException(404, "No such dictation history record.")
+    return updated
+
+
 @router.post("/{record_id}/paste")
 def acknowledge_paste(
     record_id: str, body: PasteAcknowledgement, history: DictationHistoryStore

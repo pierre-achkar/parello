@@ -118,6 +118,13 @@ PROTOCOL_SCHEMA = _obj(
     references=_STR_LIST,
 )
 
+# Sections whose lines are tasks. The model gives owner and date separately for these.
+TASK_TITLES = {"action items", "next steps", "agreed actions", "follow-ups", "tasks", "to-dos",
+               "aufgaben", "nächste schritte", "maßnahmen"}
+_TASK_LIST = {"type": "array", "items": _obj(task={"type": "string"}, owner=_NULL_STR, due=_NULL_STR)}
+_TASK_HINT = ("Each entry is an object with task, owner and due. "
+              "Use null unless the owner or the date was said.")
+
 _LLM_LIST_FIELDS = ("summary", "next_steps", "references", "absent")
 
 
@@ -263,7 +270,7 @@ what was said in the transcript.
 {sections}
 
 Respond with ONLY a JSON object, no other text: one key per section, the key \
-copied exactly as the section title above, the value a list of strings:
+copied exactly as the section title above, the value a list of strings unless the section asks for objects:
 
 {"<section title>": [string, ...], ...}
 
@@ -287,23 +294,52 @@ than inventing content.
 """
 
 
-def _coerce_sections(raw: dict, template: dict) -> list[dict]:
+def _is_tasks(section: dict) -> bool:
+    return section["title"].strip().casefold() in TASK_TITLES
+
+
+def _clean_tasks(value: Any, known: list[str]) -> list[dict]:
+    """Small models sometimes answer with plain strings; those are tasks without owner or date."""
+    tasks = []
+    for item in value if isinstance(value, list) else []:
+        raw = item if isinstance(item, dict) else {"task": item}
+        text = raw.get("task")
+        if isinstance(text, str) and text.strip():
+            due = raw.get("due")
+            tasks.append({"text": text.strip(), "owner": _clean_owner(raw.get("owner"), known),
+                          "due": due.strip() if isinstance(due, str) and due.strip() else None})
+    return tasks
+
+
+def _task_line(task: dict) -> str:
+    extra = ", ".join(filter(None, (task["owner"], task["due"])))
+    return f"{task['text']} ({extra})" if extra else task["text"]
+
+
+def _coerce_sections(raw: dict, template: dict, known: list[str]) -> list[dict]:
     """Exactly the template's titles, in its order. A missing section is
     empty; unknown titles and non-string items are dropped."""
-    found: dict[str, list[str]] = {}
+    found: dict[str, Any] = {}
     # Asked shape: {"<title>": [...]}. Small local models also answer with
     # {"sections": [{"title", "items"}]} or {"sections": {"<title>": [...]}}.
     sections = raw.get("sections")
     if isinstance(sections, list):
         for item in sections:
             if isinstance(item, dict) and isinstance(item.get("title"), str):
-                found.setdefault(item["title"].strip().casefold(), _clean_str_list(item.get("items")))
+                found.setdefault(item["title"].strip().casefold(), item.get("items"))
     for source in (sections if isinstance(sections, dict) else {}, raw):
         for key, value in source.items():
             if isinstance(key, str) and isinstance(value, list):
-                found.setdefault(key.strip().casefold(), _clean_str_list(value))
-    return [{"title": s["title"], "items": found.get(s["title"].casefold(), [])}
-            for s in template["sections"]]
+                found.setdefault(key.strip().casefold(), value)
+    sections = []
+    for s in template["sections"]:
+        value = found.get(s["title"].casefold())
+        if _is_tasks(s):
+            tasks = _clean_tasks(value, known)
+            sections.append({"title": s["title"], "items": [_task_line(t) for t in tasks], "tasks": tasks})
+        else:
+            sections.append({"title": s["title"], "items": _clean_str_list(value)})
+    return sections
 
 
 @dataclass
@@ -373,14 +409,15 @@ def generate_sections(provider: LLMProvider, transcript_text: str, context: Meet
     """The generic path for every template except the meeting protocol: the
     model fills only the template's own sections; the meeting block is
     app-derived exactly as in `generate`."""
-    listing = "\n".join(f"- {s['title']}: {s['instruction']}" if s["instruction"] else f"- {s['title']}"
-                        for s in template["sections"])
+    listing = "\n".join(": ".join(filter(None, (
+        f"- {s['title']}", " ".join(filter(None, (s["instruction"], _TASK_HINT if _is_tasks(s) else ""))))))
+        for s in template["sections"])
     preamble = template.get("preamble", "")
     extra = f"Additional instructions: {preamble}\n\n" if preamble else ""
     system = (SECTIONS_SYSTEM_PROMPT.replace("{extra}", extra).replace("{sections}", listing)
               .replace("{language}", context.language))
     schema = {"type": "object",
-              "properties": {s["title"]: _STR_LIST for s in template["sections"]},
+              "properties": {s["title"]: _TASK_LIST if _is_tasks(s) else _STR_LIST for s in template["sections"]},
               "required": [s["title"] for s in template["sections"]],
               "additionalProperties": False}
     raw = _run(provider, system, transcript_text, context, schema)
@@ -389,7 +426,7 @@ def generate_sections(provider: LLMProvider, transcript_text: str, context: Meet
         "generated_at": datetime.now().isoformat(timespec="seconds"),
         "template": {"id": template["id"], "name": template["name"]},
         "meeting": _app_meeting(context),
-        "sections": _coerce_sections(raw, template),
+        "sections": _coerce_sections(raw, template, context.participants),
     }
 
 
@@ -493,7 +530,7 @@ def _bullets(value: Any) -> list[str]:
     if isinstance(value, list):
         return [b for v in value for b in _bullets(v)]
     if isinstance(value, dict):
-        return [b for k, v in value.items() if k != "meeting" for b in _bullets(v)]
+        return [b for k, v in value.items() if k not in ("meeting", "tasks") for b in _bullets(v)]
     return []
 
 

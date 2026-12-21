@@ -277,6 +277,34 @@ class TestBriefInference:
         assert len(generated_texts) == 1, "reading a stale brief must not trigger a provider call"
         assert artifact.read_bytes() == artifact_before_get, "GET adds status without rewriting the brief"
 
+    @staticmethod
+    def write_brief(job, **extra):
+        tasks = [{"text": "Send", "owner": None, "due": None}, {"text": "Book", "owner": None, "due": None}]
+        record = {"schema": "brief/sections-v1", "generated_at": "t1",
+                  "sections": [{"title": "Tasks", "items": ["Send", "Book"], "tasks": tasks}], **extra}
+        (Path(job.out_dir) / f"{job.stem}.brief.json").write_text(json.dumps(record))
+
+    def test_a_ticked_task_is_saved_and_can_be_unticked(self, client, finished):
+        self.write_brief(finished)
+        url, body = f"/api/jobs/{finished.id}/brief/tasks", {"key": "0:1", "generated_at": "t1"}
+        assert client.post(url, json={**body, "done": True}).json()["done"] == ["0:1"]
+        assert client.get(f"/api/jobs/{finished.id}/brief").json()["done"] == ["0:1"]
+        assert client.post(url, json={**body, "done": False}).json()["done"] == []
+        assert client.post(url, json={**body, "key": "0:9", "done": True}).status_code == 404
+
+    def test_protocol_actions_can_be_ticked(self, client, finished):
+        self.write_brief(finished, schema="brief/v1", sections=None, actions=[{"action": "Send"}])
+        reply = client.post(f"/api/jobs/{finished.id}/brief/tasks",
+                            json={"key": "actions:0", "done": True, "generated_at": "t1"})
+        assert reply.json()["done"] == ["actions:0"]
+
+    def test_ticking_an_outdated_brief_is_refused(self, client, finished):
+        self.write_brief(finished, generated_at="t2")
+        reply = client.post(f"/api/jobs/{finished.id}/brief/tasks",
+                            json={"key": "0:0", "done": True, "generated_at": "t1"})
+        assert reply.status_code == 409
+        assert "done" not in client.get(f"/api/jobs/{finished.id}/brief").json()
+
     def test_local_brief_generation_uses_the_shared_local_ai_model(self, client, finished, monkeypatch):
         from types import SimpleNamespace
 

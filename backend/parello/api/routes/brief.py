@@ -18,6 +18,7 @@ from pathlib import Path
 from fastapi import APIRouter, HTTPException
 
 from ... import jobs as jobs_mod
+from ...core import formats
 from ...core.inference import BusyError, Lease
 from ...llm import LLMError, build_provider
 from ..stores.prefs import with_shared_local_model
@@ -25,7 +26,7 @@ from ...llm.brief import (build_context, generate, generate_sections, language_n
                           with_negation_check)
 from ...llm.render import render_markdown, render_sections_markdown
 from ..deps import Ctx, Settings, Store
-from ..schemas import BriefRequest
+from ..schemas import BriefRequest, TaskTick
 from ..stores.brief_templates import BUILTINS, PROTOCOL_ID, TemplateNotFound, sections_from_prompt
 from ..stores.prefs import BRIEF_LANGUAGES
 from ..files import read_result_json, read_transcript
@@ -185,3 +186,25 @@ def get_brief(store: Store, job_id: str) -> dict:
                 status = "unknown"
     response["source_status"] = status
     return response
+
+
+@router.post("/{job_id}/brief/tasks")
+def tick_task(store: Store, job_id: str, body: TaskTick) -> dict:
+    """Tick or untick one task. Kept in the brief itself, so a rewritten brief starts fresh."""
+    job = job_or_404(store, job_id)
+    with store.output_changes:
+        path = Path(job.out_dir or "") / f"{job.stem}.brief.json"
+        record = read_result_json(path) if job.out_dir else None
+        if record is None:
+            raise HTTPException(404, "No brief for this job yet.")
+        if job.brief_generating or record.get("generated_at") != body.generated_at:
+            raise HTTPException(409, "This brief was rewritten. Reload it to tick tasks.")
+        keys = {f"actions:{i}" for i in range(len(record.get("actions") or []))} | {
+            f"{s}:{i}" for s, section in enumerate(record.get("sections") or [])
+            for i in range(len(section.get("tasks") or []))}
+        if body.key not in keys:
+            raise HTTPException(404, "No such task.")
+        done = set(record.get("done") or []) - {body.key}
+        record["done"] = sorted(done | {body.key} if body.done else done)
+        formats.write_json(path, record)
+    return get_brief(store, job_id)

@@ -193,3 +193,27 @@ def test_protocol_schema_matches_the_fields_the_brief_reads():
                                        "actions", "risks", "next_steps", "next_meeting", "references"]
     assert fake.schema["properties"]["decisions"]["items"]["properties"]["status"]["enum"] == ["Final", "Tentative"]
     assert fake.schema["properties"]["actions"]["items"]["properties"]["owner"]["type"] == ["string", "null"]
+
+
+TASKS = {"id": "t", "name": "Mine", "sections": [{"title": "Decisions", "instruction": ""},
+                                                 {"title": "Action items", "instruction": "Agreed ones."}]}
+
+
+def test_task_sections_carry_owner_and_due_date():
+    fake = Fake(json.dumps({"Decisions": ["Go."], "Action items": [
+        {"task": "Send the plan", "owner": "Ann", "due": "Friday"}, {"task": "Book", "owner": "Nobody", "due": None},
+        "Call Lena", {"task": " "}, 4]}))
+    record = brief.generate_sections(fake, "Ann: hi", ctx(), TASKS)
+    decisions, actions = record["sections"]
+    assert "tasks" not in decisions
+    assert actions["tasks"] == [{"text": "Send the plan", "owner": "Ann", "due": "Friday"},
+                                {"text": "Book", "owner": None, "due": None},
+                                {"text": "Call Lena", "owner": None, "due": None}]
+    assert actions["items"] == ["Send the plan (Ann, Friday)", "Book", "Call Lena"]
+    assert fake.schema["properties"]["Decisions"] == brief._STR_LIST
+    assert fake.schema["properties"]["Action items"] == brief._TASK_LIST
+    assert "- Decisions\n- Action items: Agreed ones. Each entry is an object" in fake.system
+
+
+def test_negation_check_reads_each_task_once():
+    assert brief._bullets({"sections": [{"title": "T", "items": ["Ship"], "tasks": [{"text": "Ship"}]}]}).count("Ship") == 1

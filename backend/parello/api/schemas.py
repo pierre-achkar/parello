@@ -6,7 +6,7 @@ from __future__ import annotations
 
 from typing import Optional
 
-from pydantic import BaseModel
+from pydantic import BaseModel, Field
 
 
 class RenameRequest(BaseModel):
@@ -62,3 +62,9 @@ class BriefRequest(BaseModel):
 
 class TransformSelectionRequest(BaseModel):
     transform_id: str
+
+
+class TaskTick(BaseModel):
+    key: str = Field(max_length=20)  # "<section index>:<task index>", or "actions:<index>" for brief/v1
+    done: bool
+    generated_at: str = Field(max_length=40)

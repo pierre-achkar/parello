@@ -71,3 +71,13 @@ it("says why the older delete failed once the newer one is undone", async () => 
   await act(() => vi.advanceTimersByTimeAsync(6000));
   expect(second).not.toHaveBeenCalled();
 });
+
+it("shows a new error over a held failure and says the held one next", async () => {
+  await failFirstWhileSecondWaits();
+  act(() => toast("Could not copy.", true));
+  expect(screen.getByRole("alert").textContent).toContain("Could not copy.");
+  act(() => toast("Saved"));
+  expect(screen.getByRole("alert").textContent).toContain("Disk is full.");
+  act(() => toast("Saved"));
+  expect(screen.getByRole("status").textContent).toContain("Saved");
+});

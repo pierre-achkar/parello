@@ -9,6 +9,8 @@ let state: State = { text: "", error: false, pending: null, hidden: new Set() };
 let hideTimer = 0;
 /** Why a delete failed, held back while a newer one can still be undone. */
 let failure = "";
+/** Deletes that have been sent and have not finished. */
+const sending = new Set<Promise<unknown>>();
 const listeners = new Set<() => void>();
 const subscribe = (fn: () => void) => { listeners.add(fn); return () => { listeners.delete(fn); }; };
 function set(next: Partial<State>) { state = { ...state, ...next }; listeners.forEach((fn) => fn()); }
@@ -16,7 +18,8 @@ const without = (id: string) => new Set([...state.hidden].filter((other) => othe
 
 export function toast(text: string, error = false) {
   settle();
-  if (failure) { [text, error, failure] = [failure, true, ""]; }
+  // A new error is shown as it is; a held one waits for the next chance.
+  if (failure && !error) { [text, error, failure] = [failure, true, ""]; }
   window.clearTimeout(hideTimer);
   set({ text, error });
   hideTimer = window.setTimeout(() => set({ text: "" }), error ? 6000 : 2200);
@@ -28,16 +31,29 @@ function settle() {
   if (!pending) return;
   window.clearTimeout(pending.timer);
   set({ pending: null, text: "" });
-  pending.commit().catch((reason: unknown) => {
+  const run = pending.commit();
+  sending.add(run);
+  run.catch((reason: unknown) => {
     set({ hidden: without(pending.id) });
     const why = reason instanceof Error ? reason.message : "It could not be deleted.";
     // toast() would settle a newer delete, taking its Undo away.
-    if (state.pending) failure = why; else toast(why, true);
-  });
+    if (state.pending) failure = failure ? `${failure} ${why}` : why; else toast(why, true);
+  }).finally(() => sending.delete(run));
+}
+
+/** Send a waiting delete now and wait until every sent one has finished. Rejects if one fails. */
+export function flushDelete() {
+  settle();
+  return Promise.all(sending);
 }
 
 /** Say why an earlier delete failed, now that nothing is waiting. */
-const report = () => { if (failure) toast(failure, true); };
+const report = () => {
+  if (!failure) return;
+  const why = failure;
+  failure = "";
+  toast(why, true);
+};
 const expire = () => { settle(); report(); };
 
 /** Hide the row at once and delete it after 5 seconds unless Undo is pressed. `id` must be unique across lists. */

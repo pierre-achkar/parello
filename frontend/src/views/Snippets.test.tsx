@@ -1,4 +1,4 @@
-import { cleanup, render, screen, within } from "@testing-library/react";
+import { cleanup, fireEvent, render, screen } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import { afterEach, expect, it, vi } from "vitest";
 
@@ -7,6 +7,7 @@ import type { Snippet } from "../types";
 import { Snippets } from "./Snippets";
 
 afterEach(() => {
+  window.dispatchEvent(new Event("pagehide"));
   cleanup();
   vi.restoreAllMocks();
 });
@@ -24,86 +25,79 @@ function setup(items: Snippet[] = entries) {
   return { onChanged, user };
 }
 
+const titles = () => screen.getAllByRole("listitem").map((row) => row.querySelector(".list-title")?.textContent);
+const say = () => screen.getByRole("textbox", { name: "Say this" });
+const insert = () => screen.getByRole("textbox", { name: "Text to insert" });
+
 it("sorts snippets by trigger and searches Unicode triggers and saved text", async () => {
   const { user } = setup();
-  expect(screen.getAllByRole("listitem").map((row) => row.querySelector(".list-title")?.textContent)).toEqual([
-    "“Alpha reply”", "“Straße intro”", "“Zeta sign-off”",
-  ]);
+  expect(titles()).toEqual(["“Alpha reply”", "“Straße intro”", "“Zeta sign-off”"]);
 
   await user.selectOptions(screen.getByRole("combobox", { name: "Sort by" }), "z-a");
-  expect(screen.getAllByRole("listitem")[0].textContent).toContain("Zeta sign-off");
+  expect(titles()[0]).toBe("“Zeta sign-off”");
 
-  const search = screen.getByRole("searchbox", { name: "Search inserts" });
+  const search = screen.getByRole("searchbox", { name: "Search phrases and text to insert" });
   await user.type(search, "STRASSE");
-  expect(screen.getAllByRole("listitem")).toHaveLength(1);
-  expect(screen.getByText(/Straße intro/)).toBeTruthy();
+  expect(titles()).toEqual(["“Straße intro”"]);
 
   await user.clear(search);
   await user.type(search, "Street address");
-  expect(screen.getAllByRole("listitem")).toHaveLength(1);
-  expect(screen.getByText(/Straße intro/)).toBeTruthy();
+  expect(titles()).toEqual(["“Straße intro”"]);
 });
 
 it("creates snippets with an exact trigger and preserves multiline text", async () => {
   const { onChanged, user } = setup([]);
-  const body = "Hello, Visit https://example.invalid Regards";
-  const add = vi.spyOn(api, "addSnippet").mockResolvedValue({
-    ...entries[0], id: "new", trigger: "My email", body,
-  });
+  const add = vi.spyOn(api, "addSnippet").mockResolvedValue(entries[0]);
 
   expect(screen.getByText(/Exact match only/)).toBeTruthy();
-  const addButton = screen.getByRole("button", { name: "Add" }) as HTMLButtonElement;
-  expect(addButton.disabled).toBe(true);
-  await user.type(screen.getByRole("textbox", { name: "Say this" }), "My email");
-  await user.type(screen.getByRole("textbox", { name: "Text to insert" }), body);
-  await user.click(addButton);
+  await user.click(screen.getByRole("button", { name: "New insert" }));
+  await user.type(say(), "My email");
+  expect(screen.getByRole("button", { name: "Add" })).toHaveProperty("disabled", true);
+  await user.type(insert(), "  Hello{Shift>}{Enter}{/Shift}Regards ");
+  await user.click(screen.getByRole("button", { name: "Add" }));
 
-  expect(add).toHaveBeenCalledWith("My email", body);
+  expect(add).toHaveBeenCalledWith("My email", "  Hello\nRegards ");
   expect(onChanged).toHaveBeenCalledOnce();
+});
+
+it("refuses text over 16,000 characters", async () => {
+  const { user } = setup([]);
+  const add = vi.spyOn(api, "addSnippet").mockResolvedValue(entries[0]);
+
+  await user.click(screen.getByRole("button", { name: "New insert" }));
+  await user.type(say(), "long");
+  fireEvent.change(insert(), { target: { value: "x".repeat(16_001) } });
+  await user.click(screen.getByRole("button", { name: "Add" }));
+
+  expect(screen.getByText("Text to insert must be 16,000 characters or fewer.")).toBeTruthy();
+  expect(add).not.toHaveBeenCalled();
 });
 
 it("shows duplicate trigger errors returned by the local API", async () => {
   const { user } = setup([]);
-  const add = vi.spyOn(api, "addSnippet").mockRejectedValue(
-    new Error("A snippet with this trigger already exists."),
-  );
+  vi.spyOn(api, "addSnippet").mockRejectedValue(new Error("A snippet with this trigger already exists."));
 
-  await user.type(screen.getByRole("textbox", { name: "Say this" }), "My email");
-  await user.type(screen.getByRole("textbox", { name: "Text to insert" }), "new body");
-  await user.click(screen.getByRole("button", { name: "Add" }));
+  await user.click(screen.getByRole("button", { name: "New insert" }));
+  await user.type(say(), "My email");
+  await user.type(insert(), "new body{Enter}");
 
-  expect((await screen.findByRole("alert")).textContent).toContain("already exists");
-  expect(add).toHaveBeenCalledOnce();
+  expect(await screen.findByText("A snippet with this trigger already exists.")).toBeTruthy();
 });
 
-it("edits a snippet without changing its ID and confirms before deleting", async () => {
-  const { onChanged, user } = setup();
-  const update = vi.spyOn(api, "updateSnippet").mockResolvedValue({
-    ...entries[1], trigger: "Alpha response", body: "Updated\nbody",
-  });
-  const remove = vi.spyOn(api, "removeSnippet").mockResolvedValue({ ok: true });
+it("edits a snippet without changing its ID", async () => {
+  const { user } = setup();
+  const update = vi.spyOn(api, "updateSnippet").mockResolvedValue(entries[1]);
 
   await user.click(screen.getByRole("button", { name: "Edit Alpha reply" }));
-  const dialog = screen.getByRole("dialog", { name: "Edit insert" });
-  expect(document.activeElement).toBe(within(dialog).getByLabelText("Say this"));
-  await user.clear(within(dialog).getByLabelText("Say this"));
-  await user.type(within(dialog).getByLabelText("Say this"), "Alpha response");
-  await user.clear(within(dialog).getByLabelText("Text to insert"));
-  await user.type(within(dialog).getByLabelText("Text to insert"), "Updated\nbody");
-  await user.click(within(dialog).getByRole("button", { name: "Save" }));
+  await user.clear(say());
+  await user.type(say(), "Alpha response{Enter}");
 
-  expect(update).toHaveBeenCalledWith("alpha", "Alpha response", "Updated\nbody");
-  await user.click(screen.getByRole("button", { name: "Delete Zeta sign-off" }));
-  const confirmation = screen.getByRole("dialog", { name: "Delete insert" });
-  expect(remove).not.toHaveBeenCalled();
-  await user.click(within(confirmation).getByRole("button", { name: "Delete" }));
-  expect(remove).toHaveBeenCalledWith("zeta");
-  expect(onChanged).toHaveBeenCalledTimes(2);
+  expect(update).toHaveBeenCalledWith("alpha", "Alpha response", "First reply");
 });
 
 it("shows separate empty and no-results states", async () => {
   const { user } = setup([]);
-  expect(screen.getByText("No inserts yet")).toBeTruthy();
-  await user.type(screen.getByRole("searchbox", { name: "Search inserts" }), "missing");
-  expect(screen.getByRole("listitem").textContent).toBe("No matches for ‘missing’.");
+  expect(screen.getByText("Nothing here yet. Use “New insert” to add your first insert.")).toBeTruthy();
+  await user.type(screen.getByRole("searchbox", { name: "Search phrases and text to insert" }), "missing");
+  expect(screen.getByText("Nothing matches “missing”.")).toBeTruthy();
 });

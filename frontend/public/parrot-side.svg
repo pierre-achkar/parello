@@ -1,29 +1,29 @@
 <svg xmlns="http://www.w3.org/2000/svg" viewBox="220 170 600 680" role="img" aria-label="Parello parrot"><defs>
-<radialGradient id="body" cx="0.36" cy="0.27" r="0.88"><stop offset="0" stop-color="#BDF7CD"/><stop offset="0.42" stop-color="#55CF97"/><stop offset="1" stop-color="#138467"/></radialGradient>
-<radialGradient id="rim" cx="0.40" cy="0.36" r="0.72"><stop offset="0.70" stop-color="#0A5445" stop-opacity="0"/><stop offset="1" stop-color="#0A5445" stop-opacity="0.60"/></radialGradient>
+<radialGradient id="body" cx="0.36" cy="0.27" r="0.88"><stop offset="0" stop-color="#BDF7EA"/><stop offset="0.42" stop-color="#55CACF"/><stop offset="1" stop-color="#137184"/></radialGradient>
+<radialGradient id="rim" cx="0.40" cy="0.36" r="0.72"><stop offset="0.70" stop-color="#0A4854" stop-opacity="0"/><stop offset="1" stop-color="#0A4854" stop-opacity="0.60"/></radialGradient>
 <linearGradient id="bounce" x1="1" y1="0.9" x2="0.55" y2="0.6"><stop offset="0" stop-color="#BFE9FF" stop-opacity="0.55"/><stop offset="1" stop-color="#BFE9FF" stop-opacity="0"/></linearGradient>
-<radialGradient id="belly" cx="0.38" cy="0.28" r="0.85"><stop offset="0" stop-color="#F7FFF9"/><stop offset="1" stop-color="#B5E8C6"/></radialGradient>
-<linearGradient id="wing" x1="0.1" y1="0" x2="0.9" y2="1"><stop offset="0" stop-color="#4DCE9A"/><stop offset="1" stop-color="#0C6A57"/></linearGradient>
-<linearGradient id="crest" x1="0" y1="0" x2="1" y2="1"><stop offset="0" stop-color="#3FC08D"/><stop offset="1" stop-color="#127F64"/></linearGradient>
+<radialGradient id="belly" cx="0.38" cy="0.28" r="0.85"><stop offset="0" stop-color="#F7FFFD"/><stop offset="1" stop-color="#B5E8E0"/></radialGradient>
+<linearGradient id="wing" x1="0.1" y1="0" x2="0.9" y2="1"><stop offset="0" stop-color="#4DC2CE"/><stop offset="1" stop-color="#0C5A6A"/></linearGradient>
+<linearGradient id="crest" x1="0" y1="0" x2="1" y2="1"><stop offset="0" stop-color="#3FB2C0"/><stop offset="1" stop-color="#126D7F"/></linearGradient>
 <radialGradient id="beak" cx="0.36" cy="0.28" r="0.95"><stop offset="0" stop-color="#FFE08A"/><stop offset="0.5" stop-color="#FFA530"/><stop offset="1" stop-color="#E0620A"/></radialGradient>
-<radialGradient id="eye" cx="0.4" cy="0.35" r="0.75"><stop offset="0.55" stop-color="#FFFFFF"/><stop offset="1" stop-color="#C2D9D1"/></radialGradient>
+<radialGradient id="eye" cx="0.4" cy="0.35" r="0.75"><stop offset="0.55" stop-color="#FFFFFF"/><stop offset="1" stop-color="#C2D6D9"/></radialGradient>
 <filter id="b6" x="-50%" y="-50%" width="200%" height="200%"><feGaussianBlur stdDeviation="6"/></filter>
 <filter id="b14" x="-50%" y="-50%" width="200%" height="200%"><feGaussianBlur stdDeviation="14"/></filter>
 <filter id="b26" x="-60%" y="-60%" width="220%" height="220%"><feGaussianBlur stdDeviation="26"/></filter>
-<filter id="lift" x="-30%" y="-30%" width="160%" height="160%"><feDropShadow dx="-8" dy="14" stdDeviation="12" flood-color="#06382E" flood-opacity="0.38"/></filter>
+<filter id="lift" x="-30%" y="-30%" width="160%" height="160%"><feDropShadow dx="-8" dy="14" stdDeviation="12" flood-color="#063038" flood-opacity="0.38"/></filter>
 <clipPath id="clip"><path d="M520 248 C 668 248 760 372 760 548 C 760 708 664 812 528 812 C 392 812 300 712 300 560 C 300 380 384 248 520 248 Z"/></clipPath></defs><g><path d="M492 252 C 500 200 552 182 580 214 C 556 222 540 240 534 262 Z" fill="url(#crest)"/>
 <path d="M520 248 C 668 248 760 372 760 548 C 760 708 664 812 528 812 C 392 812 300 712 300 560 C 300 380 384 248 520 248 Z" fill="url(#body)"/>
 <g clip-path="url(#clip)">
 <ellipse cx="560" cy="644" rx="134" ry="152" fill="url(#belly)" filter="url(#b6)"/>
 <ellipse cx="430" cy="328" rx="150" ry="66" fill="#fff" opacity=".34" filter="url(#b26)" transform="rotate(-24 430 328)"/>
-<ellipse cx="462" cy="446" rx="74" ry="72" fill="#0A5445" opacity=".22" filter="url(#b14)"/>
+<ellipse cx="462" cy="446" rx="74" ry="72" fill="#0A4854" opacity=".22" filter="url(#b14)"/>
 <ellipse cx="394" cy="544" rx="30" ry="24" fill="#FF7F96" opacity=".78" filter="url(#b6)"/>
-<ellipse cx="322" cy="588" rx="54" ry="22" fill="#06382E" opacity=".34" filter="url(#b14)"/>
+<ellipse cx="322" cy="588" rx="54" ry="22" fill="#063038" opacity=".34" filter="url(#b14)"/>
 </g>
 <path d="M520 248 C 668 248 760 372 760 548 C 760 708 664 812 528 812 C 392 812 300 712 300 560 C 300 380 384 248 520 248 Z" fill="url(#rim)"/><path d="M520 248 C 668 248 760 372 760 548 C 760 708 664 812 528 812 C 392 812 300 712 300 560 C 300 380 384 248 520 248 Z" fill="url(#bounce)"/>
 <g filter="url(#lift)"><path d="M640 470 C 760 500 800 640 720 760 C 690 700 640 640 600 600 C 600 550 612 500 640 470 Z" fill="url(#wing)"/></g>
-<path d="M648 486 C 730 516 770 610 738 706" fill="none" stroke="#9BEBC2" stroke-width="8" stroke-linecap="round" opacity=".6"/>
-<path d="M636 560 C 676 600 700 650 712 704 M622 600 C 652 632 672 668 684 706" fill="none" stroke="#0A5445" stroke-width="6" stroke-linecap="round" opacity=".28"/>
+<path d="M648 486 C 730 516 770 610 738 706" fill="none" stroke="#9BEBEA" stroke-width="8" stroke-linecap="round" opacity=".6"/>
+<path d="M636 560 C 676 600 700 650 712 704 M622 600 C 652 632 672 668 684 706" fill="none" stroke="#0A4854" stroke-width="6" stroke-linecap="round" opacity=".28"/>
 <circle cx="456" cy="452" r="58" fill="url(#eye)"/><circle cx="468" cy="458" r="33" fill="#17222D"/><circle cx="481" cy="443" r="12" fill="#fff"/><circle cx="456" cy="473" r="5" fill="#fff" opacity=".6"/>
 <path d="M318 476 C 250 480 232 548 270 594 C 284 566 314 552 352 556 C 356 524 344 494 318 476 Z" fill="url(#beak)"/>
 <path d="M300 492 C 272 500 262 524 266 548" fill="none" stroke="#FFF6CF" stroke-width="9" stroke-linecap="round" opacity=".8"/>

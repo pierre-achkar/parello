@@ -1,0 +1,28 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="230 170 600 680" role="img" aria-label="Parello parrot, facing you"><defs>
+<radialGradient id="body" cx="0.36" cy="0.27" r="0.88"><stop offset="0" stop-color="#BDF7EA"/><stop offset="0.42" stop-color="#55CACF"/><stop offset="1" stop-color="#137184"/></radialGradient>
+<radialGradient id="rim" cx="0.40" cy="0.36" r="0.72"><stop offset="0.70" stop-color="#0A4854" stop-opacity="0"/><stop offset="1" stop-color="#0A4854" stop-opacity="0.60"/></radialGradient>
+<linearGradient id="bounce" x1="1" y1="0.9" x2="0.55" y2="0.6"><stop offset="0" stop-color="#BFE9FF" stop-opacity="0.55"/><stop offset="1" stop-color="#BFE9FF" stop-opacity="0"/></linearGradient>
+<radialGradient id="belly" cx="0.38" cy="0.28" r="0.85"><stop offset="0" stop-color="#F7FFFD"/><stop offset="1" stop-color="#B5E8E0"/></radialGradient>
+<linearGradient id="wing" x1="0.1" y1="0" x2="0.9" y2="1"><stop offset="0" stop-color="#4DC2CE"/><stop offset="1" stop-color="#0C5A6A"/></linearGradient>
+<linearGradient id="crest" x1="0" y1="0" x2="1" y2="1"><stop offset="0" stop-color="#3FB2C0"/><stop offset="1" stop-color="#126D7F"/></linearGradient>
+<radialGradient id="beak" cx="0.36" cy="0.28" r="0.95"><stop offset="0" stop-color="#FFE08A"/><stop offset="0.5" stop-color="#FFA530"/><stop offset="1" stop-color="#E0620A"/></radialGradient>
+<radialGradient id="eye" cx="0.4" cy="0.35" r="0.75"><stop offset="0.55" stop-color="#FFFFFF"/><stop offset="1" stop-color="#C2D6D9"/></radialGradient>
+<filter id="b6" x="-50%" y="-50%" width="200%" height="200%"><feGaussianBlur stdDeviation="6"/></filter>
+<filter id="b14" x="-50%" y="-50%" width="200%" height="200%"><feGaussianBlur stdDeviation="14"/></filter>
+<filter id="b26" x="-60%" y="-60%" width="220%" height="220%"><feGaussianBlur stdDeviation="26"/></filter>
+<filter id="lift" x="-30%" y="-30%" width="160%" height="160%"><feDropShadow dx="-8" dy="14" stdDeviation="12" flood-color="#063038" flood-opacity="0.38"/></filter>
+<clipPath id="clip"><path d="M530 248 C 680 248 765 380 765 550 C 765 712 670 812 530 812 C 390 812 295 712 295 550 C 295 380 380 248 530 248 Z"/></clipPath></defs><g><path d="M512 254 C 518 198 570 182 596 214 C 570 222 552 240 548 262 Z" fill="url(#crest)"/>
+<g filter="url(#lift)"><path d="M322 480 C 246 524 232 652 296 752 C 318 700 334 640 338 580 C 340 540 334 504 322 480 Z" fill="url(#wing)"/><path d="M738 480 C 814 524 828 652 764 752 C 742 700 726 640 722 580 C 720 540 726 504 738 480 Z" fill="url(#wing)"/></g>
+<path d="M530 248 C 680 248 765 380 765 550 C 765 712 670 812 530 812 C 390 812 295 712 295 550 C 295 380 380 248 530 248 Z" fill="url(#body)"/>
+<g clip-path="url(#clip)">
+<ellipse cx="530" cy="660" rx="150" ry="150" fill="url(#belly)" filter="url(#b6)"/>
+<ellipse cx="450" cy="330" rx="140" ry="60" fill="#fff" opacity=".34" filter="url(#b26)" transform="rotate(-20 450 330)"/>
+<ellipse cx="420" cy="572" rx="30" ry="22" fill="#FF7F96" opacity=".72" filter="url(#b6)"/>
+<ellipse cx="640" cy="572" rx="30" ry="22" fill="#FF7F96" opacity=".72" filter="url(#b6)"/>
+</g>
+<path d="M530 248 C 680 248 765 380 765 550 C 765 712 670 812 530 812 C 390 812 295 712 295 550 C 295 380 380 248 530 248 Z" fill="url(#rim)"/>
+<circle cx="450" cy="468" r="50" fill="url(#eye)"/><circle cx="456" cy="476" r="29" fill="#17222D"/><circle cx="467" cy="463" r="10" fill="#fff"/><circle cx="448" cy="490" r="4" fill="#fff" opacity=".6"/><circle cx="610" cy="468" r="50" fill="url(#eye)"/><circle cx="604" cy="476" r="29" fill="#17222D"/><circle cx="615" cy="463" r="10" fill="#fff"/><circle cx="596" cy="490" r="4" fill="#fff" opacity=".6"/>
+<path d="M530 512 C 566 512 584 536 578 566 C 572 596 552 614 530 626 C 508 614 488 596 482 566 C 476 536 494 512 530 512 Z" fill="url(#beak)"/>
+<path d="M506 530 C 496 542 494 558 498 572" fill="none" stroke="#FFF6CF" stroke-width="8" stroke-linecap="round" opacity=".8"/>
+
+</g></svg>

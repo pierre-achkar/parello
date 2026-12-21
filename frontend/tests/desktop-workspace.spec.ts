@@ -505,7 +505,7 @@ test("first-run speech download stays visible through setup and finishes on Home
   await page.goto("/?view=dictation");
   await expect(page).toHaveTitle("Parello");
   await expect(page.getByRole("heading", { name: "Set up offline speech" })).toBeVisible();
-  await expect(page.locator(".obmark .parello-mark")).toHaveAttribute("src", "/parello-parrot.svg");
+  await expect(page.locator(".obmark .parello-mark")).toHaveAttribute("src", "/parrot-side.svg");
   await expect(page.getByText("Parakeet TDT v3 · 2.5 GB")).toBeVisible();
   expect(downloads).toBe(0);
   await page.getByRole("button", { name: "Download Parakeet · 2.5 GB" }).click();

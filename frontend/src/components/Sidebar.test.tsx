@@ -12,7 +12,7 @@ it("shows the Parello wordmark and parrot mark", () => {
   expect(brand.getAttribute("title")).toBe("Parello");
   const mark = brand.querySelector(".parello-mark");
   expect(mark?.getAttribute("aria-hidden")).toBe("true");
-  expect(mark?.getAttribute("src")).toBe("/parello-parrot.svg");
+  expect(mark?.getAttribute("src")).toBe("/parrot-side.svg");
 });
 
 it("groups the main destinations, Tools, and footer settings", () => {

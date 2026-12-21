@@ -204,7 +204,7 @@
              font-weight: 600; font-size: 14px; color: var(--ink); background: var(--white);
              border: 1px solid var(--line); border-radius: var(--radius-pill); cursor: pointer;
              transition: border-color .15s ease, background-color .15s ease; }
-  .lp-stop:hover:not(:disabled) { border-color: #c7c7cc; background: var(--inset); }
+  .lp-stop:hover:not(:disabled) { border-color: #b6c6ca; background: var(--inset); }
   .lp-stop:disabled { opacity: .5; cursor: not-allowed; }
   .lp-stop .sq { width: 14px; height: 14px; border-radius: 3px; background: var(--rec); flex-shrink: 0; }
 
@@ -279,9 +279,9 @@
     border-radius: var(--radius-sm); color: var(--ink); background: var(--white); font: inherit; }
   .reader-version select:focus-visible { outline: none; border-color: var(--accent); box-shadow: var(--shadow-focus); }
   .reader-provenance { margin: 0 0 16px; overflow-wrap: anywhere; }
-  .shell:has([data-reader]) .sidebar { display: none; }
+
   .shell:has([data-reader]) > main { scrollbar-gutter: stable both-edges; }
-  .col.wide[data-reader] { max-width: 720px; }
+  .col.wide[data-reader] { max-width: none; width: min(100%, 1080px); padding: 42px clamp(24px, 6vw, 76px) 72px; }
   .reader-toolbar { display: flex; flex-wrap: wrap; align-items: center; gap: 9px; margin: -4px 0 18px; }
   .reader-toolbar > :last-child:not(.tabs) { margin-left: auto; }
   .reader-body { border-top: 1px solid var(--line); padding-top: 16px; }
@@ -412,7 +412,7 @@
                        background: var(--white); border: 1px solid var(--line); border-radius: var(--radius-pill);
                        box-shadow: var(--shadow-sm); cursor: pointer; text-align: left; font: inherit;
                        transition: border-color .15s ease, background-color .15s ease; }
-  .brief-status-row:hover { border-color: #c7c7cc; background: var(--inset); }
+  .brief-status-row:hover { border-color: #b6c6ca; background: var(--inset); }
   .brief-status-row .spinner { flex-shrink: 0; }
   .brief-status-text { font-size: 12.5px; color: var(--muted); overflow: hidden; text-overflow: ellipsis;
                         white-space: nowrap; }
@@ -462,7 +462,7 @@
 
 
   /* ---- grouped Mac lists: Dictation, Dictionary, Snippets, Transforms ---- */
-  .list-page { width: min(100%, 780px); margin: 0 auto; padding: 44px clamp(20px, 5vw, 36px) 72px; }
+  .list-page { width: min(100%, 1080px); margin: 0 auto; padding: 42px clamp(24px, 6vw, 76px) 72px; }
   .list-head { display: flex; align-items: flex-start; gap: 12px; }
   .list-head > div { flex: 1; min-width: 0; }
   .list-lede { margin: 5px 0 0; color: var(--muted); font-size: 14px; }
@@ -616,7 +616,7 @@
   border: 1px dashed var(--line); border-radius: 7px; color: var(--muted); font-size: 13px;
   transition: border-color 150ms ease-out, background 150ms ease-out; }
 .tnew__drop:hover:not(.is-disabled), .tnew__drop:focus-within, .tnew__drop.is-dragging {
-  border-color: var(--accent); background: var(--inset); }
+  border-color: var(--accent); }
 .tnew__drop.is-dragging { border-style: solid; }
 .tnew__fields { display: flex; flex-direction: column; gap: 8px; padding-top: 12px; border-top: 1px solid var(--line-soft); }
 .tfield { display: flex; align-items: center; gap: 8px; color: var(--muted); font-size: 13px; }

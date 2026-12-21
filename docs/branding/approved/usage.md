@@ -40,7 +40,7 @@ iconutil -c icns desktop/ParelloApp/Resources/AppIcon.iconset \
 ```
 
 The native build copies `AppIcon.icns` into the bundle and validates it. The
-frontend uses `parello-parrot.svg` (the parrot) in the sidebar and
+frontend uses `parrot-side.svg` (the parrot) in the sidebar and
 `favicon.svg` (the app icon) for browser tabs.
 
 ## Identity boundary

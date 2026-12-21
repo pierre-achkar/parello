@@ -63,12 +63,12 @@
   .back { display: inline-flex; align-items: center; justify-content: center; width: 30px; height: 30px;
           border-radius: var(--radius-pill); border: 1px solid var(--line); background: var(--white);
           color: var(--muted); cursor: pointer; flex-shrink: 0; }
-  .back:hover { color: var(--ink); border-color: #d4d4d8; }
+  .back:hover { color: var(--ink); border-color: #c6d3d6; }
   .iconbtn { width: 34px; height: 34px; border-radius: var(--radius-sm); border: 1px solid var(--line);
              background: var(--white); color: var(--muted); display: inline-flex; align-items: center;
              justify-content: center; cursor: pointer; flex-shrink: 0; padding: 0;
              transition: color .15s ease, border-color .15s ease, background-color .15s ease; }
-  .iconbtn:hover { color: var(--ink); border-color: #c7c7cc; background: var(--inset); }
+  .iconbtn:hover { color: var(--ink); border-color: #b6c6ca; background: var(--inset); }
 
   /* ---- generic controls ------------------------------------------------ */
   label { display: block; font-size: 12.5px; font-weight: 590; margin-bottom: 6px; }
@@ -103,7 +103,7 @@
   .btn:active:not(:disabled) { transform: scale(.985); }
   .btn:disabled { opacity: .35; cursor: not-allowed; }
   .btn.ghost { background: transparent; color: var(--muted); border: 1px solid var(--line); font-weight: 500; }
-  .btn.ghost:hover:not(:disabled) { color: var(--ink); border-color: #c7c7cc; background: var(--inset); }
+  .btn.ghost:hover:not(:disabled) { color: var(--ink); border-color: #b6c6ca; background: var(--inset); }
   .btn.danger:hover:not(:disabled) { color: var(--danger); border-color: var(--danger); background: var(--danger-soft); }
   .btn.sm { padding: 6px 11px; font-size: 12.5px; border-radius: var(--radius-sm); }
 

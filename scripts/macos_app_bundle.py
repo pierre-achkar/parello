@@ -43,7 +43,7 @@ def validate_bundle(bundle: Path) -> list[str]:
         else:
             if "<title>Parello</title>" not in frontend_html:
                 errors.append("Frontend page title must be Parello")
-    for asset in ("favicon.svg", "parello-parrot.svg"):
+    for asset in ("favicon.svg", "parrot-side.svg"):
         if not (frontend / asset).is_file():
             errors.append(f"Missing Parello frontend identity asset: Contents/Resources/frontend/{asset}")
     backend = resources / "backend" / "parello"

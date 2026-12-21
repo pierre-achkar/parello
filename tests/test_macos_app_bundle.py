@@ -27,7 +27,7 @@ def app_bundle(tmp_path: Path) -> Path:
     (resources / "AppIcon.icns").write_bytes(b"synthetic app icon")
     (resources / "frontend" / "index.html").write_text("<html><head><title>Parello</title></head><body><main>Parello</main></body></html>", encoding="utf-8")
     (resources / "frontend" / "favicon.svg").write_text("<svg/>", encoding="utf-8")
-    (resources / "frontend" / "parello-parrot.svg").write_text("<svg/>", encoding="utf-8")
+    (resources / "frontend" / "parrot-side.svg").write_text("<svg/>", encoding="utf-8")
     (resources / "frontend" / "assets" / "app.js").write_text("void 0;", encoding="utf-8")
     (resources / "frontend" / "assets" / "app.css").write_text("body { color: black; }", encoding="utf-8")
     for name in ("__init__.py", "cli/desktop.py", "api/routes/live.py", "core/audio.py"):
@@ -81,11 +81,11 @@ def test_reports_missing_browser_icon(app_bundle: Path) -> None:
 
 
 def test_reports_missing_small_workspace_mark(app_bundle: Path) -> None:
-    (app_bundle / "Contents/Resources/frontend/parello-parrot.svg").unlink()
+    (app_bundle / "Contents/Resources/frontend/parrot-side.svg").unlink()
 
     errors = validate_bundle(app_bundle)
 
-    assert any("parello-parrot.svg" in error.lower() for error in errors)
+    assert any("parrot-side.svg" in error.lower() for error in errors)
 
 
 def test_reports_missing_third_party_notices(app_bundle: Path) -> None:

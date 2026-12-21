@@ -19,7 +19,7 @@ const svg = (size: number, className: string | undefined, width: number, body: R
 
 export const Logo = ({ size = 22, className }: Props) => (
   <img
-    src="/parello-parrot.svg"
+    src="/parrot-side.svg"
     alt=""
     aria-hidden="true"
     width={size}

@@ -1,156 +1,394 @@
 /** Tools -> Templates: the one place brief templates are written. A template is a name and a prompt;
  *  its `##` headings are the sections of the brief. */
 
-import { useEffect, useState, type FormEvent } from "react";
+import { useEffect, useRef, useState } from "react";
 
 import { api } from "../api";
-import { Button } from "../components/ui/Button";
-import { Modal } from "../components/ui/Modal";
+import { ConfirmModal } from "../components/ui/ConfirmModal";
+import { toast } from "../components/ui/Toast";
+import { buildPrompt, parsePrompt } from "../templatePrompt";
 import type { BriefTemplate } from "../types";
 
-const STARTER_PROMPT = "Write a concise brief using only what was said in the transcript.\n\n## Summary\nExplain what the meeting was about and what came out of it.\n\n## Next steps\nList agreed actions with owners and due dates when stated.";
+const MAX_NAME = 60;
+const MAX_SECTIONS = 12;
+/** The row of a new template that is not stored yet. */
+const NEW = "";
+const COPY_SUFFIX = " (my version)";
 
 interface Props {
   /** Set when the screen was opened from a meeting's Brief tab. */
   fromMeeting?: boolean;
   onBack?: () => void;
-  /** A template created from a meeting is selected there, without generating. */
+  /** A template saved from a meeting is selected there, without generating. */
   onUse?: (id: string) => void;
 }
 
-const headings = (prompt: string) =>
-  Array.from(prompt.matchAll(/^ {0,3}#{1,6}[ \t]+(\S.*)$/gm), (m) => m[1].trim());
+interface Section { id: number; title: string; instruction: string }
+interface Draft { name: string; notes: string; sections: Section[] }
+
+function toDraft(name: string, prompt: string): Draft {
+  const { notes, sections } = parsePrompt(prompt);
+  return { name, notes, sections: sections.map((section, id) => ({ ...section, id })) };
+}
+
+const newDraft = () => toDraft("", "## Summary\n\n## Decisions\n\n## Action items");
+const isMine = (t: BriefTemplate) => !t.builtin || t.edited === true;
+const titlesOf = (prompt: string) => parsePrompt(prompt).sections.map((s) => s.title);
+
+/** A `#` line typed into the extra instructions must not turn into a section. Untouched notes stay as stored. */
+function compose(draft: Draft, stored: Draft): string {
+  const notes = draft.notes === stored.notes ? draft.notes : draft.notes.replace(/^[ \t]*#+[ \t]*/gm, "");
+  return buildPrompt({ notes, sections: draft.sections });
+}
 
 export function Templates({ fromMeeting = false, onBack, onUse }: Props) {
   const [templates, setTemplates] = useState<BriefTemplate[]>([]);
+  const [loading, setLoading] = useState(true);
   const [loadError, setLoadError] = useState("");
-  const [editing, setEditing] = useState<BriefTemplate | "new" | null>(null);
-  const [name, setName] = useState("");
-  const [prompt, setPrompt] = useState("");
+  /** The row shown on the right; null until the list has loaded. */
+  const [viewedId, setViewedId] = useState<string | null>(null);
+  const [draft, setDraft] = useState<Draft | null>(null);
+  const [fresh, setFresh] = useState("");
+  const [busy, setBusy] = useState(false);
   const [error, setError] = useState("");
-  const [saving, setSaving] = useState(false);
-  const [removing, setRemoving] = useState(false);
+  const [discarding, setDiscarding] = useState<(() => void) | null>(null);
+  const [deleting, setDeleting] = useState(false);
+  const [deleteError, setDeleteError] = useState("");
+  const root = useRef<HTMLDivElement>(null);
+  /** Selector of the control that takes the keyboard after the next render. */
+  const focus = useRef("");
+  const nextSection = useRef(100);
 
-  const load = () => api.listBriefTemplates()
-    .then((r) => { setTemplates(r.templates); setLoadError(""); })
-    .catch((err: Error) => setLoadError(err.message));
-  useEffect(() => { void load(); }, []);
+  useEffect(() => {
+    if (!focus.current || busy) return;
+    root.current?.querySelector<HTMLElement>(focus.current)?.focus();
+    focus.current = "";
+  });
 
-  const changed = () => { void load(); window.dispatchEvent(new Event("brief-templates-changed")); };
-  const open = (template: BriefTemplate | "new") => {
-    setEditing(template);
-    setName(template === "new" ? "" : template.name);
-    setPrompt(template === "new" ? STARTER_PROMPT : template.prompt);
+  function load() {
+    setLoading(true);
+    setLoadError("");
+    api.listBriefTemplates().then((r) => {
+      setTemplates(r.templates);
+      // A new template typed while the list was unavailable stays open.
+      setViewedId((current) => current ?? (r.templates.find((t) => !isMine(t)) ?? r.templates[0])?.id ?? null);
+      setLoading(false);
+    }).catch((reason: Error) => { setLoadError(reason.message); setLoading(false); });
+  }
+  useEffect(load, []);
+
+  const viewed = templates.find((t) => t.id === viewedId) ?? null;
+  const isNew = viewedId === NEW;
+  const stored = viewed ? toDraft(viewed.name, viewed.prompt) : newDraft();
+  const form = draft ?? (viewed ? stored : null);
+  const readOnly = viewed !== null && !isMine(viewed);
+  const dirty = draft !== null && (draft.name !== stored.name || compose(draft, stored) !== compose(stored, stored));
+  const titled = form?.sections.filter((s) => s.title.trim()).length ?? 0;
+  // A section without a title is left out of the prompt, so its hidden text would go with it.
+  const untitled = form?.sections.findIndex((s) => !s.title.trim() && s.instruction) ?? -1;
+  const cantSave = busy || !dirty || untitled >= 0 || !form?.name.trim() || !(titled || form.notes.trim());
+  const mine = templates.filter(isMine);
+  const builtins = templates.filter((t) => !isMine(t));
+
+  function unlessDirty(action: () => void) {
+    if (dirty) setDiscarding(() => action);
+    else action();
+  }
+
+  function view(id: string) {
+    setViewedId(id);
+    setDraft(id === NEW ? newDraft() : null);
     setError("");
-  };
-  const close = () => { setEditing(null); setRemoving(false); setError(""); };
-  const template = editing === "new" ? null : editing;
+  }
 
-  async function save(event: FormEvent) {
-    event.preventDefault();
-    if (!name.trim() || !prompt.trim()) { setError("Enter a template name and a prompt."); return; }
-    setSaving(true);
+  function edit(change: Partial<Draft>) {
+    if (!form) return;
+    setDraft({ ...form, ...change });
+    setError("");
+  }
+
+  const sectionControl = (id: number, control: string) => `[data-section="${id}"] ${control}`;
+
+  function move(from: number, to: number) {
+    const sections = [...form!.sections];
+    const [section] = sections.splice(from, 1);
+    sections.splice(to, 0, section);
+    edit({ sections });
+    // At an end the pressed direction is off, so the other one takes the keyboard.
+    const up = to === 0 ? false : to === sections.length - 1 ? true : to < from;
+    focus.current = sectionControl(section.id, `[aria-label="Move ${up ? "up" : "down"}"]`);
+  }
+
+  function removeSection(index: number) {
+    const sections = form!.sections.filter((_, i) => i !== index);
+    edit({ sections });
+    const next = sections[index] ?? sections[index - 1];
+    focus.current = next ? sectionControl(next.id, "input") : ".ed-add";
+  }
+
+  function addSection() {
+    const id = nextSection.current++;
+    edit({ sections: [...form!.sections, { id, title: "", instruction: "" }] });
+    focus.current = sectionControl(id, "input");
+  }
+
+  function keep(template: BriefTemplate) {
+    setTemplates((current) => current.some((t) => t.id === template.id)
+      ? current.map((t) => t.id === template.id ? template : t) : [...current, template]);
+    window.dispatchEvent(new Event("brief-templates-changed"));
+  }
+
+  /** A save or copy: rows wait, and a failure leaves what was typed. */
+  async function change(request: () => Promise<BriefTemplate>, button: string, next: string, done: string) {
+    setBusy(true);
+    setError("");
     try {
-      if (template) await api.updateBriefTemplate(template.id, name, prompt);
-      else {
-        const created = await api.addBriefTemplate(name, prompt);
-        if (fromMeeting && onUse) { changed(); onUse(created.id); return; }
-      }
-      close();
-      changed();
-    } catch (err) {
-      setError((err as Error).message);
+      const result = await request();
+      keep(result);
+      setViewedId(result.id);
+      setDraft(null);
+      setFresh(result.id);
+      focus.current = next;
+      toast(done);
+      return result;
+    } catch (reason) {
+      setError((reason as Error).message);
+      focus.current = button;
+      return null;
     } finally {
-      setSaving(false);
+      setBusy(false);
     }
   }
 
+  async function save() {
+    if (!form || cantSave) return;
+    const name = form.name.trim();
+    const prompt = compose(form, stored);
+    const saved = await change(
+      () => viewed ? api.updateBriefTemplate(viewed.id, name, prompt) : api.addBriefTemplate(name, prompt),
+      "#template-save", '.tp-list [aria-pressed="true"]', "Template saved");
+    if (saved && fromMeeting) onUse?.(saved.id);
+  }
+
+  const duplicate = (template: BriefTemplate) => void change(
+    () => api.addBriefTemplate(template.name.slice(0, MAX_NAME - COPY_SUFFIX.length) + COPY_SUFFIX, template.prompt),
+    "#template-duplicate", ".rw-detail__name", "Copied to your templates");
+
+  /** An edited built-in is not removed: it goes back to its original. */
   async function remove() {
-    if (!template) return;
-    setSaving(true);
+    if (!viewed) return;
+    setBusy(true);
+    setDeleteError("");
     try {
-      await api.deleteBriefTemplate(template.id);
-      close();
-      changed();
-    } catch (err) {
-      setRemoving(false);
-      setError((err as Error).message);
+      if (viewed.builtin) {
+        keep(await api.updateBriefTemplate(viewed.id, viewed.default_name!, viewed.default_prompt!));
+        view(viewed.id);
+      } else {
+        await api.deleteBriefTemplate(viewed.id);
+        setTemplates((current) => current.filter((t) => t.id !== viewed.id));
+        window.dispatchEvent(new Event("brief-templates-changed"));
+        const next = builtins[0] ?? mine.find((t) => t.id !== viewed.id);
+        setViewedId(next?.id ?? null);
+        setDraft(null);
+        setError("");
+      }
+      setDeleting(false);
+      focus.current = '.tp-list [aria-pressed="true"]';
+      toast("Template deleted");
+    } catch (reason) {
+      setDeleteError((reason as Error).message);
     } finally {
-      setSaving(false);
+      setBusy(false);
     }
   }
 
-  const group = (title: string, items: BriefTemplate[], empty?: string) => (
-    <>
-      <h2 className="list-heading">{title}</h2>
-      <ul className="list-group" aria-label={title}>
-        {items.length === 0 && empty ? <li className="list-empty"><p>{empty}</p></li> : items.map((t) => (
-          <li className="list-row" key={t.id}>
-            <div className="list-grow">
-              <div className="list-title">{t.name}</div>
-              <div className="list-sub">{headings(t.prompt).join(" · ") || t.prompt.split("\n")[0]}</div>
-            </div>
-            <button type="button" className="list-btn is-plain" aria-label={`Edit ${t.name}`}
-                    onClick={() => open(t)}>Edit</button>
-          </li>
-        ))}
-      </ul>
-    </>
+  const row = (t: BriefTemplate) => (
+    <button key={t.id} type="button" className={`list-row${fresh === t.id ? " is-new-row" : ""}`}
+            aria-pressed={viewedId === t.id} disabled={busy}
+            onClick={() => { if (t.id !== viewedId) unlessDirty(() => view(t.id)); }}>
+      <span className="list-grow">
+        <span className="list-title">{t.name}</span>
+        <span className="list-sub">{titlesOf(t.prompt).join(" · ") || "No sections yet"}</span>
+      </span>
+    </button>
   );
 
   return (
-    <div className="list-page">
-      {fromMeeting && <button type="button" className="list-btn is-plain" onClick={onBack}>‹ Back to Brief</button>}
+    <div className="list-page" ref={root}>
+      {fromMeeting && (
+        <button type="button" className="list-btn is-plain back-to-brief" disabled={busy}
+                onClick={() => unlessDirty(() => onBack?.())}>‹ Back to Brief</button>
+      )}
       <div className="list-head">
         <div>
           <h1>Templates</h1>
           <p className="list-lede">Choose what goes into your meeting briefs.</p>
         </div>
-        <button type="button" className="list-btn is-primary" onClick={() => open("new")}>New template</button>
+        <button className="list-btn is-primary" type="button" disabled={loading || busy}
+                onClick={() => {
+                  if (isNew) root.current?.querySelector<HTMLElement>(".rw-detail__name")?.focus();
+                  else unlessDirty(() => { view(NEW); focus.current = ".rw-detail__name"; });
+                }}>
+          <svg aria-hidden="true" width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2.2" strokeLinecap="round"><path d="M12 5v14M5 12h14" /></svg>
+          New template
+        </button>
       </div>
-      {loadError && <p className="list-caption is-error" role="alert">{loadError}</p>}
-      {group("Your templates", templates.filter((t) => !t.builtin), "No custom templates yet.")}
-      {group("Built in", templates.filter((t) => t.builtin))}
 
-      <Modal open={editing !== null} size="compact" title={template ? "Edit template" : "New template"} onClose={close}>
-        <form className="list-editor" onSubmit={(event) => void save(event)} noValidate>
-          <div>
-            <label htmlFor="template-name">Template name</label>
-            <input id="template-name" data-autofocus type="text" maxLength={60} value={name}
-                   onChange={(e) => { setName(e.target.value); setError(""); }} />
-          </div>
-          <div>
-            <label htmlFor="template-prompt">Prompt</label>
-            <textarea id="template-prompt" rows={11} value={prompt} aria-describedby="template-prompt-help"
-                      onChange={(e) => { setPrompt(e.target.value); setError(""); }} />
-            <p id="template-prompt-help" className="list-caption">
-              Describe the brief you want. Use ## for section headings.
-            </p>
-          </div>
-          {error && <p className="list-caption is-error" role="alert">{error}</p>}
-          {removing && (
-            <p className="list-caption">
-              “{template?.name}” will be removed. Briefs already generated with it will stay as they are.
-            </p>
-          )}
-          <div className="list-editor-actions">
-            {template?.builtin && (
-              <Button variant="ghost" onClick={() => {
-                setName(template.default_name ?? template.name);
-                setPrompt(template.default_prompt ?? template.prompt);
-                setError("");
-              }}>Restore default</Button>
+      {loadError && (
+        <p className="list-caption is-error" role="alert">
+          {loadError}{" "}
+          <button className="list-btn is-plain" type="button" onClick={load}>Retry</button>
+        </p>
+      )}
+      {error && <p className="list-caption is-error" role="alert">{error}</p>}
+      {loading && !templates.length && !draft ? (
+        <div className="list-group list-loading" role="status" aria-label="Loading your templates">
+          <span /><span /><span />
+        </div>
+      ) : (
+        <div className="rw-split tp-split">
+          <div className="tool-card rw-list tp-list">
+            <div className="rw-list__head">Your templates</div>
+            {(mine.length > 0 || isNew) && (
+              <div aria-label="Your templates" className="list-group" role="group">
+                {mine.map(row)}
+                {isNew && draft && (
+                  <button type="button" className="list-row" aria-pressed="true">
+                    <span className="list-grow">
+                      <span className="list-title">{draft.name || "Untitled template"}</span>
+                      <span className="list-sub">{draft.sections.map((s) => s.title.trim()).filter(Boolean).join(" · ") || "No sections yet"}</span>
+                    </span>
+                  </button>
+                )}
+              </div>
             )}
-            {template && !template.builtin && (removing
-              ? <Button variant="outline" className="danger" disabled={saving} onClick={() => void remove()}>Remove template</Button>
-              : <Button variant="outline" className="danger" onClick={() => setRemoving(true)}>Remove</Button>)}
-            <Button variant="ghost" onClick={close} disabled={saving}>Cancel</Button>
-            <Button variant="primary" type="submit" disabled={saving}>
-              {!template && fromMeeting ? "Save and use" : "Save template"}
-            </Button>
+            {!loadError && mine.length === 0 && !isNew && (
+              <p className="tp-empty">None yet. Duplicate a built-in one or start a new template.</p>
+            )}
+            <div className="rw-list__head tp-list__sep">Built in</div>
+            <div aria-label="Built-in templates" className="list-group" role="group">{builtins.map(row)}</div>
           </div>
-        </form>
-      </Modal>
+
+          {form && (
+            <section aria-label={form.name || "New template"} className="tool-card rw-detail tp-detail">
+              <header className="rw-detail__head">
+                <div className="list-grow">
+                  {readOnly ? <h2 className="rw-detail__title">{form.name}</h2> : (
+                    <input aria-label="Template name" className="rw-detail__name" maxLength={MAX_NAME}
+                           placeholder="Name this template" value={form.name} readOnly={busy}
+                           onChange={(e) => edit({ name: e.target.value })} />
+                  )}
+                  <p className="rw-detail__meta">
+                    <span className="rw-dot" />
+                    {readOnly ? "Built in" : "Your template"} · {titled} {titled === 1 ? "section" : "sections"}
+                  </p>
+                </div>
+                <div className="rw-detail__acts">
+                  {viewed && readOnly ? (
+                    <button id="template-duplicate" className="list-btn" type="button" disabled={busy}
+                            onClick={() => unlessDirty(() => duplicate(viewed))}>
+                      <svg aria-hidden="true" width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.9" strokeLinecap="round" strokeLinejoin="round"><rect x="8" y="8" width="12" height="12" rx="2" /><path d="M16 8V6a2 2 0 0 0-2-2H6a2 2 0 0 0-2 2v8a2 2 0 0 0 2 2h2" /></svg>
+                      Duplicate and edit
+                    </button>
+                  ) : (
+                    <>
+                      {viewed && (
+                        <button aria-label="Delete template" title="Delete template" className="list-btn is-icon" type="button"
+                                disabled={busy} onClick={() => { setDeleteError(""); setDeleting(true); }}>
+                          <svg aria-hidden="true" width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.8" strokeLinecap="round" strokeLinejoin="round"><path d="M4 7h16M10 11v6M14 11v6M6 7l1 12a2 2 0 0 0 2 2h6a2 2 0 0 0 2-2l1-12M9 7V4h6v3" /></svg>
+                        </button>
+                      )}
+                      {dirty && (
+                        <button className="list-btn" type="button" disabled={busy}
+                                onClick={() => { view(viewedId!); focus.current = ".rw-detail__name"; }}>Discard</button>
+                      )}
+                      <button id="template-save" className="list-btn is-primary" type="button" disabled={cantSave}
+                              onClick={() => void save()}>{fromMeeting ? "Save and use" : "Save"}</button>
+                    </>
+                  )}
+                </div>
+              </header>
+              <div className="rw-detail__body">
+                <div className="tp-label-row">
+                  <span className="rw-label">Sections</span>
+                  <span className="tp-hint">Each section becomes a heading in the brief.</span>
+                </div>
+                {readOnly ? (
+                  <ol className="tp-secs">
+                    {form.sections.map((s, i) => (
+                      <li key={s.id}>
+                        <span className="ed-num">{i + 1}</span>
+                        <span>{s.title}</span>
+                      </li>
+                    ))}
+                  </ol>
+                ) : (
+                  <>
+                    <ol className="ed-sections">
+                      {form.sections.map((s, i) => (
+                        <li className="ed-sec" key={s.id} data-section={s.id}>
+                          <span className="grip">
+                            <svg aria-hidden="true" width="14" height="14" viewBox="0 0 24 24" fill="currentColor"><circle cx="9" cy="6" r="1.5" /><circle cx="15" cy="6" r="1.5" /><circle cx="9" cy="12" r="1.5" /><circle cx="15" cy="12" r="1.5" /><circle cx="9" cy="18" r="1.5" /><circle cx="15" cy="18" r="1.5" /></svg>
+                          </span>
+                          <span className="ed-num">{i + 1}</span>
+                          <input className="ed-input" aria-label="Section title" placeholder="Section title" value={s.title} readOnly={busy}
+                                 onChange={(e) => edit({ sections: form.sections.map((other) => other.id === s.id ? { ...other, title: e.target.value } : other) })} />
+                          <button className="ed-mini" type="button" aria-label="Move up" disabled={busy || i === 0} onClick={() => move(i, i - 1)}>
+                            <svg aria-hidden="true" width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round"><path d="m6 15 6-6 6 6" /></svg>
+                          </button>
+                          <button className="ed-mini" type="button" aria-label="Move down" disabled={busy || i === form.sections.length - 1} onClick={() => move(i, i + 1)}>
+                            <svg aria-hidden="true" width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round"><path d="m6 9 6 6 6-6" /></svg>
+                          </button>
+                          <button className="ed-mini is-danger" type="button" aria-label="Remove section" disabled={busy} onClick={() => removeSection(i)}>
+                            <svg aria-hidden="true" width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round"><path d="M6 6l12 12M18 6 6 18" /></svg>
+                          </button>
+                        </li>
+                      ))}
+                    </ol>
+                    <button className="ed-add" type="button" disabled={busy || form.sections.length >= MAX_SECTIONS} onClick={addSection}>
+                      <svg aria-hidden="true" width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round"><path d="M12 5v14M5 12h14" /></svg>
+                      Add section
+                    </button>
+                    {untitled >= 0 && (
+                      <p className="list-caption is-error" role="alert">
+                        Section {untitled + 1} needs a title, or its hidden instructions would be lost. Name it or remove it.
+                      </p>
+                    )}
+                  </>
+                )}
+                <div className="tp-extra">
+                  <label className="rw-label tp-extra__label" htmlFor={readOnly ? undefined : "tpl-notes"}>
+                    Extra instructions <span className="tp-hint">optional</span>
+                  </label>
+                  {readOnly ? (
+                    <p className="tp-none">{form.notes || "None. Parello writes each section from the transcript."}</p>
+                  ) : (
+                    <textarea className="ed-textarea" id="tpl-notes" rows={3} readOnly={busy} value={form.notes}
+                              placeholder="For example: Keep it under 200 words. Write action items as tasks with an owner."
+                              onChange={(e) => edit({ notes: e.target.value })} />
+                  )}
+                  <p className="list-caption">
+                    {readOnly
+                      ? "Built-in templates can’t be changed. Duplicate this one to make your own version."
+                      : "Parello follows these instructions when it writes the brief."}
+                  </p>
+                </div>
+              </div>
+            </section>
+          )}
+        </div>
+      )}
+
+      <ConfirmModal open={discarding !== null} title="Discard your changes?" confirmLabel="Discard"
+                    onCancel={() => setDiscarding(null)}
+                    onConfirm={() => { discarding?.(); setDiscarding(null); }}>
+        Your changes to this template have not been saved.
+      </ConfirmModal>
+      <ConfirmModal open={deleting} title="Delete this template?" confirmLabel="Delete" busy={busy} error={deleteError}
+                    onCancel={() => { if (!busy) setDeleting(false); }} onConfirm={() => void remove()}>
+        “{viewed?.name}” will be removed.
+        <span className="sub">Briefs you already made with it stay as they are.</span>
+      </ConfirmModal>
     </div>
   );
 }

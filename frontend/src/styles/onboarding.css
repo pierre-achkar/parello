@@ -1,5 +1,6 @@
 /* Parello onboarding: five steps, built on the app's own tokens */
-.on { position: fixed; inset: 0; display: flex; flex-direction: column; background: var(--flow-window); color: var(--ink); font-family: var(--font); font-size: 14px; line-height: 20px; }
+/* not .ln: the transcript marks its playing line "ln on" */
+.on:not(.ln) { position: fixed; inset: 0; display: flex; flex-direction: column; background: var(--flow-window); color: var(--ink); font-family: var(--font); font-size: 14px; line-height: 20px; }
 .on-top { display: flex; align-items: center; justify-content: space-between; gap: 16px; min-height: 64px; padding: 16px 28px; }
 .on-back { min-width: 92px; min-height: 36px; padding: 0 10px; border: 0; border-radius: var(--radius-sm); background: none; color: var(--muted); font: 500 13px/1 var(--font); text-align: left; cursor: pointer; }
 .on-back:hover { background: var(--inset); color: var(--ink); }
@@ -112,7 +113,8 @@
 .on-again:focus-visible { outline: 2px solid var(--focus); outline-offset: 2px; }
 
 /* Leaving the tour: Parello hops, then flies into the sidebar logo while Home fades in underneath */
-.on { z-index: 2; }
+/* not .ln: the transcript marks its playing line "ln on" */
+.on:not(.ln) { z-index: 2; }
 .on-home { position: fixed; inset: 0; z-index: 1; overflow: auto; animation: on-home-in .6s cubic-bezier(.2, .8, .2, 1) .35s both; }
 @keyframes on-home-in { from { opacity: 0; transform: scale(.985); } }
 .on.is-leaving { pointer-events: none; animation: on-leave .5s cubic-bezier(.4, 0, .2, 1) .3s forwards; }

@@ -239,6 +239,13 @@ async function installFixtures(page: Page, setupVersion = 1, options: {
   });
 }
 
+/** From the welcome step to Home, without dictation. */
+async function leaveTour(page: Page) {
+  await page.getByRole("button", { name: "Skip dictation for now" }).click();
+  await page.getByRole("button", { name: "Skip", exact: true }).click();
+  await page.getByRole("button", { name: "Open Parello" }).click();
+}
+
 test("Home is the workspace start while navigation, legacy routes, and browser history keep working", async ({ page }, testInfo) => {
   await installFixtures(page);
 
@@ -321,14 +328,24 @@ test("permission denial keeps navigation and file transcription available", asyn
   await page.setViewportSize({ width: 720, height: 540 });
   await page.emulateMedia({ colorScheme: "dark", reducedMotion: "reduce" });
   await page.goto("/");
-  await expect(page.getByText("Ready on this Mac")).toBeVisible();
-  await expect(page.getByRole("heading", { name: "Set up offline speech" })).toBeFocused();
-  await expect(page.getByRole("button", { name: "Open Parello" })).toBeInViewport();
+  await expect(page.getByRole("heading", { name: "Hi, I'm Parello." })).toBeFocused();
+  await expect(page.getByRole("button", { name: "Let's get started" })).toBeInViewport();
   await page.screenshot({ path: testInfo.outputPath("setup-narrow-dark.png") });
   await page.emulateMedia({ colorScheme: "light" });
   await expect(page.locator("html")).toHaveAttribute("data-color-scheme", "light");
   await page.screenshot({ path: testInfo.outputPath("setup-narrow-light.png") });
-  await page.getByRole("button", { name: "Open Parello" }).click();
+  // The tour works by keyboard alone, and speaker labels stay off when they are switched off.
+  await page.keyboard.press("Tab");
+  await page.keyboard.press("Enter");
+  await expect(page.getByRole("heading", { name: "Teach me to listen" })).toBeFocused();
+  await page.keyboard.press("Tab");
+  await page.keyboard.press("Space");
+  await expect(page.getByRole("checkbox", { name: /Speaker labels/ })).not.toBeChecked();
+  await page.keyboard.press("Tab");
+  await page.keyboard.press("Enter");
+  await expect(page.getByRole("heading", { name: "Let me hear you" })).toBeFocused();
+  await expect(page.getByRole("button", { name: "Continue" })).toBeDisabled();
+  await leaveTour(page);
   await expect(page.getByRole("heading", { name: /Good (morning|afternoon|evening)/ })).toBeVisible();
   await expect(page.locator(".home-setup")).toHaveCount(1);
   await expect(page.getByText("Speaker labels are optional.")).toBeVisible();
@@ -544,12 +561,22 @@ test("first-run speech download stays visible through setup and finishes on Home
 
   await page.goto("/?view=dictation");
   await expect(page).toHaveTitle("Parello");
-  await expect(page.getByRole("heading", { name: "Set up offline speech" })).toBeVisible();
-  await expect(page.locator(".obmark .parello-mark")).toHaveAttribute("src", "/parrot-side.svg");
-  await expect(page.getByText("Parakeet TDT v3 · 2.5 GB")).toBeVisible();
+  await expect(page.getByRole("heading", { name: "Hi, I'm Parello." })).toBeVisible();
   expect(downloads).toBe(0);
-  await page.getByRole("button", { name: "Download Parakeet · 2.5 GB" }).click();
+  await page.getByRole("button", { name: "Let's get started" }).click();
+  await expect(page.getByText("1.3 of 2.5 GB")).toBeVisible();
+  await page.reload();
+  await expect(page.getByText("1.3 of 2.5 GB")).toBeVisible();
+  await page.getByRole("button", { name: "Continue in the background" }).click();
+  await page.getByRole("button", { name: "Continue" }).click();
+  await expect(page.getByText(/still downloading/)).toBeVisible();
+  await page.reload();
+  await expect(page.getByRole("heading", { name: "Now say something" })).toBeVisible();
+  await page.getByRole("button", { name: "Skip", exact: true }).click();
+  await page.getByRole("button", { name: "Skip", exact: true }).click();
+  await page.getByRole("button", { name: "Open Parello" }).click();
   await expect(page.getByRole("heading", { name: /^Good / })).toBeVisible();
+  await expect(page).toHaveURL(/\?view=home$/);
   await expect(page.getByRole("button", { name: "View download" })).toBeVisible();
   await expect(page.getByRole("progressbar", { name: "Downloading Parakeet" })).toHaveAttribute("value", "0.5");
   await expect(page.locator(".home-setup")).toHaveCount(1);
@@ -560,7 +587,7 @@ test("first-run speech download stays visible through setup and finishes on Home
   expect(downloads).toBe(1);
 });
 
-test("first-run setup offers Local AI unticked and downloads it only when included", async ({ page }) => {
+test("first-run setup offers Local AI switched off and downloads it only when switched on", async ({ page }) => {
   let speechDone = false;
   await installFixtures(page, 0, { speechReady: () => speechDone, localAi: true });
   const installs: unknown[] = [];
@@ -582,22 +609,46 @@ test("first-run setup offers Local AI unticked and downloads it only when includ
   });
 
   await page.goto("/?view=dictation");
-  await expect(page.getByRole("heading", { name: "Set up offline speech" })).toBeVisible();
-  const title = "Local AI · Gemma 4 E4B · 9.5 GB";
-  await expect(page.getByText(title, { exact: true })).toBeVisible();
-  await expect(page.getByText("Optional. Polishes transcripts and writes briefs, on this Mac.")).toBeVisible();
-  await expect(page.getByText("Not downloaded").first()).toBeVisible();
-  const include = page.getByRole("checkbox", { name: `Include ${title}` });
-  await expect(include).not.toBeChecked();
-  await page.screenshot({ path: "/private/tmp/claude-501/s/223200289649/scratchpad/setup-local-ai.png" });
-
-  await include.check();
+  await page.getByRole("button", { name: "Let's get started" }).click();
+  const localAi = page.getByRole("checkbox", { name: /Local AI for briefs · 9\.5 GB/ });
+  await expect(localAi).toBeEnabled();
+  await expect(localAi).not.toBeChecked();
+  expect(installs).toEqual([]);
+  await localAi.click();
+  await expect(page.getByText("Downloading… 50%")).toBeVisible();
+  await expect(localAi).toBeChecked();
   speechDone = true;
-  await page.getByRole("button", { name: "Download models" }).click();
+  await page.getByRole("button", { name: "Continue", exact: true }).click();
+  await page.getByRole("button", { name: "Continue", exact: true }).click();
+  await page.getByRole("button", { name: "Skip", exact: true }).click();
+  await page.getByRole("button", { name: "Skip", exact: true }).click();
+  await page.getByRole("button", { name: "Open Parello" }).click();
   await expect(page.getByRole("heading", { name: /^Good / })).toBeVisible();
   await expect(page.getByText("Downloading Local AI… 50%")).toBeVisible();
   expect(installs).toEqual([{ model: "gemma4:e4b" }]);
-  await page.screenshot({ path: "/private/tmp/claude-501/s/223200289649/scratchpad/setup-local-ai-downloading.png" });
+});
+
+test("only people who never finished setup see the tour, and it flies into Home", async ({ browser }) => {
+  for (const setupVersion of [0, 1]) {
+    const context = await browser.newContext({ reducedMotion: "no-preference" });
+    const page = await context.newPage();
+    await installFixtures(page, setupVersion, { speechReady: () => true });
+    // An unfinished step must not bring the tour back for somebody who has finished setup.
+    await page.addInitScript(() => sessionStorage.setItem("parello.tour", "6"));
+    await page.goto("/");
+    if (setupVersion === 0) {
+      let saves = 0;
+      page.on("request", (request) => { if (request.method() === "POST" && request.url().endsWith("/api/dictation-preferences")) saves++; });
+      await page.getByRole("button", { name: "Open Parello" }).click();
+      await expect(page.locator(".on-travel")).toBeVisible();
+      await expect(page.locator(".on-home")).toBeVisible();
+      await expect(page.getByRole("dialog")).toHaveCount(0);
+      expect(saves).toBe(1);
+    }
+    await expect(page.getByRole("heading", { name: /^Good / })).toBeVisible();
+    await expect(page.locator(".on, .on-home, .on-travel")).toHaveCount(0);
+    await context.close();
+  }
 });
 
 test("shortcut practice only shows results for the focused field and can be skipped mid-hold", async ({ page }) => {
@@ -628,6 +679,21 @@ test("shortcut practice only shows results for the focused field and can be skip
 
   await page.emulateMedia({ reducedMotion: "reduce" });
   await page.goto("/");
+  const actions = () => page.evaluate(() => Reflect.get(window, "practiceTestActions") as { type: string; armId: string }[]);
+  await page.getByRole("button", { name: "Let's get started" }).click();
+  await page.getByRole("button", { name: "Continue" }).click();
+  await page.getByRole("button", { name: "Continue" }).click();
+  await expect(page.getByRole("textbox", { name: "Practice dictation" })).toBeFocused();
+  await expect(page.locator(".on-listen")).toHaveText("Hold Right Option");
+  const tourArm = (await actions()).at(-1)!.armId;
+  await page.evaluate((id) => {
+    window.dispatchEvent(new CustomEvent("parello:practice-result", { detail: { armId: id, text: "My first words." } }));
+  }, tourArm);
+  await expect(page.getByText("My first words.")).toBeVisible();
+  await page.getByRole("button", { name: "Sounds right" }).click();
+  await expect.poll(async () => (await actions()).at(-1)).toEqual({ type: "practice.disarm", armId: tourArm });
+  await page.evaluate(() => { (Reflect.get(window, "practiceTestActions") as unknown[]).length = 0; });
+  await page.getByRole("button", { name: "Skip", exact: true }).click();
   await page.getByRole("button", { name: "Open Parello" }).click();
   await expect(page.getByRole("alert")).toHaveText("Setup could not be saved.");
   rejectFinish = false;
@@ -638,7 +704,6 @@ test("shortcut practice only shows results for the focused field and can be skip
   await change.click();
   await expect(page.getByRole("dialog", { name: "Change dictation shortcut" })).toBeVisible();
   const field = page.getByRole("textbox", { name: "Practice dictation" });
-  const actions = () => page.evaluate(() => Reflect.get(window, "practiceTestActions") as { type: string; armId: string }[]);
   expect(await actions()).toEqual([]);
   await field.focus();
   await expect(page.getByText("Hold Right Option to practise.")).toBeVisible();

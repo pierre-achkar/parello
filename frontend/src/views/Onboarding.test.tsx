@@ -6,9 +6,9 @@ import { api } from "../api";
 import { overview, row } from "../components/modelsFixture";
 import { useLocalAiSetup } from "../hooks/useLocalAiSetup";
 import { useSpeechSetup } from "../hooks/useSpeechSetup";
-import type { NativeWorkspaceSnapshot } from "../dictation/types";
 import type { DictationCapabilities, LocalModelCheck, LocalModelInstall } from "../types";
 import { DictationSetup, Onboarding, type DictationSetupProps, type OnboardingProps } from "./Onboarding";
+import { snap } from "./snapshotFixture";
 
 afterEach(() => { cleanup(); vi.restoreAllMocks(); });
 
@@ -17,10 +17,6 @@ const ready: DictationCapabilities = {
   cleanup: { status: "unavailable", model: "qwen3.5:4b", size_bytes: null, context_length: null, error: null, latency_profile: null, memory_profile: null },
 };
 const missing: DictationCapabilities = { ...ready, stt: { ...ready.stt, status: "unavailable", cached: false } };
-const snap = (permissions: Partial<NativeWorkspaceSnapshot["permissions"]> = {}): NativeWorkspaceSnapshot => ({
-  permissions: { microphone: "granted", accessibility: "granted", input_monitoring: "granted", ...permissions },
-  shortcuts: { key: "fn", label: "fn", running: true, error: null }, audio_devices: [], selected_audio_device_id: null,
-});
 
 function installedOverview(patch: Parameters<typeof overview>[0] = {}) {
   return overview(patch, { dictation: { ready: true, options: row("dictation").options.map((option) => ({ ...option, ready: true })) } });

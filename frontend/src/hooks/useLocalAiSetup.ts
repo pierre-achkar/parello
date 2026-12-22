@@ -69,7 +69,7 @@ export function useLocalAiSetup(row: ModelRow | undefined) {
   }
 
   return {
-    model, title: `Local AI · ${name}${size ? ` · ${size}` : ""}`, status, installed, installing,
+    model, title: `Local AI · ${name}${size ? ` · ${size}` : ""}`, size, status, installed, installing,
     include, setInclude, start,
     // A failed or cancelled earlier attempt can be retried.
     canPick: canDownload && check?.ollama === "running",

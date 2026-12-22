@@ -6,6 +6,7 @@ import { Button } from "../components/ui/Button";
 import { Modal } from "../components/ui/Modal";
 import { CheckIcon, Logo } from "../icons";
 import { useLocalAiSetup } from "../hooks/useLocalAiSetup";
+import { usePractice } from "../hooks/usePractice";
 import type { SpeechSetup } from "../hooks/useSpeechSetup";
 import type { NativePermissionStatus, NativeWorkspaceSnapshot } from "../dictation/types";
 import type { DictationCapabilities } from "../types";
@@ -43,6 +44,12 @@ const WORDS: Record<NativePermissionStatus, string> = {
   not_required: "Not needed on this Mac",
   unavailable: "Status unavailable",
 };
+
+/** macOS can authorize the shortcut through Accessibility alone. */
+export function shortcutNeedsInputMonitoring(snapshot: NativeWorkspaceSnapshot | null) {
+  return snapshot?.permissions.accessibility === "granted"
+    && !snapshot.shortcuts.running && snapshot.permissions.input_monitoring !== "granted";
+}
 
 function StatusRow({ title, sub, help, children }: { title: string; sub: string; help?: string; children?: ReactNode }) {
   return (
@@ -154,60 +161,15 @@ export function DictationSetup({
 }: DictationSetupProps) {
   const speechReady = capabilities?.stt.status === "ready" && capabilities.stt.language_compatible;
   const micStatus: NativePermissionStatus = snapshot?.permissions.microphone ?? "unavailable";
-  // macOS can authorize the shortcut through Accessibility alone.
-  const needsInputMonitoring = snapshot?.permissions.accessibility === "granted"
-    && !snapshot.shortcuts.running && snapshot.permissions.input_monitoring !== "granted";
+  const needsInputMonitoring = shortcutNeedsInputMonitoring(snapshot);
   const shortcut = mode === "shortcut";
   const [error, setError] = useState("");
-  const [practiceStatus, setPracticeStatus] = useState("");
-  const [practiceText, setPracticeText] = useState("");
-  const [practiceError, setPracticeError] = useState("");
-  const [practicePageReady, setPracticePageReady] = useState(false);
-  const practiceField = useRef<HTMLTextAreaElement>(null);
-  const practiceArm = useRef<string | null>(null);
-
-  useEffect(() => {
-    if (!shortcut) return;
-    const status = {
-      "parello:practice-preparing": "Getting ready…",
-      "parello:practice-ready": "Listening…",
-      "parello:practice-stopping": "Transcribing…",
-      "parello:practice-result": "Practice complete.",
-      "parello:practice-error": "",
-    };
-    const onPracticeEvent = (event: Event) => {
-      const detail = (event as CustomEvent<{ armId?: string; text?: string; message?: string }>).detail;
-      if (!practiceArm.current || detail?.armId !== practiceArm.current) return;
-      setPracticeStatus(status[event.type as keyof typeof status]);
-      setPracticeError(event.type === "parello:practice-error" ? detail.message || "Couldn’t finish that dictation. Try again." : "");
-      if (event.type === "parello:practice-result" && detail.text) setPracticeText(detail.text);
-    };
-    for (const event of Object.keys(status)) window.addEventListener(event, onPracticeEvent);
-    const blurField = () => practiceField.current?.blur();
-    window.addEventListener("blur", blurField);
-    return () => {
-      for (const event of Object.keys(status)) window.removeEventListener(event, onPracticeEvent);
-      window.removeEventListener("blur", blurField);
-      const id = practiceArm.current;
-      practiceArm.current = null;
-      if (id) void onDisarmPractice(id).catch(() => {});
-    };
-  }, [onDisarmPractice, shortcut]);
-
-  useEffect(() => {
-    setPracticePageReady(false);
-    if (!shortcut) return;
-    let current = true;
-    void onPracticeScope(true).then(() => {
-      if (current) setPracticePageReady(true);
-    }).catch(() => {
-      if (current) setPracticeError("Practice couldn’t start. Close this window and try again.");
-    });
-    return () => {
-      current = false;
-      void onPracticeScope(false).catch(() => {});
-    };
-  }, [shortcut, onPracticeScope]);
+  const label = snapshot?.shortcuts.label ?? "your shortcut";
+  const practice = usePractice({ enabled: shortcut, onArm: onArmPractice, onDisarm: onDisarmPractice, onScope: onPracticeScope });
+  const practiceStatus = {
+    idle: "", failed: "", arming: "Getting practice ready…", armed: `Hold ${label} to practise.`, preparing: "Getting ready…",
+    listening: "Listening…", transcribing: "Transcribing…", done: "Practice complete.",
+  }[practice.status];
 
   async function run(action: () => Promise<unknown>, fallback: string) {
     setError("");
@@ -232,34 +194,6 @@ export function DictationSetup({
                 onClick={() => void run(() => onOpenSystemSettings(section), "System Settings could not be opened.")}>Open System Settings</button>}
       </StatusRow>
     );
-  }
-
-  async function armPractice() {
-    const id = crypto.randomUUID();
-    practiceArm.current = id;
-    setPracticeError("");
-    setPracticeStatus("Getting practice ready…");
-    try {
-      await onArmPractice(id);
-      if (practiceArm.current === id) {
-        setPracticeStatus((current) => current === "Getting practice ready…"
-          ? `Hold ${snapshot?.shortcuts.label ?? "your shortcut"} to practise.` : current);
-      }
-    } catch (reason) {
-      if (practiceArm.current !== id) return;
-      practiceArm.current = null;
-      practiceField.current?.blur();
-      setPracticeStatus("");
-      setPracticeError(message(reason, "Focus this field again to practise."));
-    }
-  }
-
-  async function disarmPractice() {
-    const id = practiceArm.current;
-    practiceArm.current = null;
-    setPracticeStatus("");
-    setPracticeError("");
-    if (id) await onDisarmPractice(id).catch(() => {});
   }
 
   const practiceBlock = !speechReady
@@ -288,13 +222,13 @@ export function DictationSetup({
           <div className="ob-result shortcut-practice">
             <label className="list-title" htmlFor="onboarding-practice">Practice dictation</label>
             <p className="list-sub">Focus the field, hold your shortcut and speak. Release to see your words.</p>
-            <textarea id="onboarding-practice" aria-describedby="onboarding-practice-help" ref={practiceField}
-              value={practiceText} rows={3} readOnly disabled={!practicePageReady || Boolean(practiceBlock)}
-              onFocus={() => void armPractice()} onBlur={() => void disarmPractice()} />
+            <textarea id="onboarding-practice" aria-describedby="onboarding-practice-help"
+              value={practice.text} rows={3} readOnly disabled={!practice.ready || Boolean(practiceBlock)}
+              onFocus={(event) => void practice.focus(event)} onBlur={() => void practice.blur()} />
             <p className="list-sub" id="onboarding-practice-help">Practice stays in this window. It isn’t pasted into apps or saved to History.</p>
             <div className="list-sub" role="status">{practiceBlock || practiceStatus}</div>
           </div>
-          {practiceError && <p className="onboarding-error" role="alert">{practiceError}</p>}
+          {practice.error && <p className="onboarding-error" role="alert">{practice.error}</p>}
         </DictationKeyRecorder>
       )}
     </Modal>

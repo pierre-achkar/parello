@@ -32,6 +32,7 @@ import { Reader } from "./views/Reader";
 import { pickBriefTemplate } from "./views/reader/BriefTab";
 import { Snippets } from "./views/Snippets";
 import { Templates } from "./views/Templates";
+import { Tour } from "./views/Tour";
 import { Transforms } from "./views/Transforms";
 import type { Capabilities, DictionaryEntry, DictationCapabilities, Job, MeetingAudioSource, Settings, Snippet } from "./types";
 
@@ -204,7 +205,6 @@ export default function App() {
     try {
       await saveDictationPreferences({ setup_version: 1, setup_skipped: !speech.ready });
       setResumeSetup(false);
-      if (dictationPreferences?.setup_version === 0) setView("home");
     } catch (reason) {
       setSetupError(reason instanceof Error ? reason.message : "Setup status could not be saved.");
     } finally {
@@ -219,7 +219,12 @@ export default function App() {
     reloadSpeech();
   }
 
-  const showOnboarding = dictationPreferences?.setup_version === 0 || resumeSetup;
+  // The tour is for people who never finished setup. It stays a moment after that is saved, to fly into Home.
+  const needsTour = dictationPreferences?.setup_version === 0;
+  const [tourOpen, setTourOpen] = useState(false);
+  if (needsTour && !tourOpen) setTourOpen(true);
+  const leavingTour = tourOpen && !needsTour;
+  const showOnboarding = needsTour || resumeSetup;
   const speechNeedsAttention = !speech.ready && Boolean(speech.busy || speech.option || speech.statusError);
   const setupStatus = speechNeedsAttention
     ? speech.busy || speech.retry || speech.statusError || speech.option?.runtime_available === false
@@ -280,7 +285,27 @@ export default function App() {
 
   return (
     <>
-      {showOnboarding && dictationPreferences ? (
+      {tourOpen && (
+        <Tour
+          speech={speech}
+          localAi={localAi}
+          snapshot={nativeSnapshot}
+          name={settings?.display_name ?? ""}
+          onSaveName={async (display_name) => { setSettings(await api.updateSettings({ display_name })); }}
+          onRequestMicrophone={async () => { setNativeSnapshot(await nativeBridge.requestMicrophone()); }}
+          onRequestInputMonitoring={async () => { setNativeSnapshot(await nativeBridge.requestInputMonitoring()); }}
+          onOpenSystemSettings={async (section) => { await nativeBridge.openSettings(section); }}
+          onRefreshSnapshot={refreshNativeSnapshot}
+          onArmPractice={nativeBridge.armPractice}
+          onDisarmPractice={nativeBridge.disarmPractice}
+          onPracticeScope={nativeBridge.practiceScope}
+          onFinish={() => { setView("home"); void leaveSpeechSetup(); }}
+          actionError={setupError}
+          leaving={leavingTour}
+          onLeft={() => setTourOpen(false)}
+        />
+      )}
+      {needsTour ? null : resumeSetup ? (
         <Onboarding
           speech={speech}
           localAi={localAi}
@@ -290,7 +315,7 @@ export default function App() {
           actionError={setupError}
         />
       ) : (
-        <div className="shell">
+        <div className={`shell${leavingTour ? " on-home" : ""}`}>
           <Sidebar view={sidebarView} recording={live.active} paused={live.pausedAt !== null} onNavigate={setView} />
           <main>
             <InterruptedRecordings refreshToken={recoveryRefresh} onRecovered={onLiveJob} />

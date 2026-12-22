@@ -1,0 +1,336 @@
+import { act, cleanup, render, screen, waitFor } from "@testing-library/react";
+import userEvent from "@testing-library/user-event";
+import { afterEach, beforeEach, expect, it, vi } from "vitest";
+
+import type { SpeechSetup } from "../hooks/useSpeechSetup";
+import { snap } from "./snapshotFixture";
+import { Tour, type TourProps } from "./Tour";
+
+const speech = (patch = {}) => ({ option: { label: "Parakeet TDT v3", size_label: "2.5 GB", runtime_available: true },
+  ready: false, busy: false, acting: false, retry: false, fraction: null, status: "", statusError: "", error: "", cancel: null,
+  speakers: { status: "missing" }, speakerRequest: false, reload: vi.fn(), download: vi.fn(async () => {}),
+  downloadSpeakers: vi.fn(async () => {}), ...patch }) as unknown as SpeechSetup;
+const localAi = { model: "m", title: "Local AI · Test · 3.3 GB", installed: false, installing: false, canPick: true,
+  include: false, setInclude: vi.fn(), start: vi.fn(async () => {}), status: "" } as unknown as TourProps["localAi"];
+
+function setup(patch: Partial<TourProps> = {}) {
+  const props: TourProps = { speech: speech({ ready: true }), localAi, snapshot: snap(), name: "", onSaveName: vi.fn(async () => {}),
+    onRequestMicrophone: vi.fn(async () => {}), onRequestInputMonitoring: vi.fn(async () => {}), onOpenSystemSettings: vi.fn(async () => {}),
+    onRefreshSnapshot: vi.fn(async () => {}), onArmPractice: vi.fn(async () => {}), onDisarmPractice: vi.fn(async () => {}),
+    onPracticeScope: vi.fn(async () => {}), onFinish: vi.fn(), ...patch };
+  const view = render(<Tour {...props} />);
+  return { props, user: userEvent.setup(), update: (next: Partial<TourProps>) => view.rerender(<Tour {...props} {...next} />) };
+}
+const button = (name: string | RegExp) => screen.getByRole("button", { name }) as HTMLButtonElement;
+const heading = (name: string) => screen.getByRole("heading", { name });
+const step = (n: number) => sessionStorage.setItem("parello.tour", String(n));
+beforeEach(() => sessionStorage.clear());
+afterEach(() => { cleanup(); vi.unstubAllGlobals(); vi.useRealTimers(); });
+
+it("starts the download on step 2 and keeps Continue off until the model is ready", async () => {
+  const { props, user, update } = setup({ speech: speech() });
+  await user.click(button("Let's get started"));
+  expect(props.speech.download).toHaveBeenCalledOnce();
+  update({ speech: speech({ busy: true, fraction: 0.4 }) });
+  expect(button("Downloading…").disabled).toBe(true);
+  update({ speech: speech({ ready: true }) });
+  expect(button("Continue").disabled).toBe(false);
+});
+it("offers Retry and Set up later when the download fails, so nobody is stuck", async () => {
+  step(2);
+  const { user } = setup({ speech: speech({ retry: true, error: "The network connection was lost." }) });
+  expect(screen.getByRole("alert").textContent).toContain("The network connection was lost.");
+  expect(button("Retry").disabled).toBe(false);
+  await user.click(button("Set up later"));
+  expect(screen.getByRole("heading", { name: "Let me hear you" })).toBeTruthy();
+});
+it("ticks a permission only when macOS says it is granted", async () => {
+  step(3);
+  const { user, update } = setup({ snapshot: snap({ microphone: "denied" }) });
+  await user.click(button("Open System Settings"));
+  expect(screen.getByText("Waiting for macOS…")).toBeTruthy();
+  expect(button("Continue").disabled).toBe(true);
+  update({ snapshot: snap() });
+  expect(button("Continue").disabled).toBe(false);
+});
+it("asks for Input Monitoring only when the shortcut needs it", () => {
+  step(3);
+  const running = snap({ input_monitoring: "denied" });
+  const { update } = setup({ snapshot: running });
+  expect(screen.queryByText("Input Monitoring")).toBeNull();
+  update({ snapshot: { ...running, shortcuts: { ...running.shortcuts, running: false } } });
+  expect(screen.getByText("Input Monitoring")).toBeTruthy();
+});
+it("can go on while the model still downloads", async () => {
+  step(2);
+  const { user } = setup({ speech: speech({ busy: true, fraction: 0.1 }) });
+  await user.click(button("Continue in the background"));
+  expect(screen.getByRole("heading", { name: "Let me hear you" })).toBeTruthy();
+});
+it("goes from Skip dictation straight to the name step", async () => {
+  step(3);
+  const { user } = setup({ snapshot: snap({ microphone: "denied" }) });
+  await user.click(button("Skip dictation for now"));
+  expect(screen.getByRole("heading", { name: "What should I call you?" })).toBeTruthy();
+});
+it("saves a trimmed name and greets with it", async () => {
+  step(5);
+  const { props, user } = setup();
+  await user.type(screen.getByRole("textbox", { name: "Your first name" }), " Ada {Enter}");
+  expect(props.onSaveName).toHaveBeenCalledExactlyOnceWith("Ada");
+  expect(await screen.findByRole("heading", { name: "You're all set, Ada!" })).toBeTruthy();
+});
+it("continues where it was when the window reloads after macOS asks for a restart", async () => {
+  const first = setup();
+  await first.user.click(button("Let's get started"));
+  await first.user.click(button("Continue"));
+  cleanup();
+  setup();
+  expect(screen.getByRole("heading", { name: "Let me hear you" })).toBeTruthy();
+});
+it("opens the app at once with reduced motion, and only once", async () => {
+  vi.stubGlobal("matchMedia", () => ({ matches: true, addEventListener() {}, removeEventListener() {} }));
+  step(6);
+  const { props, user } = setup();
+  await user.dblClick(button("Open Parello"));
+  expect(props.onFinish).toHaveBeenCalledOnce();
+});
+
+it.each(["0", "7", "2.5", "x", ""])("starts at the beginning when the stored step is %j", (stored) => {
+  sessionStorage.setItem("parello.tour", stored);
+  setup();
+  expect(heading("Hi, I'm Parello.")).toBeTruthy();
+});
+it("moves focus to the heading of each step and names the step", async () => {
+  const { user } = setup();
+  await user.click(button("Let's get started"));
+  const title = heading("Teach me to listen");
+  expect(document.activeElement).toBe(title);
+  expect(document.getElementById(title.getAttribute("aria-describedby")!)!.textContent).toBe("Step 2 of 6");
+});
+
+it("does not start a download by itself after a reload", () => {
+  step(2);
+  const { props, update } = setup({ speech: speech({ option: undefined, speakers: undefined }) });
+  expect(button("Set up later")).toBeTruthy();
+  update({ speech: speech({ download: props.speech.download }) });
+  expect(props.speech.download).not.toHaveBeenCalled();
+  expect(button("Download").disabled).toBe(false);
+});
+it("starts the download once the model is known, if the user was faster", async () => {
+  const { user, update } = setup({ speech: speech({ option: undefined }) });
+  await user.click(button("Let's get started"));
+  const known = speech();
+  update({ speech: known });
+  update({ speech: known });
+  expect(known.download).toHaveBeenCalledOnce();
+});
+it("warns instead of downloading when space is short, and can look again", async () => {
+  const short = speech({ option: { label: "Parakeet TDT v3", size_label: "2.5 GB", runtime_available: true,
+    disk_warning: "It needs 2.5 GB, and 1.2 GB is free on this Mac." } });
+  const { user, update } = setup({ speech: short });
+  await user.click(button("Let's get started"));
+  expect(screen.getByText("Not enough space for Parakeet TDT v3")).toBeTruthy();
+  expect(screen.getByText("It needs 2.5 GB, and 1.2 GB is free on this Mac.")).toBeTruthy();
+  expect(short.download).not.toHaveBeenCalled();
+  await user.click(button("Check again"));
+  expect(short.reload).toHaveBeenCalled();
+  expect(button("Set up later")).toBeTruthy();
+  const enough = speech();
+  update({ speech: enough });
+  expect(enough.download).toHaveBeenCalledOnce();
+});
+it("shows real sizes, and the time left only after five seconds of progress", () => {
+  vi.useFakeTimers();
+  step(2);
+  const { update } = setup({ speech: speech({ busy: true, fraction: 0.1 }) });
+  expect(screen.getByText("0.3 of 2.5 GB")).toBeTruthy();
+  vi.advanceTimersByTime(4000);
+  update({ speech: speech({ busy: true, fraction: 0.2 }) });
+  expect(screen.getByText("0.5 of 2.5 GB")).toBeTruthy();
+  vi.advanceTimersByTime(26000);
+  update({ speech: speech({ busy: true, fraction: 0.4 }) });
+  // 30 % in 30 seconds, so the remaining 60 % take one minute.
+  expect(screen.getByText("1.0 of 2.5 GB · about 1 min left")).toBeTruthy();
+  expect(screen.getByRole("progressbar").getAttribute("aria-valuenow")).toBe("40");
+});
+it("downloads speaker labels after the speech model", () => {
+  step(2);
+  const { props, update } = setup({ speech: speech({ busy: true }) });
+  expect(props.speech.downloadSpeakers).not.toHaveBeenCalled();
+  const done = speech({ ready: true });
+  update({ speech: done });
+  expect(done.downloadSpeakers).toHaveBeenCalledOnce();
+});
+it("does not download speaker labels that were switched off, also after a reload", async () => {
+  step(2);
+  const { user } = setup({ speech: speech({ busy: true }) });
+  await user.click(screen.getByRole("checkbox", { name: /Speaker labels/ }));
+  cleanup();
+  const { update } = setup({ speech: speech({ busy: true }) });
+  expect((screen.getByRole("checkbox", { name: /Speaker labels/ }) as HTMLInputElement).checked).toBe(false);
+  const done = speech({ ready: true });
+  update({ speech: done });
+  expect(done.downloadSpeakers).not.toHaveBeenCalled();
+});
+it("still gets speaker labels when the tour ends before the speech model is there", () => {
+  step(6);
+  const busy = speech({ busy: true });
+  const { update } = setup({ speech: busy });
+  expect(busy.downloadSpeakers).not.toHaveBeenCalled();
+  update({ speech: busy, leaving: true });
+  expect(busy.downloadSpeakers).toHaveBeenCalledOnce();
+});
+it("starts Local AI only when it is switched on", async () => {
+  step(2);
+  const start = vi.fn(async () => {});
+  const { user } = setup({ localAi: { ...localAi, start } });
+  const box = screen.getByRole("checkbox", { name: /Local AI for briefs/ }) as HTMLInputElement;
+  expect(box.checked).toBe(false);
+  expect(start).not.toHaveBeenCalled();
+  await user.click(box);
+  expect(start).toHaveBeenCalledOnce();
+});
+
+it("lets macOS ask for the microphone first, and never by itself", async () => {
+  step(3);
+  const { props, user } = setup({ snapshot: snap({ microphone: "not_determined" }) });
+  expect(props.onRequestMicrophone).not.toHaveBeenCalled();
+  await user.click(button("Allow"));
+  expect(props.onRequestMicrophone).toHaveBeenCalledOnce();
+  // The user said no: the snapshot has not changed, and the button is back.
+  expect(await screen.findByRole("button", { name: "Allow" })).toBeTruthy();
+});
+it("gives the button back after a minute without an answer", async () => {
+  vi.useFakeTimers();
+  step(3);
+  const { props } = setup({ snapshot: snap({ accessibility: "denied" }) });
+  await act(async () => { button("Open System Settings").click(); });
+  expect(props.onOpenSystemSettings).toHaveBeenCalledWith("accessibility");
+  expect(screen.queryByRole("button", { name: "Open System Settings" })).toBeNull();
+  await act(async () => { vi.advanceTimersByTime(60_000); });
+  expect(button("Open System Settings")).toBeTruthy();
+  expect(props.onRefreshSnapshot).toHaveBeenCalled();
+});
+it("can go on without the Mac app's bridge", async () => {
+  step(3);
+  const { user } = setup({ snapshot: null, onRefreshSnapshot: vi.fn(async () => { throw new Error("no bridge"); }) });
+  expect(button("Continue").disabled).toBe(true);
+  await user.click(screen.getAllByRole("button", { name: "Check again" })[0]);
+  await user.click(button("Skip dictation for now"));
+  expect(heading("What should I call you?")).toBeTruthy();
+});
+it("shows why System Settings did not open", async () => {
+  step(3);
+  const { user } = setup({ snapshot: snap({ microphone: "denied" }), onOpenSystemSettings: vi.fn(async () => { throw new Error("Not possible."); }) });
+  await user.click(button("Open System Settings"));
+  expect((await screen.findByRole("alert")).textContent).toBe("Not possible.");
+  expect(button("Open System Settings")).toBeTruthy();
+});
+
+async function emit(event: string, armId: string, detail = {}) {
+  await act(async () => { window.dispatchEvent(new CustomEvent(`parello:practice-${event}`, { detail: { armId, ...detail } })); });
+}
+it("practises with the real shortcut and releases it on the way out", async () => {
+  step(4);
+  const { props, user } = setup();
+  const field = screen.getByRole("textbox", { name: "Practice dictation" });
+  await waitFor(() => expect(document.activeElement).toBe(field));
+  const armId = vi.mocked(props.onArmPractice).mock.calls[0][0];
+  expect(button("Sounds right").disabled).toBe(true);
+  await emit("ready", armId);
+  expect(screen.getByText("Listening")).toBeTruthy();
+  await emit("result", armId, { text: "Hello from my Mac." });
+  expect(screen.getByText("Hello from my Mac.")).toBeTruthy();
+  await user.click(button("Sounds right"));
+  expect(heading("What should I call you?")).toBeTruthy();
+  expect(props.onDisarmPractice).toHaveBeenCalledWith(armId);
+  expect(props.onPracticeScope).toHaveBeenLastCalledWith(false);
+});
+it("releases the shortcut when the page goes away", async () => {
+  step(4);
+  const { props } = setup();
+  await waitFor(() => expect(props.onArmPractice).toHaveBeenCalled());
+  window.dispatchEvent(new Event("pagehide"));
+  expect(props.onDisarmPractice).toHaveBeenCalledWith(vi.mocked(props.onArmPractice).mock.calls[0][0]);
+  expect(props.onPracticeScope).toHaveBeenLastCalledWith(false);
+});
+it("offers practice again when it could not start, and when the window comes back", async () => {
+  step(4);
+  const arm = vi.fn(async (_id: string) => {});
+  arm.mockRejectedValueOnce(new Error("Return to Parello and focus the practice field."));
+  const { user } = setup({ onArmPractice: arm });
+  expect((await screen.findByRole("alert")).textContent).toBe("Return to Parello and focus the practice field.");
+  await user.click(button("Start practice"));
+  expect(arm).toHaveBeenCalledTimes(2);
+  await act(async () => { window.dispatchEvent(new Event("blur")); });
+  await act(async () => { window.dispatchEvent(new Event("focus")); });
+  expect(arm).toHaveBeenCalledTimes(3);
+});
+it.each([
+  ["the model still downloads", { speech: speech({ busy: true }) }, /still downloading/],
+  ["the microphone is off", { snapshot: snap({ microphone: "denied" }) }, /microphone/],
+  ["the shortcut does not run", { snapshot: { ...snap(), shortcuts: { ...snap().shortcuts, running: false } } }, /shortcut/],
+])("says why practice is off when %s, and can be skipped", async (_why, patch, text) => {
+  step(4);
+  const { props, user } = setup(patch);
+  expect(screen.getByText(text, { selector: ".on-note" })).toBeTruthy();
+  await user.click(button("Skip"));
+  expect(heading("What should I call you?")).toBeTruthy();
+  expect(props.onArmPractice).not.toHaveBeenCalled();
+});
+
+it("goes on without a name, and without saving one", async () => {
+  step(5);
+  const { props, user } = setup();
+  await user.click(button("Skip"));
+  expect(heading("You're all set!")).toBeTruthy();
+  expect(props.onSaveName).not.toHaveBeenCalled();
+});
+it("shows a name that could not be saved and lets the user go on", async () => {
+  step(5);
+  const { user } = setup({ onSaveName: vi.fn(async () => { throw new Error("Disk is read-only."); }) });
+  await user.type(screen.getByRole("textbox", { name: "Your first name" }), "Ada{Enter}");
+  expect((await screen.findByRole("alert")).textContent).toBe("Disk is read-only.");
+  await user.click(button("Continue without a name"));
+  expect(heading("You're all set!")).toBeTruthy();
+});
+
+it("lists only what is really on", () => {
+  step(6);
+  const { update } = setup({ speech: speech({ ready: true, speakers: { status: "ready" } }) });
+  for (const on of ["Speech model ready", "Speaker labels on", "Dictation ready"]) expect(screen.getByText(on)).toBeTruthy();
+  update({ speech: speech({ busy: true }), snapshot: snap({ microphone: "denied" }) });
+  for (const off of ["Speech model ready", "Speaker labels on", "Dictation ready", "Local AI ready"]) expect(screen.queryByText(off)).toBeNull();
+  expect(screen.queryByText(/in any app to dictate/)).toBeNull();
+});
+it("stays on the last step when setup cannot be saved, and tries again", async () => {
+  step(6);
+  const { props, user, update } = setup();
+  await user.click(button("Open Parello"));
+  update({ actionError: "Setup could not be saved." });
+  expect(screen.getByRole("alert").textContent).toBe("Setup could not be saved.");
+  await user.click(button("Open Parello"));
+  expect(props.onFinish).toHaveBeenCalledTimes(2);
+});
+it("flies to the logo, then hands over and forgets the step", () => {
+  vi.useFakeTimers();
+  step(6);
+  const onLeft = vi.fn();
+  const { update } = setup({ onLeft });
+  update({ onLeft, leaving: true });
+  expect(document.querySelector(".on-travel")).toBeTruthy();
+  expect(sessionStorage.getItem("parello.tour")).toBeNull();
+  expect(onLeft).not.toHaveBeenCalled();
+  act(() => { vi.advanceTimersByTime(1250); });
+  expect(onLeft).toHaveBeenCalledOnce();
+});
+it("does not fly with reduced motion", () => {
+  vi.stubGlobal("matchMedia", () => ({ matches: true, addEventListener() {}, removeEventListener() {} }));
+  step(6);
+  const onLeft = vi.fn();
+  const { update } = setup({ onLeft });
+  update({ onLeft, leaving: true });
+  expect(onLeft).toHaveBeenCalledOnce();
+  expect(document.querySelector(".on-travel")).toBeNull();
+});

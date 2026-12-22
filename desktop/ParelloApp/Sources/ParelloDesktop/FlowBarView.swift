@@ -622,7 +622,7 @@ enum FlowBarPalette {
     static let record = Color(red: 1, green: 0x45 / 255, blue: 0x3A / 255)
     static let error = Color(red: 1, green: 0x8D / 255, blue: 0x97 / 255)
     static let warning = Color(red: 1, green: 0xB3 / 255, blue: 0x40 / 255)
-    static let parrot = Color(red: 0.133, green: 0.659, blue: 0.490)
+    static let parrot = Color(red: 0x2B / 255, green: 0xBF / 255, blue: 0xB8 / 255)
     static let success = Color(red: 0x62 / 255, green: 0xD9 / 255, blue: 0x8D / 255)
 }
 

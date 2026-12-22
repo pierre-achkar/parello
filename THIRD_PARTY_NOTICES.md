@@ -80,6 +80,17 @@ LIABILITY, WHETHER IN AN ACTION OF CONTRACT, TORT OR OTHERWISE, ARISING FROM,
 OUT OF OR IN CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER DEALINGS IN THE
 SOFTWARE.
 
+## Geist
+
+The app bundles the Geist variable font for headings, unmodified, under the SIL
+Open Font License 1.1.
+
+- Upstream: [vercel/geist-font](https://github.com/vercel/geist-font)
+- License: SIL OFL 1.1, Copyright (c) 2023 Vercel, in collaboration with
+  basement.studio. The copyright notice and full text ship with the font in
+  `Contents/Resources/frontend/fonts/Geist-OFL.txt`
+  (`frontend/public/fonts/Geist-OFL.txt` in the source).
+
 ## Models
 
 The app does not contain model weights. It downloads each model only when you

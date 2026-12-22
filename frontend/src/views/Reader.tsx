@@ -36,8 +36,6 @@ interface Props {
   onBriefTemplate?: (id: string) => void;
   /** Open on the Brief tab with the template picker focused (returning from Templates). */
   openBrief?: boolean;
-  /** The template chosen there. */
-  pickedTemplate?: string;
   onOpenModels?: () => void;
   onManageTemplates?: () => void;
   onBack: () => void;
@@ -218,7 +216,7 @@ const Line = memo(function Line({ line, index, needle, playing, changed, speaker
   );
 });
 
-export function Reader({ jobId, jobs, briefTemplate, onBriefTemplate, openBrief, pickedTemplate, onOpenModels, onManageTemplates, onBack, onOpenJob, onRefresh, speakerPackReady, speakerPackMissing, polishModel }: Props) {
+export function Reader({ jobId, jobs, briefTemplate, onBriefTemplate, openBrief, onOpenModels, onManageTemplates, onBack, onOpenJob, onRefresh, speakerPackReady, speakerPackMissing, polishModel }: Props) {
   const openId = useRef(jobId);
   openId.current = jobId;
   const [storedJob, setStoredJob] = useState<Job | null>(null);
@@ -239,7 +237,8 @@ export function Reader({ jobId, jobs, briefTemplate, onBriefTemplate, openBrief,
   const [playhead, setPlayhead] = useState(0);
   const [audioPlaying, setAudioPlaying] = useState(false);
   const [tab, setTab] = useState<ReaderTab>(openBrief ? "brief" : "transcript");
-  const [returned, setReturned] = useState(openBrief ? { jobId, template: pickedTemplate } : null);
+  /** The recording whose template picker gets the focus once. */
+  const [focusPicker, setFocusPicker] = useState(openBrief ? jobId : null);
   const [retrying, setRetrying] = useState(false);
   const [retryError, setRetryError] = useState("");
   const [speakerRenameError, setSpeakerRenameError] = useState("");
@@ -916,8 +915,7 @@ export function Reader({ jobId, jobs, briefTemplate, onBriefTemplate, openBrief,
         <BriefTab key={`${job.id}-${transcriptRevision}`} job={fromList ?? job}
           onRefresh={onRefresh} speakerSlots={speakerColorSlots.current} model={polishModel}
           defaultTemplate={briefTemplate ?? "protocol"} onTemplate={onBriefTemplate}
-          focusPicker={returned?.jobId === jobId && transcriptRevision === 0}
-          pickedTemplate={returned?.jobId === jobId ? returned.template : undefined} onWrite={() => setReturned(null)}
+          focusPicker={focusPicker === jobId} onPickerFocused={() => setFocusPicker(null)}
           onManage={onManageTemplates} onOpenModels={onOpenModels} />
       )}
         </div>

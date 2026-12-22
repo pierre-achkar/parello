@@ -28,6 +28,7 @@ import { DictationSetup, Onboarding } from "./views/Onboarding";
 import { Home } from "./views/Home";
 import { Meetings } from "./views/Meetings";
 import { Reader } from "./views/Reader";
+import { pickBriefTemplate } from "./views/reader/BriefTab";
 import { Snippets } from "./views/Snippets";
 import { Templates } from "./views/Templates";
 import { Transforms } from "./views/Transforms";
@@ -54,9 +55,9 @@ export default function App() {
   const [resumeSetup, setResumeSetup] = useState(false);
   const [dictationSetup, setDictationSetup] = useState<"permissions" | "shortcut" | null>(null);
   // The meeting whose Brief tab sent the user to Templates; set when they come back to it.
-  const [briefReturn, setBriefReturn] = useState<{ job: string; template?: string } | null>(null);
+  const [briefReturn, setBriefReturn] = useState<string | null>(null);
   useEffect(() => { if (route.view !== "reader") setBriefReturn(null); }, [route.view]);
-  const returnToBrief = (job: string, template?: string) => { setBriefReturn({ job, template }); openJob(job); };
+  const returnToBrief = (job: string) => { setBriefReturn(job); openJob(job); };
   // Where the next Settings sheet opens; forgotten once it is left, so the sidebar opens General.
   const [settingsSection, setSettingsSection] = useState<SectionKey>();
   useEffect(() => { if (route.view !== "settings") setSettingsSection(undefined); }, [route.view]);
@@ -357,8 +358,7 @@ export default function App() {
                 speakerPackMissing={speech.speakers?.status === "missing"}
                       polishModel={dictationPreferences?.local_model}
                       briefTemplate={settings?.brief_template}
-                      openBrief={briefReturn !== null && briefReturn.job === pageRoute.job}
-                      pickedTemplate={briefReturn?.template}
+                      openBrief={briefReturn === pageRoute.job}
                       onOpenModels={() => openSettings("models")}
                       onManageTemplates={() => openTemplates(pageRoute.job)}
                        onBriefTemplate={(brief_template) => { if (settings) void api.updateSettings({ brief_template }).then(setSettings).catch(() => {}); }}
@@ -373,8 +373,9 @@ export default function App() {
                   const job = pageRoute.job;
                   if (!job) return;
                   // Select the new template for the meeting's Brief tab; generating stays an explicit click.
+                  pickBriefTemplate(job, id);
                   void api.updateSettings({ brief_template: id }).then(setSettings).catch(() => {})
-                    .then(() => returnToBrief(job, id));
+                    .then(() => returnToBrief(job));
                 }}
               />
             )}

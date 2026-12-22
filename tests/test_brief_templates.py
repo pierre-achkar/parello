@@ -241,7 +241,7 @@ def test_only_task_templates_are_told_about_objects(monkeypatch):
 
 @pytest.mark.parametrize("null", ["null", " NULL ", " ", None])
 def test_the_word_null_counts_as_empty_in_protocol_briefs(null):
-    raw = {"location": null, "purpose": null, "absent": [null],
+    raw = {"location": null, "purpose": null, "absent": [],
            "decisions": [{"decision": "Go.", "rationale": null, "status": "Final"}],
            "actions": [{"action": "Send the plan", "owner": null, "due_date": null}],
            "risks": [{"question": "Who pays?", "owner": null, "follow_up": null}],
@@ -259,3 +259,10 @@ def test_text_that_only_contains_null_is_kept():
     raw = {"actions": [{"action": "Fix it", "owner": "Null Island", "due_date": "Friday"}]}
     record = brief.generate(Fake(json.dumps(raw)), "hi", brief.build_context("meeting.wav", 0, []))
     assert (record["actions"][0]["owner"], record["actions"][0]["due_date"]) == ("Null Island", "Friday")
+
+
+def test_a_line_that_says_null_is_kept():
+    # German for zero, for example the answer to "how many open tickets".
+    raw = {"Done": ["Null", " "], "Blockers": []}
+    record = brief.generate_sections(Fake(json.dumps(raw)), "t", ctx("German"), TEMPLATE)
+    assert record["sections"][0]["items"] == ["Null"]

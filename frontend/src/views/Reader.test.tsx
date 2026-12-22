@@ -1,12 +1,13 @@
-import { cleanup, fireEvent, render, screen, waitFor, within } from "@testing-library/react";
+import { act, cleanup, fireEvent, render, screen, waitFor, within } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import { afterEach, expect, it, vi } from "vitest";
 
 import { api } from "../api";
 import { nativeBridge } from "../dictation/nativeBridge";
-import { Toasts } from "../components/ui/Toast";
+import { toast, Toasts } from "../components/ui/Toast";
 import type { Brief, Job, Transcript } from "../types";
 import { Reader, relatedVersions } from "./Reader";
+import { pickBriefTemplate } from "./reader/BriefTab";
 
 vi.mock("../api", () => ({
   api: {
@@ -1203,8 +1204,10 @@ it("sends one polish request for a double click", async () => {
   expect(api.polishTranscript).toHaveBeenCalledTimes(1);
 });
 
+let briefJobs = 0;
 async function openBriefTab(brief: Brief | null, overrides: Partial<Job> = {}, props: Record<string, unknown> = {}) {
-  const job = makeReaderJob(overrides);
+  // Choices and running requests are kept per recording, so each test gets its own.
+  const job = makeReaderJob({ id: `brief-job-${briefJobs += 1}`, ...overrides });
   vi.mocked(api.getJob).mockResolvedValue(job);
   vi.mocked(api.transcript).mockResolvedValue({ kind: "plain", speakers: [], lines: [
     { start: 0, end: 1, speaker: null, text: "Transcript text." },
@@ -1654,9 +1657,9 @@ const deferred = <T,>() => {
 };
 
 /** The Brief tab of a recording with this saved brief, two templates and toasts. */
-async function openBriefWith(brief: Brief | null, props: Record<string, unknown> = {}) {
+async function openBriefWith(brief: Brief | null, props: Record<string, unknown> = {}, overrides: Partial<Job> = {}) {
   vi.mocked(api.listBriefTemplates).mockResolvedValue({ templates: twoTemplates });
-  const job = await openBriefTab(brief, {}, props);
+  const job = await openBriefTab(brief, overrides, props);
   const user = userEvent.setup();
   await user.click(await screen.findByRole("button", { name: "Brief" }));
   await screen.findByRole("option", { name: "Short summary" });
@@ -1719,7 +1722,8 @@ it("keeps showing the template of a brief whose template was deleted", async () 
 });
 
 it("selects a template picked in Templates without rewriting, until Regenerate", async () => {
-  const { user, template, job } = await openBriefWith(makeBrief("Old summary"), { openBrief: true, pickedTemplate: "short-summary" });
+  pickBriefTemplate("picked", "short-summary");
+  const { user, template, job } = await openBriefWith(makeBrief("Old summary"), { openBrief: true }, { id: "picked" });
   expect(template().value).toBe("short-summary");
   expect(api.generateBrief).not.toHaveBeenCalled();
   vi.mocked(api.generateBrief).mockResolvedValue(makeBrief("New summary"));
@@ -1825,7 +1829,7 @@ it("shows the newer brief when a tick was for a rewritten one", async () => {
   vi.mocked(api.tickBriefTask).mockRejectedValue(new Error("This brief was rewritten. Reload it to tick tasks."));
   await user.click(box("Send the plan"));
   expect(await screen.findByText("Newer summary")).toBeTruthy();
-  expect(screen.getByText(/rewritten in the meantime/)).toBeTruthy();
+  expect(screen.getByText(/rewritten in the meantime. The newer one is shown/)).toBeTruthy();
   expect(box("Send the plan").getAttribute("aria-checked")).toBe("false");
 });
 
@@ -1850,4 +1854,150 @@ it("cannot tick while the brief is being rewritten", async () => {
   expect((box("Send the plan") as HTMLButtonElement).disabled).toBe(true);
   run.resolve(withTasks({ generated_at: "2026-11-13T12:00:00" }));
   await waitFor(() => expect((box("Send the plan") as HTMLButtonElement).disabled).toBe(false));
+});
+
+const visitTranscript = async (user: ReturnType<typeof userEvent.setup>) => {
+  await user.click(screen.getByRole("button", { name: "Transcript" }));
+  await user.click(screen.getByRole("button", { name: "Brief" }));
+  await screen.findByRole("option", { name: "Short summary" });
+};
+const settled = () => new Promise((resolve) => setTimeout(resolve, 10));
+
+it("keeps template and language chosen before the first brief, and focuses the picker only once", async () => {
+  pickBriefTemplate("chosen", "short-summary");
+  const { user, template, job } = await openBriefWith(null, { openBrief: true }, { id: "chosen" });
+  expect(template().value).toBe("short-summary");
+  await user.selectOptions(template(), "protocol");
+  await user.selectOptions(screen.getByRole("combobox", { name: "Language" }), "de");
+  await visitTranscript(user);
+  expect(template().value).toBe("protocol");
+  expect(document.activeElement).not.toBe(template());
+  vi.mocked(api.generateBrief).mockResolvedValue({ ...makeBrief("New summary"), language: "de" });
+  await user.click(screen.getByRole("button", { name: "Generate brief" }));
+  expect(api.generateBrief).toHaveBeenCalledWith(job.id, "protocol", "de");
+});
+
+it("keeps the choice when the first brief fails", async () => {
+  const { user, template } = await openBriefWith(null);
+  await user.selectOptions(template(), "short-summary");
+  vi.mocked(api.generateBrief).mockRejectedValue(new Error("No memory."));
+  await user.click(screen.getByRole("button", { name: "Generate brief" }));
+  await screen.findByText("No memory.");
+  await visitTranscript(user);
+  expect(template().value).toBe("short-summary");
+});
+
+it("returns to the old brief's template when a rewrite fails before that brief has loaded again", async () => {
+  const { user, template, job } = await openBriefWith(makeBrief("Old summary"));
+  const run = deferred<Brief>();
+  const loading = deferred<Brief>();
+  vi.mocked(api.generateBrief).mockReturnValue(run.promise);
+  await user.selectOptions(template(), "short-summary");
+  vi.mocked(api.getBrief).mockReturnValue(loading.promise);
+  await user.click(screen.getByRole("button", { name: "Transcript" }));
+  await user.click(screen.getByRole("button", { name: "Brief" }));
+  run.reject(new Error("No memory."));
+  await settled();
+  loading.resolve(makeBrief("Old summary"));
+  expect(await screen.findByText("Old summary")).toBeTruthy();
+  expect(template().value).toBe("protocol");
+  await user.click(screen.getByRole("button", { name: "Try again" }));
+  expect(api.generateBrief).toHaveBeenLastCalledWith(job.id, "short-summary", "auto");
+});
+
+it("says once that ticks were for a rewritten brief", async () => {
+  const { user, box } = await openBriefWith(withTasks());
+  const newer = withTasks({ generated_at: "2026-11-13T12:00:00", summary: ["Newer summary"] });
+  const ticks = [deferred<Brief>(), deferred<Brief>()];
+  vi.mocked(api.tickBriefTask).mockReturnValueOnce(ticks[0].promise).mockReturnValueOnce(ticks[1].promise);
+  await user.click(box("Send the plan"));
+  await user.click(box("Book a room"));
+  vi.mocked(api.getBrief).mockResolvedValue(newer);
+  ticks[0].reject(new Error("Rewritten."));
+  await screen.findByText(/rewritten in the meantime/);
+  act(() => toast("Something else"));
+  ticks[1].reject(new Error("Rewritten."));
+  await act(settled);
+  expect(screen.getByText("Something else")).toBeTruthy();
+  expect(screen.queryByText(/rewritten in the meantime/)).toBeNull();
+});
+
+it("names the recording when a tick fails after its tab was left", async () => {
+  const { user, box } = await openBriefWith(withTasks(), {}, { title: "Budget" });
+  const ticks = [deferred<Brief>(), deferred<Brief>()];
+  vi.mocked(api.tickBriefTask).mockReturnValueOnce(ticks[0].promise).mockReturnValueOnce(ticks[1].promise);
+  await user.click(box("Send the plan"));
+  await user.click(box("Book a room"));
+  await user.click(screen.getByRole("button", { name: "Transcript" }));
+  ticks[0].reject(new Error("Disk full."));
+  expect(await screen.findByText("A tick in the brief for “Budget” could not be saved.")).toBeTruthy();
+  vi.mocked(api.getBrief).mockResolvedValue(withTasks({ generated_at: "2026-11-13T12:00:00" }));
+  ticks[1].reject(new Error("Rewritten."));
+  expect(await screen.findByText("The brief for “Budget” was rewritten in the meantime. Your last ticks were not saved.")).toBeTruthy();
+  expect(screen.queryByText(/newer one is shown/)).toBeNull();
+});
+
+it("shows that a brief is out of date when a speaker was renamed while it was written", async () => {
+  const user = userEvent.setup();
+  vi.mocked(api.getBrief).mockResolvedValue(makeBrief("Old summary"));
+  const job = makeReaderJob({ id: "renamed-meanwhile", origin: "upload" });
+  vi.mocked(api.getJob).mockResolvedValue(job);
+  vi.mocked(api.transcript).mockResolvedValue(threeSpeakers());
+  vi.mocked(api.renameSpeakers).mockResolvedValue({ ok: true, speakers: ["Anna", "Bob", "Cem"] });
+  render(<Reader jobId={job.id} jobs={[job]} onBack={vi.fn()} onRefresh={vi.fn()} />);
+  await user.click(await screen.findByRole("button", { name: "Brief" }));
+  await screen.findByText("Old summary");
+  const run = deferred<Brief>();
+  vi.mocked(api.generateBrief).mockReturnValue(run.promise);
+  await user.click(screen.getByRole("button", { name: "Regenerate" }));
+  vi.mocked(api.transcript).mockResolvedValue(threeSpeakers(undefined, ["Anna", "Bob", "Cem"]));
+  typeNewName("Ann", "Anna");
+  await screen.findByRole("button", { name: "Anna" });
+  expect(await screen.findByText("Old summary")).toBeTruthy();
+  expect(screen.getByText(/Writing the brief/)).toBeTruthy();
+  const written = { ...makeBrief("New summary"), generated_at: "2026-11-13T11:00:00" };
+  vi.mocked(api.getBrief).mockResolvedValue({ ...written, source_status: "stale" });
+  run.resolve({ ...written, source_status: undefined });   // the answer itself does not know
+  expect(await screen.findByText("New summary")).toBeTruthy();
+  expect(screen.getByText(/uses an older transcript/)).toBeTruthy();
+  expect(api.generateBrief).toHaveBeenCalledTimes(1);
+});
+
+it("gives the focus back to the control that started a rewrite", async () => {
+  const { user, template } = await openBriefWith(makeBrief("Old summary"));
+  const run = deferred<Brief>();
+  vi.mocked(api.generateBrief).mockReturnValue(run.promise);
+  const regenerate = screen.getByRole("button", { name: "Regenerate" });
+  await user.click(regenerate);
+  // A browser drops the focus of a button that is switched off; jsdom does not.
+  const play = screen.getByRole("button", { name: "Play" });
+  play.focus();
+  play.blur();
+  expect(document.activeElement).toBe(document.body);
+  run.resolve(makeBrief("New summary"));
+  await screen.findByText("New summary");
+  await waitFor(() => expect(document.activeElement).toBe(regenerate));
+
+  // Not when the user has moved on.
+  const second = deferred<Brief>();
+  vi.mocked(api.generateBrief).mockReturnValue(second.promise);
+  await user.selectOptions(template(), "short-summary");
+  play.focus();
+  second.resolve(makeBrief("Third summary"));
+  await screen.findByText("Third summary");
+  await waitFor(() => expect(template().disabled).toBe(false));
+  expect(document.activeElement).toBe(play);
+});
+
+it("shows grey bars while the first brief is written", async () => {
+  const { user } = await openBriefWith(null);
+  const run = deferred<Brief>();
+  vi.mocked(api.generateBrief).mockReturnValue(run.promise);
+  await user.click(screen.getByRole("button", { name: "Generate brief" }));
+  expect(document.querySelector(".bf-skel")?.getAttribute("aria-busy")).toBe("true");
+  expect(screen.getByText(/Writing the brief/)).toBeTruthy();
+  expect(screen.queryByRole("button", { name: "Generate brief" })).toBeNull();
+  run.resolve(makeBrief("New summary"));
+  expect(await screen.findByText("New summary")).toBeTruthy();
+  expect(document.querySelector(".bf-skel")).toBeNull();
 });

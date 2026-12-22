@@ -17,6 +17,16 @@ const writing = new Map<string, { run: Promise<Brief>; choice: Choice; watched: 
 /** The last tick being saved. They are saved one after another, so the last choice wins. */
 const savingTicks = new Map<string, Promise<void>>();
 
+/** Choices no brief was written with yet, by recording. */
+const chosen = new Map<string, Partial<Choice>>();
+/** Rewritten briefs the user was told about, so several ticks on one give one message. */
+const reported = new Set<string>();
+
+/** Selects a template picked in Templates for a recording's Brief tab. */
+export function pickBriefTemplate(jobId: string, template: string) {
+  chosen.set(jobId, { ...chosen.get(jobId), template });
+}
+
 const message = (reason: unknown) => reason instanceof Error ? reason.message : "Try again.";
 
 interface Props {
@@ -27,11 +37,9 @@ interface Props {
   model?: string;
   defaultTemplate: string;
   onTemplate?: (id: string) => void;
-  /** Just back from Templates. */
+  /** Just back from Templates. `onPickerFocused` is called once the picker has the focus. */
   focusPicker?: boolean;
-  /** Chosen in Templates and not used yet. `onWrite` is called once a brief is requested. */
-  pickedTemplate?: string;
-  onWrite?: () => void;
+  onPickerFocused?: () => void;
   onManage?: () => void;
   onOpenModels?: () => void;
 }
@@ -41,7 +49,7 @@ interface Props {
  *
  *  A brief being written is known from two places: `writing` for requests of this window,
  *  at once, and `job.brief_generating`, the server's answer, for anything else. */
-export function BriefTab({ job, onRefresh, speakerSlots, model, defaultTemplate, onTemplate, focusPicker, pickedTemplate, onWrite, onManage, onOpenModels }: Props) {
+export function BriefTab({ job, onRefresh, speakerSlots, model, defaultTemplate, onTemplate, focusPicker, onPickerFocused, onManage, onOpenModels }: Props) {
   const jobId = job.id;
   const [templates, setTemplates] = useState<BriefTemplate[]>([]);
   const [brief, setBrief] = useState<Brief | null | undefined>(undefined);   // undefined = not loaded
@@ -49,7 +57,9 @@ export function BriefTab({ job, onRefresh, speakerSlots, model, defaultTemplate,
   const [failure, setFailure] = useState<{ why: string; choice: Choice } | null>(null);
   const [busy, setBusy] = useState(false);
   /** Differs from the shown brief: picked before the first brief, in Templates, or being written. */
-  const [choice, setChoice] = useState<Partial<Choice> | null>(pickedTemplate ? { template: pickedTemplate } : null);
+  const [choice, setChoice] = useState<Partial<Choice> | null>(chosen.get(jobId) ?? null);
+  /** The choice of the last request that failed. */
+  const failed = useRef<Choice | null>(null);
   /** Ticks not saved yet, and the brief they belong to. */
   const [picks, setPicks] = useState<ReadonlyMap<string, { done: boolean; of: string }>>(new Map());
   const [query, setQuery] = useState("");
@@ -67,7 +77,6 @@ export function BriefTab({ job, onRefresh, speakerSlots, model, defaultTemplate,
   const wasGenerating = useRef(false);
   /** Had the focus when a brief was requested, which switches it off. */
   const asked = useRef<Element | null>(null);
-  const pickerFocused = useRef(false);
 
   const generating = busy || job.brief_generating;
   const ready = brief !== undefined && !generating;
@@ -86,7 +95,11 @@ export function BriefTab({ job, onRefresh, speakerSlots, model, defaultTemplate,
       await savingTicks.get(jobId);
       const saved = await api.getBrief(jobId);
       // An answer that is no newer than what is shown could be from before the last tick.
-      if (alive.current) setBrief((now) => now && (!saved || saved.generated_at <= now.generated_at) ? now : saved);
+      if (!alive.current) return;
+      setBrief((now) => now && (!saved || saved.generated_at <= now.generated_at) ? now : saved);
+      // A rewrite failed before this brief was there: back to what it was made with.
+      const wrong = failed.current;
+      if (saved) setChoice((now) => now === wrong ? null : now);
     } catch (reason) {
       if (alive.current) setLoadError(message(reason));
     }
@@ -116,11 +129,12 @@ export function BriefTab({ job, onRefresh, speakerSlots, model, defaultTemplate,
 
   useEffect(() => {
     if (!ready) return;
-    if (focusPicker && !pickerFocused.current) picker.current?.focus();
-    else if (asked.current instanceof HTMLElement && document.activeElement === document.body) {
+    if (focusPicker) {
+      picker.current?.focus();
+      onPickerFocused?.();
+    } else if (asked.current instanceof HTMLElement && document.activeElement === document.body) {
       (asked.current.isConnected ? asked.current : picker.current)?.focus();
     }
-    pickerFocused.current = true;
     asked.current = null;
   }, [ready]);
 
@@ -150,19 +164,21 @@ export function BriefTab({ job, onRefresh, speakerSlots, model, defaultTemplate,
   function choose(change: Partial<Choice>) {
     if (change.template) onTemplate?.(change.template);
     const next = { ...current, ...change };
-    if (brief) write(next); else setChoice(next);
+    if (brief) { write(next); return; }
+    chosen.set(jobId, next);
+    setChoice(next);
   }
 
   function write(next: Choice) {
     if (generating) return;
     asked.current = document.activeElement;
-    onWrite?.();
+    if (brief) chosen.delete(jobId); else chosen.set(jobId, next);   // a failed first brief keeps its choice
     const send = () => api.generateBrief(jobId, next.template, next.language);
     const ticks = savingTicks.get(jobId);
     const run = ticks ? ticks.then(send) : send();
     const request = { run, choice: next, watched: true };
     writing.set(jobId, request);
-    run.catch((reason) => {
+    run.then(() => { chosen.delete(jobId); }, (reason) => {
       if (!request.watched) toast(`Couldn’t write the brief for “${jobDisplayTitle(job)}”. ${message(reason)}`, true);
     }).finally(() => {
       writing.delete(jobId);
@@ -177,6 +193,7 @@ export function BriefTab({ job, onRefresh, speakerSlots, model, defaultTemplate,
     request.watched = true;
     setBusy(true);
     setFailure(null);
+    failed.current = null;
     setChoice(request.choice);
     try {
       let next: Brief | null = await request.run;
@@ -193,6 +210,7 @@ export function BriefTab({ job, onRefresh, speakerSlots, model, defaultTemplate,
       setChoice(null);
     } catch (reason) {
       if (!alive.current) return;
+      failed.current = request.choice;
       setFailure({ why: message(reason), choice: request.choice });
       if (shown.current) setChoice(null);   // back to what the shown brief was made with
     }
@@ -210,9 +228,14 @@ export function BriefTab({ job, onRefresh, speakerSlots, model, defaultTemplate,
       } catch {
         const saved = await api.getBrief(jobId).catch(() => null);
         if (saved && alive.current) setBrief(saved);
-        toast(saved && saved.generated_at !== pick.of
-          ? "This brief was rewritten in the meantime. The newer one is shown, without your last tick."
-          : "The tick could not be saved. Try again.", true);
+        const title = jobDisplayTitle(job);
+        if (!saved || saved.generated_at === pick.of) {
+          toast(alive.current ? "The tick could not be saved. Try again." : `A tick in the brief for “${title}” could not be saved.`, true);
+        } else if (!reported.has(`${jobId} ${pick.of}`)) {
+          reported.add(`${jobId} ${pick.of}`);
+          toast(alive.current ? "This brief was rewritten in the meantime. The newer one is shown, without your last ticks."
+            : `The brief for “${title}” was rewritten in the meantime. Your last ticks were not saved.`, true);
+        }
       }
       setPicks((all) => {
         if (all.get(key) !== pick) return all;   // chosen again since

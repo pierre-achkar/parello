@@ -131,7 +131,8 @@ _LLM_LIST_FIELDS = ("summary", "next_steps", "references", "absent")
 
 
 def _text(value: Any) -> Optional[str]:
-    """Stripped text, or None for blank. Small models also write the word "null" where null was asked for."""
+    """An optional field's text, or None for blank. Small models also write the word "null" where
+    null was asked for. Not for lines of a list: "Null" is German for zero."""
     text = value.strip() if isinstance(value, str) else ""
     return text if text and text.casefold() != "null" else None
 
@@ -139,7 +140,7 @@ def _text(value: Any) -> Optional[str]:
 def _clean_str_list(value: Any) -> list[str]:
     if not isinstance(value, list):
         return []
-    return [text for v in value if (text := _text(v))]
+    return [v.strip() for v in value if isinstance(v, str) and v.strip()]
 
 
 def _clean_owner(value: Any, known: list[str]) -> Optional[str]:

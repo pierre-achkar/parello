@@ -118,9 +118,11 @@ PROTOCOL_SCHEMA = _obj(
     references=_STR_LIST,
 )
 
-# Sections whose lines are tasks. The model gives owner and date separately for these.
-TASK_TITLES = {"action items", "next steps", "agreed actions", "follow-ups", "tasks", "to-dos",
-               "aufgaben", "nächste schritte", "maßnahmen"}
+# Section titles (casefolded) for which the model gives owner and date separately.
+# Empty on purpose: asked that way, gemma4:e4b and qwen3.5:4b turned a suggestion nobody
+# answered into an agreed task far more often than with plain lines, and prompt wording
+# did not cure it. Only protocol briefs ask for owner and date.
+TASK_TITLES: set[str] = set()
 _TASK_LIST = {"type": "array", "items": _obj(task={"type": "string"}, owner=_NULL_STR, due=_NULL_STR)}
 _TASK_HINT = ("Each entry is an object with task, owner and due. "
               "Use null unless the owner or the date was said.")

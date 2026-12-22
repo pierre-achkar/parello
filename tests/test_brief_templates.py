@@ -199,7 +199,17 @@ TASKS = {"id": "t", "name": "Mine", "sections": [{"title": "Decisions", "instruc
                                                  {"title": "Action items", "instruction": "Agreed ones."}]}
 
 
-def test_task_sections_carry_owner_and_due_date():
+def test_owner_and_due_date_are_asked_for_in_protocol_briefs_only():
+    # Asked for them, local models list a suggestion nobody answered as an agreed task.
+    fake = Fake(json.dumps({"Decisions": ["Go."], "Action items": ["Ann will send the plan by Friday."]}))
+    record = brief.generate_sections(fake, "Ann: hi", ctx(), TASKS)
+    assert record["sections"][1] == {"title": "Action items", "items": ["Ann will send the plan by Friday."]}
+    assert fake.schema["properties"]["Action items"] == brief._STR_LIST
+    assert "object with task" not in fake.system
+
+
+def test_task_sections_carry_owner_and_due_date(monkeypatch):
+    monkeypatch.setattr(brief, "TASK_TITLES", {"action items"})
     fake = Fake(json.dumps({"Decisions": ["Go."], "Action items": [
         {"task": "Send the plan", "owner": "Ann", "due": "Friday"}, {"task": "Book", "owner": "Nobody", "due": None},
         "Call Lena", {"task": " "}, 4]}))
@@ -219,7 +229,8 @@ def test_negation_check_reads_each_task_once():
     assert brief._bullets({"sections": [{"title": "T", "items": ["Ship"], "tasks": [{"text": "Ship"}]}]}).count("Ship") == 1
 
 
-def test_only_task_templates_are_told_about_objects():
+def test_only_task_templates_are_told_about_objects(monkeypatch):
+    monkeypatch.setattr(brief, "TASK_TITLES", {"action items"})
     plain, tasked = Fake("{}"), Fake("{}")
     brief.generate_sections(plain, "Ann: hi", ctx(), TEMPLATE)
     brief.generate_sections(tasked, "Ann: hi", ctx(), TASKS)

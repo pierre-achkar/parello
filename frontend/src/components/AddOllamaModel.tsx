@@ -8,7 +8,6 @@ import { Button } from "./ui/Button";
 import { Modal } from "./ui/Modal";
 
 const POLL_MS = 500;
-const GB = 2 ** 30;
 const VERDICT: Record<LocalModelCheck["fit"], string> = {
   fits: "Should run well on this Mac.",
   tight: "May run slowly; close other apps while using it.",
@@ -16,19 +15,21 @@ const VERDICT: Record<LocalModelCheck["fit"], string> = {
   unknown: "Fit can't be determined for this model.",
 };
 const message = (reason: unknown, fallback: string) => reason instanceof Error ? reason.message : fallback;
+/** Decimal GB, like the free space, rounded up so that a model never looks smaller than it is. */
+const sizeGb = (bytes: number) => Math.ceil(bytes / 1e8) / 10;
 const gb = (value: number) => (Math.round(value * 10) / 10).toString();
 
 function summary(r: LocalModelCheck): string {
   const parts = [r.size_bytes === null ? "Size unknown"
-    : r.installed ? `Already installed in Ollama (${gb(r.size_bytes / GB)} GB)` : `About ${gb(r.size_bytes / GB)} GB download`];
+    : r.installed ? `Already installed in Ollama (${sizeGb(r.size_bytes)} GB)` : `About ${sizeGb(r.size_bytes)} GB download`];
   if (r.need_gb !== null) parts.push(`needs about ${gb(r.need_gb)} GB of memory (estimate)`);
   return `${parts.join(" · ")}.${r.memory_gb !== null ? ` This Mac has ${r.memory_gb} GB.` : ""}`;
 }
 
 /** In the words of the backend's `disk_warning`; an installed model only needs the 2 GB to spare. */
 function spaceNeeded(r: LocalModelCheck): string {
-  const size = (r.size_bytes ?? 0) / GB;
-  const need = r.installed ? "2 GB to spare" : `${gb(size)} GB${(r.free_disk_gb ?? 0) >= size ? " plus 2 GB to spare" : ""}`;
+  const size = sizeGb(r.size_bytes ?? 0);
+  const need = r.installed ? "2 GB to spare" : `${size} GB${(r.free_disk_gb ?? 0) >= size ? " plus 2 GB to spare" : ""}`;
   return `It needs ${need}, and ${r.free_disk_gb} GB is free on this Mac.`;
 }
 
@@ -62,9 +63,10 @@ export function AddOllamaModel({ open, onClose, onInstalled }: Props) {
   }, [installing]);
 
   const full = report?.disk === "insufficient";
-  // The check asks Ollama's website, so it is repeated only once the free space has changed.
+  // The check asks Ollama's website, so it is repeated only once there is more free space.
   useRecheck(full && !busy, async () => {
-    if ((await api.getModels()).machine.free_disk_gb === report?.free_disk_gb) return;
+    const { free_disk_gb } = await api.getLocalFreeSpace();
+    if ((free_disk_gb ?? 0) <= (report!.free_disk_gb ?? 0)) return;
     const next = await api.checkLocalModel(report!.model);
     setReport((current) => current === report ? next : current);
   });

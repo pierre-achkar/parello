@@ -85,6 +85,7 @@ export const api = {
   installLocalModel: (model: string) =>
     request<LocalModelInstall>("/api/models/local_ai/install", asJson({ model })),
   getLocalInstall: () => request<LocalModelInstall>("/api/models/local_ai/install"),
+  getLocalFreeSpace: () => request<{ free_disk_gb: number | null }>("/api/models/local_ai/free-space"),
   cancelLocalInstall: () => request<LocalModelInstall>("/api/models/local_ai/install", { method: "DELETE" }),
   downloadModel: (role: ModelRole | "live", model?: string) =>
     request<ModelPreparation>(`/api/models/${role}/download${model ? `?model=${encodeURIComponent(model)}` : ""}`, asJson({})),

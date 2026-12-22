@@ -287,6 +287,54 @@ it("asks before recording audio is deleted, and saves only after a yes", async (
   expect(onSettingsSaved).toHaveBeenCalledWith({ ...settings, audio_retention: "30d" });
 });
 
+it("asks again when audio will be deleted sooner", async () => {
+  const save = vi.spyOn(api, "updateSettings").mockResolvedValue({ ...settings, audio_retention: "after_final" });
+  const user = userEvent.setup();
+  renderSheet({ settings: { ...settings, audio_retention: "30d" } });
+  await user.click(screen.getByRole("button", { name: "Privacy" }));
+  const select = document.getElementById("audio-retention") as HTMLSelectElement;
+  await user.selectOptions(select, "Delete when the final transcript is ready");
+  const question = screen.getByRole("dialog", { name: "Delete recording audio sooner?" });
+  expect(question.textContent).toContain("as soon as its transcript is final, instead of 30 days later.");
+  expect(question.textContent).toContain("Recordings that already have a final transcript lose their audio now.");
+  await user.click(within(question).getByRole("button", { name: "Cancel" }));
+  expect(save).not.toHaveBeenCalled();
+  expect(select.value).toBe("30d");
+  await user.selectOptions(select, "Delete when the final transcript is ready");
+  await user.click(screen.getByRole("button", { name: "Delete sooner" }));
+  expect(save).toHaveBeenCalledExactlyOnceWith({ audio_retention: "after_final" });
+});
+
+it.each([["30d", "Keep"], ["after_final", "Delete after 30 days"], ["after_final", "Keep"]] as const)(
+  "does not ask when audio is kept longer (%s to %s)", async (audio_retention, choice) => {
+    const save = vi.spyOn(api, "updateSettings").mockResolvedValue(settings);
+    const user = userEvent.setup();
+    renderSheet({ settings: { ...settings, audio_retention } });
+    await user.click(screen.getByRole("button", { name: "Privacy" }));
+    await user.selectOptions(document.getElementById("audio-retention")!, choice);
+    expect(save).toHaveBeenCalledOnce();
+    expect(screen.queryByRole("dialog", { name: /^Delete recording audio/ })).toBeNull();
+  });
+
+it("forgets the question about audio when Settings closes", async () => {
+  const user = userEvent.setup();
+  const sheet = (open: boolean) => (
+    <SettingsModal open={open} onClose={vi.fn()} settings={settings}
+      preferences={preferences} preferencesError="" onRetryPreferences={vi.fn()} dictationCapabilities={null}
+      capabilitiesError="" onRetryCapabilities={vi.fn()} nativeSnapshot={null}
+      onSettingsSaved={vi.fn()} onPreferencesChanged={vi.fn()} onCapabilitiesChanged={vi.fn()}
+      onNativeSnapshotChanged={vi.fn()} onSaveAudioDevice={vi.fn()}
+      appearanceMode="system" appearanceError="" appearanceSaving={false} onAppearanceChange={vi.fn()} />
+  );
+  const { rerender } = render(sheet(true));
+  await user.click(screen.getByRole("button", { name: "Privacy" }));
+  await user.selectOptions(document.getElementById("audio-retention")!, "Delete after 30 days");
+  expect(screen.getByRole("dialog", { name: /^Delete recording audio/ })).toBeTruthy();
+  rerender(sheet(false));
+  rerender(sheet(true));
+  expect(screen.queryByRole("dialog", { name: /^Delete recording audio/ })).toBeNull();
+});
+
 it("saves what happens when a recording goes quiet", async () => {
   const save = vi.spyOn(api, "updateSettings").mockResolvedValue({ ...settings, quiet_stop: "ask" });
   const user = userEvent.setup();
@@ -420,6 +468,11 @@ it("says when the output folder is gone and offers another", async () => {
   await user.click(within(alert).getByRole("button", { name: "Choose folder…" }));
   expect(save).toHaveBeenCalledWith({ output_folder: "/Users/ada/Notes" });
   expect(await screen.findByText("New transcripts go to /Users/ada/Notes")).toBeTruthy();
+});
+
+it("says that the drive of a missing output folder may not be connected", () => {
+  renderSheet({ settings: { ...settings, output_folder: "/Volumes/Archive/Notes", output_folder_missing: true } });
+  expect(screen.getByRole("alert").textContent).toContain("/Volumes/Archive/Notes can’t be found. Its drive may not be connected.");
 });
 
 it("marks Accessibility as an error only while it is not allowed", async () => {

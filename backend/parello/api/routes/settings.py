@@ -3,12 +3,13 @@ back to these; see `api.stores.prefs`."""
 
 from __future__ import annotations
 
+import logging
 import stat
 import threading
 from concurrent.futures import Future, TimeoutError
 from pathlib import Path
 
-from fastapi import APIRouter, Request
+from fastapi import APIRouter, HTTPException, Request
 from fastapi.concurrency import run_in_threadpool
 
 from ...core import models
@@ -17,8 +18,10 @@ from ..stores.prefs import DEFAULTS, with_shared_local_model
 
 router = APIRouter(prefix="/api/settings", tags=["settings"])
 
+log = logging.getLogger(__name__)
+
 FOLDER_ANSWER_S = 0.5
-_looks: dict[str, Future] = {}
+_looks: dict[tuple, Future] = {}
 _looks_lock = threading.Lock()
 
 
@@ -31,28 +34,44 @@ def _is_gone(folder: str) -> bool:
         return False  # there, but not readable: not "moved or deleted"
 
 
-def _folder_missing(folder: str) -> bool:
-    """Whether the chosen output folder is gone. Looking at a folder on a drive that does
-    not answer can hang for minutes, so it happens in one thread per folder and a request
-    waits only briefly; no answer is not reported as missing."""
-    if not folder:
-        return False
+def _nearest_folder(folder: Path) -> Path:
+    while not folder.exists() and folder != folder.parent:
+        folder = folder.parent
+    return folder
+
+
+def _ask_disk(look, folder):
+    """`look(folder)`, or None without an answer. Looking at a folder on a drive that does not
+    answer can hang for minutes, so it happens in one thread per folder and a request waits
+    only briefly."""
+    key = (look, folder)
     with _looks_lock:
-        look = _looks.get(folder)
-        if look is None:
-            look = _looks[folder] = Future()
-            threading.Thread(target=_look, args=(folder, look), daemon=True).start()
+        answer = _looks.get(key)
+        if answer is None:
+            answer = _looks[key] = Future()
+            threading.Thread(target=_look, args=(key, answer), daemon=True).start()
     try:
-        return look.result(timeout=FOLDER_ANSWER_S)
+        return answer.result(timeout=FOLDER_ANSWER_S)
     except TimeoutError:
-        return False
+        return None
 
 
-def _look(folder: str, look: Future) -> None:
-    gone = _is_gone(folder)
-    with _looks_lock:
-        del _looks[folder]
-    look.set_result(gone)
+def _look(key: tuple, answer: Future) -> None:
+    look, folder = key
+    result = None
+    try:
+        result = look(folder)
+    except Exception:
+        log.warning("The output folder could not be checked.", exc_info=True)
+    finally:
+        with _looks_lock:
+            del _looks[key]
+        answer.set_result(result)
+
+
+def _folder_missing(folder: str) -> bool:
+    """Whether the chosen output folder is gone; no answer is not reported as missing."""
+    return bool(folder) and _ask_disk(_is_gone, folder) is True
 
 
 def _response(ctx) -> dict:
@@ -68,10 +87,10 @@ def get_settings(ctx: Ctx) -> dict:
 
 @router.get("/output-folder-location")
 def output_folder_location(ctx: Ctx) -> dict[str, str]:
-    """What "Show in Finder" opens: the output folder, or the nearest one above it that exists."""
-    folder = ctx.store.output_parent()
-    while not folder.exists() and folder != folder.parent:
-        folder = folder.parent
+    """What "Show in Finder" shows: the output folder, or the nearest one above it that exists."""
+    folder = _ask_disk(_nearest_folder, ctx.store.output_parent())
+    if folder is None:
+        raise HTTPException(504, "The output folder does not answer.")
     return {"path": str(folder)}
 
 

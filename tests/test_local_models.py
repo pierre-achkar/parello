@@ -146,6 +146,17 @@ class TestCheck:
         r = check(client).json()
         assert (r["disk"], r["can_download"]) == ("insufficient", False)
 
+    def test_size_and_free_space_use_the_same_unit(self, client, fake):
+        fake.free = 6.2  # enough for 4 "GiB" + 2, not for the 4.3 GB these really are
+        assert check(client).json()["disk"] == "insufficient"
+        fake.free = 6.3
+        assert check(client).json()["disk"] == "ok"
+
+    def test_free_space_is_read_where_ollama_keeps_its_models(self, client, monkeypatch, tmp_path):
+        monkeypatch.setenv("OLLAMA_MODELS", str(tmp_path))
+        monkeypatch.setattr(catalog, "machine_profile", lambda cache_dir: {"free_disk_gb": 7.5 if cache_dir == tmp_path else 0})
+        assert client.get("/api/models/local_ai/free-space").json() == {"free_disk_gb": 7.5}
+
     def test_installed_uses_ollama_size_and_needs_no_disk(self, client, fake):
         fake.installed = {"llama3:8b": 2 * GIB}
         fake.registry = LookupError()  # must not be consulted

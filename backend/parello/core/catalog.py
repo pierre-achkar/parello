@@ -84,7 +84,7 @@ def machine_profile(
     while not path.exists() and path != path.parent:
         path = path.parent
     try:
-        free = round(disk_usage(path).free / GB)
+        free = disk_usage(path).free // (GB // 10) / 10  # one decimal, never more than there is
     except OSError:
         free = None
     return {
@@ -108,7 +108,7 @@ def disk_warning(model: dict, machine: dict) -> Optional[str]:
     if not size or free is None or free * GB >= size + DISK_HEADROOM_BYTES:
         return None
     spare = f" plus {DISK_HEADROOM_BYTES // GB} GB to spare" if free * GB >= size else ""
-    return f"It needs {model['size_label']}{spare}, and {free} GB is free on this Mac."
+    return f"It needs {model['size_label']}{spare}, and {free:g} GB is free on this Mac."
 
 
 def recommend(role: str, language: Optional[str], machine: dict) -> dict[str, Any]:

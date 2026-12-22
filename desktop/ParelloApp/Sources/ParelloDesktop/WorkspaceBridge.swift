@@ -196,10 +196,10 @@ final class WorkspaceBridge: NSObject, WKNavigationDelegate, WKUIDelegate, WKDow
             case "file.reveal", "folder.reveal":
                 let name = body["name"] as? String
                 let revealFolder = type == "folder.reveal"
-                // "folder.reveal" without a job opens the output folder from Settings.
+                // "folder.reveal" without a job shows the output folder from Settings.
                 let jobID = body["jobID"] as? String
-                let opensOutputFolder = revealFolder && Set(body.keys) == ["type"]
-                guard opensOutputFolder || jobID.map({ jobID in
+                let showsOutputFolder = revealFolder && Set(body.keys) == ["type"]
+                guard showsOutputFolder || jobID.map({ jobID in
                     revealFolder
                         ? Set(body.keys) == ["type", "jobID"] && policy.allowsFolderRevealRequest(jobID: jobID)
                         : Set(body.keys) == ["type", "jobID", "name"]
@@ -214,7 +214,7 @@ final class WorkspaceBridge: NSObject, WKNavigationDelegate, WKUIDelegate, WKDow
                     }
                     do {
                         let fileURL = try await self.outputFileURL(jobID: jobID, name: name)
-                        if revealFolder {
+                        if self.policy.opensRevealedFolder(action: type, jobID: jobID) {
                             guard NSWorkspace.shared.open(fileURL) else { throw BridgeError.fileUnavailable }
                         } else {
                             NSWorkspace.shared.activateFileViewerSelecting([fileURL])
@@ -566,23 +566,24 @@ final class WorkspaceBridge: NSObject, WKNavigationDelegate, WKUIDelegate, WKDow
     }
 
     private func outputFileURL(jobID: String?, name: String?) async throws -> URL {
+        let unavailable = jobID == nil ? BridgeError.outputFolderUnavailable : .fileUnavailable
         var components = URLComponents(url: endpoint.baseURL, resolvingAgainstBaseURL: false)
         components?.path = jobID.map { "/api/jobs/\($0)/\(name == nil ? "folder-location" : "file-location")" }
             ?? "/api/settings/output-folder-location"
         components?.queryItems = name.map { [URLQueryItem(name: "name", value: $0)] }
-        guard let url = components?.url else { throw BridgeError.fileUnavailable }
+        guard let url = components?.url else { throw unavailable }
         let request = try endpoint.authorizedRequest(to: url)
         let (data, response) = try await URLSession.shared.data(for: request)
         guard let http = response as? HTTPURLResponse,
               (200..<300).contains(http.statusCode) else {
-            throw BridgeError.fileUnavailable
+            throw unavailable
         }
         let location = try JSONDecoder().decode(FileLocation.self, from: data)
         let fileURL = URL(fileURLWithPath: location.path)
         var isDirectory: ObjCBool = false
         guard fileURL.isFileURL, FileManager.default.fileExists(atPath: fileURL.path, isDirectory: &isDirectory),
               isDirectory.boolValue == (name == nil) else {
-            throw BridgeError.fileUnavailable
+            throw unavailable
         }
         return fileURL
     }
@@ -595,6 +596,7 @@ final class WorkspaceBridge: NSObject, WKNavigationDelegate, WKUIDelegate, WKDow
 private enum BridgeError: LocalizedError {
     case invalidRequest
     case fileUnavailable
+    case outputFolderUnavailable
     case meetingCaptureUnavailable
     case meetingCaptureAlreadyRunning
 
@@ -602,6 +604,7 @@ private enum BridgeError: LocalizedError {
         switch self {
         case .invalidRequest: "Parello received an invalid native workspace action."
         case .fileUnavailable: "Parello could not find the transcript file."
+        case .outputFolderUnavailable: "Parello could not reach the output folder."
         case .meetingCaptureUnavailable: "Meeting audio could not reach the Parello workspace."
         case .meetingCaptureAlreadyRunning: "A meeting recording is already using native audio capture."
         }

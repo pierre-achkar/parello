@@ -1,5 +1,6 @@
 import threading
 import time
+from types import SimpleNamespace
 
 import pytest
 from fastapi.testclient import TestClient
@@ -61,6 +62,28 @@ def test_a_drive_that_does_not_answer_does_not_hold_up_the_settings(client, tmp_
         answer.set()
 
 
+def test_a_drive_that_does_not_answer_does_not_hold_up_finder(client, tmp_path, monkeypatch):
+    answer = threading.Event()
+    monkeypatch.setattr(settings_routes, "_nearest_folder", lambda folder: answer.wait(10) and folder)
+    monkeypatch.setattr(settings_routes, "FOLDER_ANSWER_S", 0.05)
+    try:
+        started = time.monotonic()
+        assert client.get("/api/settings/output-folder-location").status_code == 504
+        assert time.monotonic() - started < 5
+    finally:
+        answer.set()
+
+
+def test_a_look_that_fails_does_not_block_the_next_one(monkeypatch):
+    def broken(folder):
+        raise ValueError("embedded null byte")
+
+    monkeypatch.setattr(settings_routes, "_is_gone", broken)
+    assert settings_routes._folder_missing("/chosen") is False
+    monkeypatch.setattr(settings_routes, "_is_gone", lambda folder: True)
+    assert settings_routes._folder_missing("/chosen") is True
+
+
 def test_finder_opens_the_nearest_folder_that_exists(client, tmp_path):
     where = "/api/settings/output-folder-location"
     assert client.get(where).json() == {"path": str(tmp_path)}  # the default is made with the first transcript
@@ -73,7 +96,14 @@ def test_finder_opens_the_nearest_folder_that_exists(client, tmp_path):
 @pytest.mark.parametrize("free, text", [
     (1, "It needs 2.5 GB, and 1 GB is free on this Mac."),
     (4, "It needs 2.5 GB plus 2 GB to spare, and 4 GB is free on this Mac."),
+    (1.6, "It needs 2.5 GB, and 1.6 GB is free on this Mac."),
     (5, None),
 ])
 def test_the_disk_warning_gives_real_numbers(free, text):
     assert catalog.disk_warning(catalog.entry(catalog.PARAKEET_ID), {"free_disk_gb": free}) == text
+
+
+def test_free_space_is_never_overstated(tmp_path):
+    usage = SimpleNamespace(free=1_690_000_000)
+    machine = catalog.machine_profile(sysctl=lambda _: None, disk_usage=lambda _: usage, cache_dir=tmp_path)
+    assert machine["free_disk_gb"] == 1.6

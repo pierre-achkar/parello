@@ -34,6 +34,11 @@ const PERMISSION_WORDS: Record<NativePermissionStatus, string> = {
 const RETENTION_OPTIONS: [Settings["audio_retention"], string][] = [
   ["keep", "Keep"], ["30d", "Delete after 30 days"], ["after_final", "Delete when the final transcript is ready"],
 ];
+/** The options run from never to at once. */
+const deletesSooner = (next: Settings["audio_retention"], now: Settings["audio_retention"]) => {
+  const order = RETENTION_OPTIONS.map(([value]) => value);
+  return order.indexOf(next) > order.indexOf(now);
+};
 const QUIET_OPTIONS: [Settings["quiet_stop"], string][] = [
   ["stop", "Warn, then stop"], ["ask", "Warn only"], ["off", "Do nothing"],
 ];
@@ -111,6 +116,7 @@ export function SettingsModal({
   }, [open, initialSection]);
 
   useEffect(() => setKeyChecked(false), [open, section]);
+  useEffect(() => { if (!open) setAskRetention(null); }, [open]);
 
   useEffect(() => {
     if (open && section === "models") onRetryCapabilities();
@@ -309,7 +315,8 @@ export function SettingsModal({
               {settings.output_folder_missing && (
                 <Alert tone="error" title="Output folder not found" actions={
                   <button className="fb-btn is-primary" type="button" disabled={savingOutputFolder} onClick={() => void saveOutputFolder()}>Choose folder…</button>
-                }>{settings.output_folder} was moved or deleted.</Alert>
+                }>{settings.output_folder} {settings.output_folder?.startsWith("/Volumes/")
+                  ? "can’t be found. Its drive may not be connected." : "was moved or deleted."}</Alert>
               )}
               <div className="list-group">
                 <div className="list-row">
@@ -464,7 +471,7 @@ export function SettingsModal({
                   </div>
                   <select id="audio-retention" value={settings.audio_retention} onChange={(e) => {
                     const next = e.target.value as Settings["audio_retention"];
-                    if (settings.audio_retention === "keep") setAskRetention(next);
+                    if (deletesSooner(next, settings.audio_retention)) setAskRetention(next);
                     else void saveRetention(next);
                   }}>
                     {RETENTION_OPTIONS.map(([value, label]) => <option key={value} value={value}>{label}</option>)}
@@ -516,12 +523,16 @@ export function SettingsModal({
           </div>
         </div>
       </div>
-      <ConfirmModal open={askRetention !== null} title="Delete recording audio automatically?" confirmLabel="Delete automatically"
+      <ConfirmModal open={askRetention !== null}
+                    title={settings.audio_retention === "keep" ? "Delete recording audio automatically?" : "Delete recording audio sooner?"}
+                    confirmLabel={settings.audio_retention === "keep" ? "Delete automatically" : "Delete sooner"}
                     onCancel={() => setAskRetention(null)} onConfirm={() => { if (askRetention) void saveRetention(askRetention); }}>
         {askRetention === "30d"
           ? "Parello will permanently delete recording audio 30 days after its transcript is final."
-          : "Parello will permanently delete recording audio once transcripts are final."}
-        <span className="sub">This includes recordings you already have. Transcripts stay.</span>
+          : `Parello will permanently delete recording audio as soon as its transcript is final${settings.audio_retention === "30d" ? ", instead of 30 days later" : ""}.`}
+        <span className="sub">{askRetention === "30d"
+          ? "This includes recordings you already have."
+          : "Recordings that already have a final transcript lose their audio now."} Transcripts stay.</span>
       </ConfirmModal>
     </Modal>
   );

@@ -31,3 +31,19 @@ it("never runs two looks at once and survives one that fails", async () => {
   await vi.advanceTimersByTimeAsync(RECHECK_MS);
   expect(check).toHaveBeenCalledTimes(2);
 });
+
+it("does not look while the window is hidden or after unmounting", async () => {
+  const visibility = vi.spyOn(document, "visibilityState", "get").mockReturnValue("hidden");
+  const check = vi.fn(async () => {});
+  const { unmount } = renderHook(() => useRecheck(true, check));
+  await vi.advanceTimersByTimeAsync(RECHECK_MS * 2);
+  expect(check).not.toHaveBeenCalled();
+  visibility.mockReturnValue("visible");
+  await vi.advanceTimersByTimeAsync(RECHECK_MS);
+  expect(check).toHaveBeenCalledTimes(1);
+  unmount();
+  window.dispatchEvent(new Event("focus"));
+  await vi.advanceTimersByTimeAsync(RECHECK_MS * 2);
+  expect(check).toHaveBeenCalledTimes(1);
+  visibility.mockRestore();
+});

@@ -63,7 +63,7 @@ it("describes the download and memory estimate", async () => {
   const user = userEvent.setup();
   await openDialog(user);
   await check(user, report());
-  expect(await screen.findByText("About 3.4 GB download · needs about 5.1 GB of memory (estimate). This Mac has 16 GB.")).toBeTruthy();
+  expect(await screen.findByText("About 3.7 GB download · needs about 5.1 GB of memory (estimate). This Mac has 16 GB.")).toBeTruthy();
 });
 
 it("says when Ollama is not running and blocks the download", async () => {
@@ -127,14 +127,24 @@ it("says how much space is missing, and checks again once some is free", async (
   await openDialog(user);
   await check(user, report({ disk: "insufficient", free_disk_gb: 1, can_download: false }));
   expect(await screen.findByText("Not enough space for llama3:8b")).toBeTruthy();
-  expect(screen.getByText("It needs 3.4 GB, and 1 GB is free on this Mac.")).toBeTruthy();
+  expect(screen.getByText("It needs 3.7 GB, and 1 GB is free on this Mac.")).toBeTruthy();
   vi.mocked(api.checkLocalModel).mockClear().mockResolvedValue(report());
-  const data = overview();
-  vi.mocked(api.getModels).mockResolvedValue({ ...data, machine: { ...data.machine, free_disk_gb: 1 } });
+  // Read where Ollama keeps its models; the disk in the overview (312 GB) can be another one.
+  const space = vi.spyOn(api, "getLocalFreeSpace").mockResolvedValue({ free_disk_gb: 1 });
   await act(async () => { window.dispatchEvent(new Event("focus")); });
   expect(api.checkLocalModel).not.toHaveBeenCalled(); // that check goes online, so only when it can help
-  vi.mocked(api.getModels).mockResolvedValue(data);
+  space.mockResolvedValue({ free_disk_gb: 9 });
   act(() => { window.dispatchEvent(new Event("focus")); });
   await waitFor(() => expect(screen.queryByText("Not enough space for llama3:8b")).toBeNull());
   expect((screen.getByRole("button", { name: "Download and use" }) as HTMLButtonElement).disabled).toBe(false);
+});
+
+it.each([
+  [3.5, "It needs 3.7 GB, and 3.5 GB is free on this Mac."],
+  [3.7, "It needs 3.7 GB plus 2 GB to spare, and 3.7 GB is free on this Mac."],
+])("compares size and free space in the same unit (%s GB free)", async (free_disk_gb, text) => {
+  const user = userEvent.setup();
+  await openDialog(user);
+  await check(user, report({ disk: "insufficient", free_disk_gb, can_download: false }));
+  expect(await screen.findByText(text)).toBeTruthy();
 });

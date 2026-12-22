@@ -120,7 +120,7 @@ def check_model(model: str) -> dict[str, Any]:
         if memory:
             out["fit"] = "fits" if need <= 0.6 * memory else "tight" if need <= 0.75 * memory else "too_large"
         if free is not None:
-            out["disk"] = "ok" if free >= (0 if out["installed"] else size / GIB) + 2 else "insufficient"
+            out["disk"] = "ok" if free * catalog.GB >= (0 if out["installed"] else size) + catalog.DISK_HEADROOM_BYTES else "insufficient"
     out["can_download"] = out["fit"] != "too_large" and out["disk"] != "insufficient"
     out["message"] = ("Too large for this Mac's memory." if out["fit"] == "too_large"
                       else "Not enough free disk space." if out["disk"] == "insufficient" else "")
@@ -130,6 +130,12 @@ def check_model(model: str) -> dict[str, Any]:
 @router.post("/api/models/local_ai/check")
 def check(payload: dict) -> dict:
     return check_model(normalize(payload.get("model")))
+
+
+@router.get("/api/models/local_ai/free-space")
+def free_space() -> dict:
+    """The same reading as in the check, without asking Ollama's website."""
+    return {"free_disk_gb": catalog.machine_profile(cache_dir=_models_dir())["free_disk_gb"]}
 
 
 def _set(ctx, **fields) -> None:

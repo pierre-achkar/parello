@@ -433,7 +433,7 @@ test("Settings drops the folder and Accessibility errors once they are fixed els
     json: { ...settings, output_folder: "/Volumes/Work/Notes", output_folder_missing: missing } }));
   await page.goto("/?view=settings");
   const dialog = page.getByRole("dialog");
-  await expect(dialog.getByRole("alert")).toContainText("/Volumes/Work/Notes was moved or deleted.");
+  await expect(dialog.getByRole("alert")).toContainText("/Volumes/Work/Notes can’t be found. Its drive may not be connected.");
   missing = false;
   await expect(dialog.getByRole("alert")).toHaveCount(0, { timeout: 8000 });
   await expect(dialog.getByText("/Volumes/Work/Notes")).toBeVisible();

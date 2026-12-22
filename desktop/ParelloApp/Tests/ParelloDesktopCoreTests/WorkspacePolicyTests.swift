@@ -87,6 +87,15 @@ final class WorkspacePolicyTests: XCTestCase {
         XCTAssertNil(policy.externalURL(URL(string: "http://127.0.0.1:45678/settings")!, isMainFrame: true))
     }
 
+    func test_the_output_folder_is_only_shown_in_finder_never_opened() {
+        let policy = WorkspaceOriginPolicy(port: 45678)
+
+        // The page can set any path as the output folder, and opening an .app folder would launch it.
+        XCTAssertFalse(policy.opensRevealedFolder(action: "folder.reveal", jobID: nil))
+        XCTAssertTrue(policy.opensRevealedFolder(action: "folder.reveal", jobID: "meeting-1"))
+        XCTAssertFalse(policy.opensRevealedFolder(action: "file.reveal", jobID: "meeting-1"))
+    }
+
     func test_webview_cookie_is_http_only_host_scoped_and_strict() throws {
         let endpoint = BackendEndpoint(
             port: 45678,

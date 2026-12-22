@@ -222,6 +222,7 @@ public final class DictationController {
         case "microphone": permissionService.openMicrophoneSettings()
         case "accessibility": permissionService.openAccessibilitySettings()
         case "input_monitoring": permissionService.openInputMonitoringSettings()
+        case "keyboard": permissionService.openKeyboardSettings()
         default: throw NativeWorkspaceActionError.unsupportedSection
         }
     }

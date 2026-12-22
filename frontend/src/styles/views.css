@@ -554,9 +554,7 @@
 .tnew__fields > .tfield { min-height: 32px; }
 .dictation-modal { padding: 18px 24px; }
 .dictation-modal > .list-group { margin-top: 12px; }
-.dictation-modal .key-recorder { flex: 0 1 auto; min-width: 0; }
-.dictation-modal .key-recorder .list-caption { max-width: 220px; }
-.shortcut-practice { margin-top: 16px; }
+.ed-body .shortcut-practice { margin-top: 0; }
 .shortcut-practice textarea { width: 100%; resize: vertical; padding: 7px 10px; border: 1px solid var(--line);
   border-radius: 7px; background: var(--flow-group); color: var(--ink); font: 13px/1.45 var(--font); }
 .shortcut-practice textarea:focus-visible { outline: 2px solid var(--focus); outline-offset: 2px; }

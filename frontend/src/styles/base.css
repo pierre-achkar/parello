@@ -236,9 +236,3 @@
 @media (prefers-reduced-motion: reduce) { .obin { animation: none; } }
 
 
-.key-recorder { display: grid; gap: 6px; justify-items: end; }
-.key-recorder__controls { display: flex; align-items: center; gap: 8px; }
-.key-recorder__key { min-height: 30px; padding: 3px 10px; border: 0.5px solid var(--flow-border); border-radius: 7px; background: var(--flow-sand-500); color: var(--flow-text); font: inherit; font-size: 12px; cursor: pointer; display: inline-flex; align-items: center; justify-content: center; }
-.key-recorder__key[aria-pressed="true"] { box-shadow: var(--shadow-focus); border-color: var(--flow-accent); }
-.key-recorder__caps { display: inline-flex; align-items: center; gap: 4px; }
-.key-recorder .list-caption { margin: 0; max-width: 340px; text-align: right; }

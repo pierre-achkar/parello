@@ -25,7 +25,7 @@ export const nativeBridge = {
   requestMicrophone: () => callNative<NativeWorkspaceSnapshot>({ type: "permissions.request", permission: "microphone" }),
   requestInputMonitoring: () => callNative<NativeWorkspaceSnapshot>({ type: "permissions.request", permission: "input_monitoring" }),
   retryShortcuts: () => callNative<NativeWorkspaceSnapshot>({ type: "shortcuts.retry" }),
-  openSettings: (section: "microphone" | "accessibility" | "input_monitoring") =>
+  openSettings: (section: "microphone" | "accessibility" | "input_monitoring" | "keyboard") =>
     callNative<{ opened: boolean }>({ type: "settings.open", section }),
   updateShortcuts: (key: string) =>
     callNative<NativeWorkspaceSnapshot>({ type: "shortcuts.update", key }),

@@ -289,9 +289,11 @@ it("shows granted permissions as allowed", () => {
 
 it("saves the configured shortcut in Change", async () => {
   const { props, user } = setupDictation({ mode: "shortcut" });
-  await user.click(screen.getByRole("button", { name: /Dictation key/ }));
-  await user.click(screen.getByRole("button", { name: "Use fn" }));
-  expect(props.onSaveShortcuts).toHaveBeenCalledWith("fn");
+  expect(screen.getByRole("dialog", { name: "Change dictation shortcut" })).toBeTruthy();
+  await user.click(screen.getByRole("button", { name: "⌥ Space" }));
+  await user.click(screen.getByRole("button", { name: "Use this shortcut" }));
+  expect(props.onSaveShortcuts).toHaveBeenCalledWith("alt+space");
+  expect(props.onFinish).toHaveBeenCalledOnce();
 });
 
 it("disables practice with an honest reason until the speech model is ready", async () => {
@@ -302,7 +304,7 @@ it("disables practice with an honest reason until the speech model is ready", as
 
 it("practises locally, keeps the words in the window and finishes", async () => {
   const { props, user } = setupDictation({ mode: "shortcut" });
-  expect(heading("Dictation shortcut")).toBeTruthy();
+  expect(heading("Change dictation shortcut")).toBeTruthy();
   const field = screen.getByRole("textbox", { name: "Practice dictation" }) as HTMLTextAreaElement;
   expect(props.onArmPractice).not.toHaveBeenCalled();
   await user.click(field);
@@ -323,7 +325,7 @@ it("practises locally, keeps the words in the window and finishes", async () => 
   await emit("result", "A late result from the old practice.");
   expect(field.value).toBe("Parello keeps my words on this Mac.");
   expect(props.onFinish).not.toHaveBeenCalled();
-  await user.click(screen.getByRole("button", { name: "Done" }));
+  await user.click(screen.getByRole("button", { name: "Cancel" }));
   expect(props.onFinish).toHaveBeenCalledOnce();
 });
 

@@ -365,6 +365,21 @@ final class ShortcutTests: XCTestCase {
         XCTAssertEqual(service.snapshot().microphone, .denied)
     }
 
+    func test_keyboard_recovery_opens_system_settings() {
+        let probe = PermissionProbe()
+        let service = PermissionService(
+            microphoneStatus: { .granted },
+            accessibilityStatus: { .granted },
+            inputMonitoringStatus: { .granted },
+            microphoneRequester: { false },
+            settingsOpener: { probe.openedSettings = $0 }
+        )
+
+        service.openKeyboardSettings()
+
+        XCTAssertEqual(probe.openedSettings, PermissionService.keyboardSettingsURL)
+    }
+
     func test_dictation_app_guidance_warns_that_other_apps_may_listen() {
         let guidance = PermissionService.otherDictationAppsGuidance
         XCTAssertTrue(guidance.localizedCaseInsensitiveContains("other dictation apps"))

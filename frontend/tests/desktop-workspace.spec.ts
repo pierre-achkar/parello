@@ -607,7 +607,7 @@ test("shortcut practice only shows results for the focused field and can be skip
   const change = page.getByRole("button", { name: "Change dictation shortcut" });
   await expect(page.getByRole("textbox", { name: "Practice dictation" })).toHaveCount(0);
   await change.click();
-  await expect(page.getByRole("dialog", { name: "Dictation shortcut" })).toBeVisible();
+  await expect(page.getByRole("dialog", { name: "Change dictation shortcut" })).toBeVisible();
   const field = page.getByRole("textbox", { name: "Practice dictation" });
   const actions = () => page.evaluate(() => Reflect.get(window, "practiceTestActions") as { type: string; armId: string }[]);
   expect(await actions()).toEqual([]);
@@ -618,7 +618,7 @@ test("shortcut practice only shows results for the focused field and can be skip
     window.dispatchEvent(new CustomEvent("parello:practice-ready", { detail: { armId: id } }));
   }, armId);
   await expect(page.getByText("Listening…", { exact: true })).toBeVisible();
-  await page.getByRole("button", { name: "Done" }).click();
+  await page.getByRole("button", { name: "Cancel" }).click();
   await expect(page.getByRole("heading", { name: "Dictation", exact: true })).toBeVisible();
   await expect.poll(actions).toEqual([{ type: "practice.arm", armId }, { type: "practice.disarm", armId }]);
   await expect(change).toBeFocused();

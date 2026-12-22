@@ -51,6 +51,7 @@ public final class PermissionService {
         string: "x-apple.systempreferences:com.apple.settings.PrivacySecurity.extension?Privacy_Accessibility"
     )!
 
+    public static let keyboardSettingsURL = URL(string: "x-apple.systempreferences:com.apple.Keyboard-Settings.extension")!
     public static let microphoneSettingsURL = URL(
         string: "x-apple.systempreferences:com.apple.settings.PrivacySecurity.extension?Privacy_Microphone"
     )!
@@ -181,6 +182,11 @@ public final class PermissionService {
     /// Opens the setting needed to grant microphone access after an explicit failed attempt.
     public func openMicrophoneSettings() {
         settingsOpener(Self.microphoneSettingsURL)
+    }
+
+    /// Opens Keyboard settings, where "Press the globe (fn) key to" lives.
+    public func openKeyboardSettings() {
+        settingsOpener(Self.keyboardSettingsURL)
     }
 
     private static func systemMicrophoneStatus() -> PermissionStatus {

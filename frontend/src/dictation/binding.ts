@@ -87,3 +87,8 @@ export function bindingFromCodes(codes: string[]): BindingResult {
   if (!key || modifiers.length !== modifierKeys.length) return { error: COMBINATION_MESSAGE };
   return { identifier: [...modifiers, key].join("+") };
 }
+
+// macOS keeps these for itself (Spotlight, copy, paste).
+const RESERVED = new Set(["cmd+space", "cmd+c", "cmd+v"]);
+export const reservedBinding = (identifier: string) => RESERVED.has(identifier.toLowerCase());
+export const PRESETS = ["fn", "alt+space", "right_command", "f5"] as const;

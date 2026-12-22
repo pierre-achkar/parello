@@ -25,7 +25,7 @@ export interface DictationSetupProps {
   mode: "permissions" | "shortcut";
   onRequestMicrophone: () => Promise<void>;
   onRequestInputMonitoring: () => Promise<void>;
-  onOpenSystemSettings: (section: "microphone" | "accessibility" | "input_monitoring") => Promise<void>;
+  onOpenSystemSettings: (section: "microphone" | "accessibility" | "input_monitoring" | "keyboard") => Promise<void>;
   onRefreshSnapshot: () => Promise<void>;
   onSaveShortcuts: (key: string) => Promise<void>;
   onArmPractice: (armId: string) => Promise<unknown>;
@@ -267,42 +267,36 @@ export function DictationSetup({
     : micStatus !== "granted" ? "Allow microphone access to practise."
       : !snapshot?.shortcuts.running ? "Set up your shortcut to practise." : "";
   return (
-    <Modal open size="compact" onClose={onFinish} title={shortcut ? "Dictation shortcut" : "Set up dictation"}>
-      <div className="dictation-modal">
-        {!shortcut ? (
-          <>
-            <p className="list-sub">Allow access to dictate into other apps.</p>
-            <div className="list-group">
-              {permissionRow("microphone", "Microphone", "Lets Parello hear you when you dictate.")}
-              {permissionRow("accessibility", "Accessibility", "Lets Parello insert your dictation into the app you’re using.")}
-              {needsInputMonitoring && permissionRow("input_monitoring", "Input Monitoring", "Lets Parello hear your dictation shortcut.")}
-            </div>
-            {error && <p className="onboarding-error" role="alert">{error}</p>}
-          </>
-        ) : (
-          <>
-            <div className="list-group">
-              <div className="list-row">
-                <div className="list-grow"><div className="list-title">Your shortcut</div><div className="list-sub">Select the key to change it.</div></div>
-                <DictationKeyRecorder value={snapshot?.shortcuts.key ?? null} onSave={onSaveShortcuts} />
-              </div>
-            </div>
-            <div className="ob-result shortcut-practice">
-              <label className="list-title" htmlFor="onboarding-practice">Practice dictation</label>
-              <p className="list-sub">Focus the field, hold your shortcut and speak. Release to see your words.</p>
-              <textarea id="onboarding-practice" aria-describedby="onboarding-practice-help" ref={practiceField}
-                value={practiceText} rows={3} readOnly disabled={!practicePageReady || Boolean(practiceBlock)}
-                onFocus={() => void armPractice()} onBlur={() => void disarmPractice()} />
-              <p className="list-sub" id="onboarding-practice-help">Practice stays in this window. It isn’t pasted into apps or saved to History.</p>
-              <div className="list-sub" role="status">{practiceBlock || practiceStatus}</div>
-            </div>
-            {practiceError && <p className="onboarding-error" role="alert">{practiceError}</p>}
-          </>
-        )}
-        <div className="ob-speech-actions">
-          <Button variant="primary" onClick={onFinish}>Done</Button>
+    <Modal open size="compact" onClose={onFinish} title={shortcut ? "Change dictation shortcut" : "Set up dictation"}
+      className={shortcut ? "ed-modal" : undefined}>
+      {!shortcut ? (
+        <div className="dictation-modal">
+          <p className="list-sub">Allow access to dictate into other apps.</p>
+          <div className="list-group">
+            {permissionRow("microphone", "Microphone", "Lets Parello hear you when you dictate.")}
+            {permissionRow("accessibility", "Accessibility", "Lets Parello insert your dictation into the app you’re using.")}
+            {needsInputMonitoring && permissionRow("input_monitoring", "Input Monitoring", "Lets Parello hear your dictation shortcut.")}
+          </div>
+          {error && <p className="onboarding-error" role="alert">{error}</p>}
+          <div className="ob-speech-actions">
+            <Button variant="primary" onClick={onFinish}>Done</Button>
+          </div>
         </div>
-      </div>
+      ) : (
+        <DictationKeyRecorder value={snapshot?.shortcuts.key ?? null} onSave={onSaveShortcuts} onClose={onFinish}
+          onOpenKeyboard={() => onOpenSystemSettings("keyboard")}>
+          <div className="ob-result shortcut-practice">
+            <label className="list-title" htmlFor="onboarding-practice">Practice dictation</label>
+            <p className="list-sub">Focus the field, hold your shortcut and speak. Release to see your words.</p>
+            <textarea id="onboarding-practice" aria-describedby="onboarding-practice-help" ref={practiceField}
+              value={practiceText} rows={3} readOnly disabled={!practicePageReady || Boolean(practiceBlock)}
+              onFocus={() => void armPractice()} onBlur={() => void disarmPractice()} />
+            <p className="list-sub" id="onboarding-practice-help">Practice stays in this window. It isn’t pasted into apps or saved to History.</p>
+            <div className="list-sub" role="status">{practiceBlock || practiceStatus}</div>
+          </div>
+          {practiceError && <p className="onboarding-error" role="alert">{practiceError}</p>}
+        </DictationKeyRecorder>
+      )}
     </Modal>
   );
 }

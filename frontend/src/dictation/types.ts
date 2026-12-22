@@ -167,7 +167,7 @@ export type AutoUpdateState = { configured: boolean; enabled: boolean };
 export type NativeBridgeAction =
   | { type: "snapshot" }
   | { type: "permissions.request"; permission: "microphone" | "input_monitoring" }
-  | { type: "settings.open"; section: "microphone" | "accessibility" | "input_monitoring" }
+  | { type: "settings.open"; section: "microphone" | "accessibility" | "input_monitoring" | "keyboard" }
   | { type: "shortcuts.update"; key: string }
   | { type: "shortcuts.retry" }
   | { type: "notify.ready"; what: "local-ai" | "speech" }

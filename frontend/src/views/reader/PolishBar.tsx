@@ -13,7 +13,7 @@ export function PolishBar({ busy, model, changed, original, onToggle, onUndo }: 
     return (
       <div className="polish-bar is-busy" role="status">
         <span className="spin" />
-        <span>Polishing{model && ` with ${model}`}. Grammar, filler words and repeated words only, the original stays readable.</span>
+        <span>Polishing{model && ` with ${model}`}. This fixes grammar and removes filler and repeated words. The original stays readable.</span>
       </div>
     );
   }

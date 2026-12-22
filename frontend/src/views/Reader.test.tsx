@@ -908,8 +908,9 @@ it("asks before merging a speaker into another and merges on confirm", async () 
 it("changes nothing when the merge is cancelled", async () => {
   await renderSpeakerReader();
   typeNewName("Speaker 1", "Speaker 2");
-  fireEvent.click(screen.getByRole("button", { name: "Cancel" }));
+  fireEvent.keyDown(document.activeElement!, { key: "Escape" });
   expect(screen.queryByRole("dialog")).toBeNull();
+  expect(document.activeElement).toBe(screen.getByRole("button", { name: "Speaker 1" }));
   expect(api.renameSpeakers).not.toHaveBeenCalled();
 });
 
@@ -1474,6 +1475,19 @@ it("shows why a line could not be moved", async () => {
   expect(screen.getByText("Line by Ann").closest(".ln")?.querySelector(".who")?.textContent).toBe("Ann");
 });
 
+it("moves the focus to the nearest line when a moved line leaves the filter", async () => {
+  const { user } = await openReader(threeSpeakers(["One.", "Two.", "Three.", "Four."], ["Ann", "Bob", "Ann", "Ann"]));
+  await user.click(screen.getByRole("button", { name: "Filter by speaker" }));
+  await user.click(screen.getByRole("menuitemradio", { name: "Ann" }));
+  vi.mocked(api.setLineSpeaker).mockResolvedValue({ ok: true, speakers: ["Ann", "Bob"] });
+  vi.mocked(api.transcript).mockResolvedValue(threeSpeakers(["One.", "Two.", "Three.", "Four."], ["Ann", "Bob", "Ann", "Bob"]));
+  await user.click(screen.getAllByRole("button", { name: "Change speaker for this line" })[2]);
+  await user.click(screen.getByRole("menuitemradio", { name: "Bob" }));
+  await waitFor(() => expect(screen.queryByText("Four.")).toBeNull());
+  await waitFor(() => expect(document.activeElement?.closest(".ln")?.textContent).toContain("Three."));
+  expect(document.activeElement?.className).toBe("who");
+});
+
 const polished: Transcript = { ...threeSpeakers(["The budget is fine!", "Next topic.", "Budget, again."]), kind: "polished" };
 
 it("says how many lines polishing changed, and switches to the original", async () => {
@@ -1544,4 +1558,34 @@ it("does not put a late speaker change into the version opened meanwhile", async
   await Promise.resolve();
   await Promise.resolve();
   expect(screen.queryByText("Too late.")).toBeNull();
+});
+
+it("shows new names in the polished version at once, without the filtered-out lines", async () => {
+  const outputs = [{ name: "meeting.polished.json", label: "Polished transcript (JSON)", rank: 10, size: 9 }];
+  const job = makeReaderJob({ id: "job-1", origin: "upload", outputs });
+  const version = (speakers: string[], kind: "diarized" | "polished") => ({ ...threeSpeakers(undefined, speakers), kind });
+  vi.mocked(api.getJob).mockResolvedValue(job);
+  vi.mocked(api.transcript).mockImplementation(async (_id, which) => version(names, which === "polished" ? "polished" : "diarized"));
+  render(<Reader jobId="job-1" jobs={[job]} onBack={vi.fn()} onRefresh={vi.fn()} />);
+  const user = userEvent.setup();
+  await user.click(await screen.findByRole("button", { name: "Polished" }));
+  await user.click(screen.getByRole("button", { name: "Filter by speaker" }));
+  await user.click(screen.getByRole("menuitemradio", { name: "Ann" }));
+
+  const renamed = ["Anna", "Bob", "Cem"];
+  const waiting: (() => void)[] = [];
+  vi.mocked(api.renameSpeakers).mockResolvedValue({ ok: true, speakers: renamed });
+  vi.mocked(api.transcript).mockImplementation((_id, which) => which === "polished"
+    ? new Promise((resolve) => { waiting.push(() => resolve(version(renamed, "polished"))); })
+    : Promise.resolve(version(renamed, "diarized")));
+  await user.click(screen.getAllByTitle("Click to rename")[0]);
+  await user.keyboard("Anna{Enter}");
+  await waitFor(() => expect(waiting.length).toBeGreaterThan(0));
+  await new Promise((resolve) => setTimeout(resolve, 20));
+  expect(screen.queryByText("Line by Bob")).toBeNull();
+
+  waiting.forEach((finish) => finish());
+  expect(await screen.findByRole("button", { name: "Filter by speaker: Anna" })).toBeTruthy();
+  expect(screen.getByText("Line by Ann").closest(".ln")?.textContent).toContain("Anna");
+  expect(screen.queryByText("Line by Bob")).toBeNull();
 });

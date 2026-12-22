@@ -41,9 +41,12 @@ export function SpeakerChips({ speakers, slots, onRename, canReset, onReset }: {
                 if (e.nativeEvent.isComposing || (e.key !== "Enter" && e.key !== "Escape")) return;
                 e.preventDefault();
                 const field = e.currentTarget;
-                if (e.key === "Escape") field.value = name;   // blur then sees no change
+                const value = field.value.trim();
+                field.value = name;   // blur then sees no change
                 flushSync(() => field.blur());
+                // Before saving, so the merge question gives the focus back to this chip.
                 root.current?.querySelectorAll<HTMLElement>("button.who")[index]?.focus();
+                if (e.key === "Enter" && value && value !== name) onRename(name, value);
               }}
             />
           </span>

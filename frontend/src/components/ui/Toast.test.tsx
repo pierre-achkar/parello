@@ -29,6 +29,23 @@ it("deletes a waiting item when the window closes", () => {
   expect(commit).toHaveBeenCalledOnce();
 });
 
+it("lets the Mac app quit only once every delete has been answered, and also when one fails", async () => {
+  let answer!: () => void;
+  const commit = vi.fn(() => new Promise<void>((resolve) => { answer = resolve; }));
+  act(() => {
+    deleteWithUndo("q1", "Q1", () => Promise.reject(new Error("Disk is full.")));
+    deleteWithUndo("q2", "Q2", commit);
+  });
+  const { parelloBeforeQuit } = window as unknown as { parelloBeforeQuit: () => Promise<unknown> };
+  const done = vi.fn();
+  act(() => { void parelloBeforeQuit().then(done); });
+  await act(() => vi.advanceTimersByTimeAsync(0));
+  expect(commit).toHaveBeenCalledOnce();
+  expect(done).not.toHaveBeenCalled();
+  await act(async () => { answer(); await vi.advanceTimersByTimeAsync(0); });
+  expect(done).toHaveBeenCalledOnce();
+});
+
 it("brings the row back with the reason when the delete fails", async () => {
   act(() => deleteWithUndo("d", "D", () => Promise.reject(new Error("Disk is full."))));
   await act(() => vi.advanceTimersByTimeAsync(5000));

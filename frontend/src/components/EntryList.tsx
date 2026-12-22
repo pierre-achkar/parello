@@ -190,6 +190,7 @@ export function EntryList({ kind, entries, copy, onAdd, onUpdate, onDelete, onCh
           <label className="list-search">
             <SearchIcon />
             <input aria-label={copy.searchLabel} placeholder={copy.searchLabel} type="search" value={query}
+                   autoCorrect="off" autoCapitalize="off" spellCheck={false}
                    onChange={(event) => { setQuery(event.target.value); setReturnTo(""); }} />
           </label>
           <span className="tool-count">{copy.count(visible.length)}</span>

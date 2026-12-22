@@ -103,6 +103,7 @@ it("duplicates a built-in, selects the copy and leaves the original alone", asyn
   expect(inUse()).toBe("Minimal cleanup (my version)");
   expect((screen.getByRole("textbox", { name: "Rewrite name" }) as HTMLInputElement).value)
     .toBe("Minimal cleanup (my version)");
+  expect(document.activeElement).toBe(screen.getByRole("textbox", { name: "Rewrite name" }));
 });
 
 it("stores nothing for a new rewrite until Save, and needs both fields", async () => {
@@ -111,6 +112,7 @@ it("stores nothing for a new rewrite until Save, and needs both fields", async (
     id: "email", name: "Email", prompt: "Write an email.", is_builtin: false,
   });
   await user.click(await findRow(/New rewrite/));
+  expect(document.activeElement).toBe(screen.getByRole("textbox", { name: "Rewrite name" }));
   const save = () => screen.getByRole("button", { name: "Save" }) as HTMLButtonElement;
   await user.type(screen.getByRole("textbox", { name: "Rewrite name" }), "Email{Enter}");
   expect(save().disabled).toBe(true);
@@ -121,6 +123,7 @@ it("stores nothing for a new rewrite until Save, and needs both fields", async (
   expect(api.selectTransform).not.toHaveBeenCalled();
   expect(inUse()).toBe("Email");
   expect(screen.getByText("Rewrite saved")).toBeTruthy();
+  expect(document.activeElement).toBe(row(/^Email/));
 });
 
 it("asks before unsaved edits are lost", async () => {
@@ -149,6 +152,7 @@ it("Discard brings back the saved text", async () => {
   await user.click(screen.getByRole("button", { name: "Discard" }));
   expect(instructions().value).toBe("Keep my tone.");
   expect(update).not.toHaveBeenCalled();
+  expect(document.activeElement).toBe(screen.getByRole("textbox", { name: "Rewrite name" }));
 });
 
 it("keeps the typed text and shows why when saving fails", async () => {
@@ -159,6 +163,7 @@ it("keeps the typed text and shows why when saving fails", async () => {
   await user.click(screen.getByRole("button", { name: "Save" }));
   expect(update).toHaveBeenCalledWith("careful", "Careful edit", "Keep my tone. More.");
   expect((await screen.findByRole("alert")).textContent).toContain("2,000 characters");
+  expect(document.activeElement).toBe(screen.getByRole("button", { name: "Save" }));
   expect(instructions().value).toBe("Keep my tone. More.");
 });
 
@@ -214,6 +219,7 @@ it("deletes the rewrite in use and falls back to Minimal cleanup", async () => {
   expect(screen.queryByRole("button", { name: /Careful edit/ })).toBeNull();
   expect(inUse()).toBe("Minimal cleanup");
   expect(screen.getByText("Rewrite deleted")).toBeTruthy();
+  expect(document.activeElement).toBe(row(/^Minimal cleanup/));
 });
 
 it("deletes a rewrite that is not in use without a replacement", async () => {
@@ -259,12 +265,17 @@ it("turns automatic rewriting back on", async () => {
   expect(save).toHaveBeenCalledWith({ cleanup_mode: "minimal" });
 });
 
-it("puts the switch back when it cannot be saved", async () => {
-  const { user } = setup();
-  vi.spyOn(api, "updateDictationPreferences").mockRejectedValue(new Error("Could not save."));
-  await user.click(await screen.findByRole("switch", { name: "Apply the rewrite in use to every dictation" }));
+it("locks the switch while saving, and frees it unchanged when it cannot be saved", async () => {
+  const { user, onPreferencesChanged } = setup();
+  let fail!: (reason: Error) => void;
+  vi.spyOn(api, "updateDictationPreferences").mockReturnValue(new Promise((_, reject) => { fail = reject; }));
+  const auto = await screen.findByRole("switch", { name: "Apply the rewrite in use to every dictation" }) as HTMLInputElement;
+  await user.click(auto);
+  expect(auto.disabled).toBe(true);
+  fail(new Error("Could not save."));
   expect(await screen.findByText("Could not save.")).toBeTruthy();
-  expect(screen.getByRole("switch")).toHaveProperty("checked", true);
+  expect([auto.disabled, auto.checked]).toEqual([false, true]);
+  expect(onPreferencesChanged).not.toHaveBeenCalled();
 });
 
 const cleanupIs = (patch: Partial<DictationCapabilities["cleanup"]>) =>
@@ -328,4 +339,15 @@ it("offers a retry when settings and model status cannot be loaded", async () =>
   expect(screen.getByText("No status.")).toBeTruthy();
   expect(onRetryPreferences).toHaveBeenCalledOnce();
   expect(onRetryCapabilities).toHaveBeenCalledOnce();
+});
+
+it("starts a new rewrite when the list could not be loaded", async () => {
+  const { user } = setup();
+  cleanup();
+  vi.mocked(api.listTransforms).mockRejectedValue(new Error("No list."));
+  render(<Transforms preferences={preferences} capabilities={capabilities} preferencesError="" capabilitiesError=""
+    onRetryPreferences={vi.fn()} onRetryCapabilities={vi.fn()} onPreferencesChanged={vi.fn()} onOpenModels={vi.fn()} />);
+  await screen.findByText("No list.");
+  await user.click(row(/New rewrite/));
+  expect(document.activeElement).toBe(screen.getByRole("textbox", { name: "Rewrite name" }));
 });

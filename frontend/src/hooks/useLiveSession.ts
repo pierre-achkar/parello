@@ -121,7 +121,7 @@ export function useLiveSession(onJob: (job: Job) => void, onInterrupted?: () => 
 
     const selectedSources = options.sources;
     if (!selectedSources.length) {
-      alert("Select a microphone or system audio source before recording.");
+      setState({ ...IDLE, notice: "Select a microphone or system audio source before recording." });
       return;
     }
 

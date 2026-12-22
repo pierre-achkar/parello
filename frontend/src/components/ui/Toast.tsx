@@ -87,6 +87,8 @@ export const ignoreRepeat = (event: { repeat: boolean; preventDefault(): void })
 export const useHiddenIds = () => useSyncExternalStore(subscribe, () => state.hidden);
 
 window.addEventListener("pagehide", settle);
+/** The Mac app calls this before it stops the backend, and quits once every sent delete has been answered. */
+Object.assign(window, { parelloBeforeQuit: () => { settle(); return Promise.allSettled(sending); } });
 
 export function Toasts() {
   const { text, error, pending } = useSyncExternalStore(subscribe, () => state);

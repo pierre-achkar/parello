@@ -112,7 +112,7 @@ public enum MeetingAudioCaptureError: Error, LocalizedError, Sendable {
         case .microphonePermission:
             "Microphone access is needed for this recording. Allow it in Privacy & Security, then try again."
         case .systemAudioUnavailable:
-            "System audio capture is unavailable. Check Screen Recording and audio-capture permissions, then try again."
+            "System audio capture is unavailable. Allow it in Privacy & Security › Screen & System Audio Recording, then try again."
         case let .conversion(message):
             "Meeting audio could not be converted: \(message)"
         }

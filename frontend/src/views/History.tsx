@@ -1,6 +1,7 @@
 /** The one list of recordings on Transcribe: running, failed and finished, by day. */
 
 import { memo, useId, useRef, useState } from "react";
+import { flushSync } from "react-dom";
 
 import { api } from "../api";
 import { JobRow } from "../components/JobRow";
@@ -64,6 +65,7 @@ function RemoveDialog({ job, others, onClose, onRemoved }: {
   /** Other versions of the same recording, which stay. */
   others: number;
   onClose: () => void;
+  /** Also closes the dialog. */
   onRemoved: () => Promise<unknown>;
 }) {
   const [withFiles, setWithFiles] = useState(true);
@@ -78,7 +80,6 @@ function RemoveDialog({ job, others, onClose, onRemoved }: {
       await api.deleteJob(job.id, withFiles);
       toast(`Removed “${name}”`);
       await onRemoved();
-      onClose();
     } catch (reason) {
       setError(reason instanceof Error ? reason.message : "The recording could not be removed.");
       setBusy(false);
@@ -129,6 +130,7 @@ export const History = memo(function History({ jobs, onOpen, onRefresh, loading 
         <label className="list-search dc-search">
           <svg aria-hidden="true" width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round"><circle cx="11" cy="11" r="7" /><path d="m20 20-3.5-3.5" /></svg>
           <input ref={search} aria-label="Search recordings" placeholder="Search recordings" type="search" value={query}
+                 autoCorrect="off" autoCapitalize="off" spellCheck={false}
                  onChange={(event) => setQuery(event.target.value)} />
         </label>
       </div>
@@ -154,7 +156,11 @@ export const History = memo(function History({ jobs, onOpen, onRefresh, loading 
         </p>
       )}
       {removing && <RemoveDialog job={removing} others={(versions.get(removing.id) ?? 1) - 1} onClose={() => setRemoving(null)}
-        onRemoved={async () => { await onRefresh(); search.current?.focus(); }} />}
+        onRemoved={async () => {
+          await onRefresh();
+          flushSync(() => setRemoving(null)); // the open dialog would take the focus back
+          search.current?.focus();
+        }} />}
     </section>
   );
 });

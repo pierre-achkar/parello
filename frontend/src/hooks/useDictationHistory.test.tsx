@@ -75,3 +75,19 @@ it("takes the page as it is when nothing was listed", async () => {
   expect(result.current.items.map((item) => item.id)).toEqual(["a"]);
   expect(result.current.nextCursor).toBe("new");
 });
+
+it("drops an older page when a refresh moved the list on in the meantime", async () => {
+  const answers: ((value: DictationHistoryPage) => void)[] = [];
+  vi.spyOn(api, "listDictationHistory")
+    .mockResolvedValueOnce(page([row("b", 20)], "c1"))
+    .mockImplementation(() => new Promise((resolve) => { answers.push(resolve); }));
+  const { result } = renderHook(() => useDictationHistory());
+  await tick();
+  await tick(5000); // the refresh is on its way
+  act(() => { void result.current.loadMore(); });
+  await act(async () => { answers[0](page([row("e", 50), row("d", 40)], "new")); });
+  // Adding "a" now would hide that "c" and "b" are missing in between.
+  await act(async () => { answers[1](page([row("a", 10)], "c2")); });
+  expect(result.current.items.map((item) => item.id)).toEqual(["e", "d"]);
+  expect(result.current.nextCursor).toBe("new");
+});

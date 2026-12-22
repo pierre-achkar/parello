@@ -3,7 +3,7 @@ import userEvent from "@testing-library/user-event";
 import { afterEach, beforeEach, expect, it, vi } from "vitest";
 
 import { api } from "../api";
-import type { Capabilities, Settings } from "../types";
+import type { Capabilities, Job, Settings } from "../types";
 import { MeetingActions } from "./MeetingActions";
 
 vi.mock("../api", () => ({ api: { updateSettings: vi.fn(), upload: vi.fn() } }));
@@ -117,4 +117,18 @@ it("points to Settings when a model is not ready", async () => {
   expect(screen.getByRole("alert").textContent).toContain("The final transcript model is not ready on this Mac.");
   await userEvent.setup().click(screen.getByRole("button", { name: "Open Settings" }));
   expect(props.onOpenSettings).toHaveBeenCalledOnce();
+});
+
+it("takes the upload message away once every added file is finished", async () => {
+  vi.mocked(api.upload).mockResolvedValueOnce({ id: "a" } as Job).mockResolvedValueOnce({ id: "b" } as Job);
+  const jobs = (a: string, b: string) => [{ id: "a", status: a }, { id: "b", status: b }] as Job[];
+  const { rerender } = render(<MeetingActions {...props} jobs={[]} />);
+  pick("a.wav", "b.wav");
+  await screen.findByText("Files added to Transcribe.");
+  rerender(<MeetingActions {...props} jobs={jobs("done", "running")} />);
+  expect(screen.getByText("Files added to Transcribe.")).toBeTruthy();
+  rerender(<MeetingActions {...props} jobs={jobs("done", "failed")} />);
+  expect(screen.queryByText("Files added to Transcribe.")).toBeNull();
+  rerender(<MeetingActions {...props} jobs={[]} />);
+  expect(screen.queryByText("Files added to Transcribe.")).toBeNull();
 });

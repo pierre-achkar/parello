@@ -2045,6 +2045,22 @@ it("keeps a chosen template when the language is chosen before the templates hav
   await expectSentAsShown("Short summary", "Generate brief");
 });
 
+it("tries again with the template that failed while the templates have not loaded", async () => {
+  const run = deferred<Brief>();
+  vi.mocked(api.generateBrief).mockReturnValue(run.promise);
+  const { user, template, job } = await openBriefWith(null, {}, { id: "retry-without-templates" });
+  await user.selectOptions(template(), "short-summary");
+  await user.click(screen.getByRole("button", { name: "Generate brief" }));
+  cleanup();
+  vi.mocked(api.listBriefTemplates).mockRejectedValue(new Error("Offline."));
+  await openBriefTab(null, { id: job.id });
+  await user.click(await screen.findByRole("button", { name: "Brief" }));
+  run.reject(new Error("No model."));
+  await user.click(await screen.findByRole("button", { name: "Try again" }));
+  expect(api.generateBrief).toHaveBeenCalledTimes(2);
+  expect(api.generateBrief).toHaveBeenLastCalledWith(job.id, "short-summary", "auto");
+});
+
 it("asks for another template when the brief's own was deleted", async () => {
   const { user, template, job } = await openBriefWith({ ...sectionsBrief(), template: { id: "gone", name: "Retro" } });
   expect(template().selectedOptions[0].textContent).toBe("Retro (deleted)");

@@ -115,7 +115,8 @@ export function useDictationHistory() {
         before: cursor,
         limit: NEXT_PAGE_SIZE,
       });
-      if (generation.current !== activeGeneration) return;
+      // A refresh that answered first moved the list on: this page no longer follows its last row.
+      if (generation.current !== activeGeneration || cursorRef.current !== cursor) return;
       setItems((current) => {
         const known = new Set(current.map((item) => item.id));
         const next = [...current, ...page.items.filter((item) => !known.has(item.id))];

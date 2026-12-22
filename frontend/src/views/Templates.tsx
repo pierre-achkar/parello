@@ -1,7 +1,8 @@
 /** Tools -> Templates: the one place brief templates are written. A template is a name and a prompt;
  *  its `##` headings are the sections of the brief. */
 
-import { useEffect, useRef, useState } from "react";
+import { useEffect, useRef, useState, type MutableRefObject } from "react";
+import { flushSync } from "react-dom";
 
 import { api } from "../api";
 import { ConfirmModal } from "../components/ui/ConfirmModal";
@@ -16,6 +17,8 @@ const NEW = "";
 const COPY_SUFFIX = " (my version)";
 
 interface Props {
+  /** While this screen is open, whatever closes it asks here first. */
+  leaveGuard?: MutableRefObject<((action: () => void) => void) | null>;
   /** Set when the screen was opened from a meeting's Brief tab. */
   fromMeeting?: boolean;
   onBack?: () => void;
@@ -56,7 +59,7 @@ function sameTitles(sections: Section[]): [number, number] | null {
   return null;
 }
 
-export function Templates({ fromMeeting = false, onBack, onUse }: Props) {
+export function Templates({ leaveGuard, fromMeeting = false, onBack, onUse }: Props) {
   const [templates, setTemplates] = useState<BriefTemplate[]>([]);
   const [loading, setLoading] = useState(true);
   const [loadError, setLoadError] = useState("");
@@ -114,6 +117,20 @@ export function Templates({ fromMeeting = false, onBack, onUse }: Props) {
   function unlessDirty(action: () => void) {
     if (dirty) setDiscarding(() => action);
     else action();
+  }
+
+  /** What had the keyboard last in the editor. */
+  const field = useRef<HTMLElement | null>(null);
+  useEffect(() => {
+    if (!leaveGuard) return;
+    leaveGuard.current = unlessDirty;
+    return () => { leaveGuard.current = null; };
+  });
+
+  /** Back to the open editor. The Mac web view does not focus a clicked button, so the dialog may have no way back. */
+  function keepEditing() {
+    flushSync(() => setDiscarding(null));
+    if (document.activeElement === document.body) field.current?.focus();
   }
 
   function view(id: string) {
@@ -291,7 +308,8 @@ export function Templates({ fromMeeting = false, onBack, onUse }: Props) {
           </div>
 
           {form && (
-            <section aria-label={form.name || "New template"} className="tool-card rw-detail tp-detail">
+            <section aria-label={form.name || "New template"} className="tool-card rw-detail tp-detail"
+                     onFocus={(e) => { field.current = e.target; }}>
               <header className="rw-detail__head">
                 <div className="list-grow">
                   {readOnly ? <h2 className="rw-detail__title">{form.name}</h2> : (
@@ -406,7 +424,7 @@ export function Templates({ fromMeeting = false, onBack, onUse }: Props) {
       )}
 
       <ConfirmModal open={discarding !== null} title="Discard your changes?" confirmLabel="Discard"
-                    onCancel={() => setDiscarding(null)}
+                    onCancel={keepEditing}
                     onConfirm={() => { discarding?.(); setDiscarding(null); }}>
         Your changes to this template have not been saved.
       </ConfirmModal>

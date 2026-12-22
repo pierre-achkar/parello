@@ -9,6 +9,7 @@ enum ParelloDesktopApp {
         let delegate = DesktopApplicationDelegate()
         application.delegate = delegate
         application.setActivationPolicy(.regular)
+        application.mainMenu = delegate.makeMainMenu()
         application.run()
     }
 }
@@ -96,10 +97,54 @@ private final class DesktopApplicationDelegate: NSObject, NSApplicationDelegate 
         startupTask?.cancel()
         Task { @MainActor in
             await dictationController.shutdown()
-            await backend.stop()
+            await QuitSequence.run(
+                flush: { [workspaceWindow] in await workspaceWindow?.beforeQuit() },
+                stop: { await backend.stop() }
+            )
             sender.reply(toApplicationShouldTerminate: true)
         }
         return .terminateLater
+    }
+
+    /// Without a main menu macOS has no Cmd+Q and no Cmd+C, V, X, A or Z in text fields.
+    func makeMainMenu() -> NSMenu {
+        let settings = NSMenuItem(title: "Settings…", action: #selector(openSettings), keyEquivalent: ",")
+        settings.target = self
+        let menus: [(String, [NSMenuItem])] = [
+            ("Parello", [
+                NSMenuItem(title: "About Parello", action: #selector(NSApplication.orderFrontStandardAboutPanel(_:)), keyEquivalent: ""),
+                .separator(),
+                settings,
+                .separator(),
+                NSMenuItem(title: "Hide Parello", action: #selector(NSApplication.hide(_:)), keyEquivalent: "h"),
+                NSMenuItem(title: "Quit Parello", action: #selector(NSApplication.terminate(_:)), keyEquivalent: "q"),
+            ]),
+            ("Edit", [
+                NSMenuItem(title: "Undo", action: Selector(("undo:")), keyEquivalent: "z"),
+                NSMenuItem(title: "Redo", action: Selector(("redo:")), keyEquivalent: "Z"),
+                .separator(),
+                NSMenuItem(title: "Cut", action: #selector(NSText.cut(_:)), keyEquivalent: "x"),
+                NSMenuItem(title: "Copy", action: #selector(NSText.copy(_:)), keyEquivalent: "c"),
+                NSMenuItem(title: "Paste", action: #selector(NSText.paste(_:)), keyEquivalent: "v"),
+                NSMenuItem(title: "Select All", action: #selector(NSText.selectAll(_:)), keyEquivalent: "a"),
+            ]),
+            ("Window", [
+                NSMenuItem(title: "Minimize", action: #selector(NSWindow.performMiniaturize(_:)), keyEquivalent: "m"),
+                NSMenuItem(title: "Close", action: #selector(NSWindow.performClose(_:)), keyEquivalent: "w"),
+            ]),
+        ]
+        let bar = NSMenu()
+        for (title, items) in menus {
+            let menu = NSMenu(title: title)
+            menu.items = items
+            bar.addItem(withTitle: title, action: nil, keyEquivalent: "").submenu = menu
+        }
+        return bar
+    }
+
+    @objc private func openSettings() {
+        showWorkspaceWindow()
+        workspaceWindow?.openSettings()
     }
 
     private func startBackend() {

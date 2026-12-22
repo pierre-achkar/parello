@@ -1,15 +1,18 @@
-import { useEffect, useState } from "react";
+import { useEffect, useRef, useState } from "react";
 
 import { api } from "../api";
 import { formatCaptureGap } from "../format";
 import type { Job, LiveRecovery } from "../types";
+import { ignoreRepeat } from "./ui/Toast";
 
 interface Props {
   refreshToken: number;
+  /** A recording or transcription is running, and recovery has to wait for it. */
+  busy?: boolean;
   onRecovered: (job: Job) => void;
 }
 
-export function InterruptedRecordings({ refreshToken, onRecovered }: Props) {
+export function InterruptedRecordings({ refreshToken, busy = false, onRecovered }: Props) {
   const [sessions, setSessions] = useState<LiveRecovery[]>([]);
   const [loadingID, setLoadingID] = useState<string | null>(null);
   const [confirmDiscardID, setConfirmDiscardID] = useState<string | null>(null);
@@ -23,6 +26,14 @@ export function InterruptedRecordings({ refreshToken, onRecovered }: Props) {
     return () => { current = false; };
   }, [refreshToken]);
 
+  // "Wait for current transcription work…" is over when that work is.
+  const waiting = useRef(false);
+  useEffect(() => {
+    if (busy || !waiting.current) return;
+    waiting.current = false;
+    setError("");
+  }, [busy]);
+
   async function recover(session: LiveRecovery) {
     setLoadingID(session.id);
     setConfirmDiscardID(null);
@@ -33,6 +44,7 @@ export function InterruptedRecordings({ refreshToken, onRecovered }: Props) {
       onRecovered(job);
     } catch (reason) {
       setError(reason instanceof Error ? reason.message : "The saved recording could not be recovered.");
+      waiting.current = busy;
     } finally {
       setLoadingID(null);
     }
@@ -59,7 +71,7 @@ export function InterruptedRecordings({ refreshToken, onRecovered }: Props) {
           <span>{session.status === "unreadable"
             ? "Saved audio cannot be checked. Discarding permanently deletes this local recording."
             : "This will permanently delete this recording and its saved audio."}</span>
-          <button type="button" disabled={loadingID !== null} onClick={() => void discard(session)}>
+          <button type="button" autoFocus onKeyDown={ignoreRepeat} disabled={loadingID !== null} onClick={() => void discard(session)}>
             {loadingID === session.id ? "Discarding…" : "Confirm discard"}
           </button>
           <button type="button" disabled={loadingID !== null} onClick={() => setConfirmDiscardID(null)}>

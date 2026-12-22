@@ -12,14 +12,14 @@ import { Sidebar } from "./components/Sidebar";
 import { toast, Toasts } from "./components/ui/Toast";
 import { nativeBridge } from "./dictation/nativeBridge";
 import type { DictationPreferences, NativeWorkspaceSnapshot } from "./dictation/types";
-import { liveRecordingBlockReason } from "./format";
+import { isActive, liveRecordingBlockReason } from "./format";
 import { useJobs } from "./hooks/useJobs";
 import { useFlowBarMeeting } from "./hooks/useFlowBarMeeting";
 import { useLiveSession } from "./hooks/useLiveSession";
 import { useQuietStop } from "./hooks/useQuietStop";
 import { useAppearance } from "./hooks/useAppearance";
 import { useRecheck } from "./hooks/useRecheck";
-import { useRoute } from "./hooks/useRoute";
+import { useRoute, type View } from "./hooks/useRoute";
 import { useLocalAiSetup } from "./hooks/useLocalAiSetup";
 import { useSpeechSetup } from "./hooks/useSpeechSetup";
 import { setParrotQuiet } from "./parrotSound";
@@ -121,13 +121,29 @@ export default function App() {
     }
   }, []);
 
+  // "Settings…" in the Mac menu.
+  useEffect(() => {
+    const open = () => setView("settings");
+    window.addEventListener("parello:open-settings", open);
+    return () => window.removeEventListener("parello:open-settings", open);
+  }, [setView]);
+
   const refreshSpeechCapabilities = useCallback(() => {
     void api.capabilities().then(setCaps).catch(() => {});
     void refreshDictationCapabilities();
   }, [refreshDictationCapabilities]);
   const speech = useSpeechSetup(refreshSpeechCapabilities);
   const reloadSpeech = speech.reload;
-  const localAi = useLocalAiSetup(speech.localAi);
+  // The tour is for people who never finished setup. The first answer at the start decides for the whole
+  // session, so that it never replaces an app in use. "leaving" is the flight into Home.
+  const [tour, setTour] = useState<"undecided" | "open" | "leaving" | "closed">("undecided");
+  if (tour === "undecided" && (dictationPreferences || dictationPreferencesError)) {
+    setTour(dictationPreferences?.setup_version === 0 ? "open" : "closed");
+  }
+  if (tour === "open" && dictationPreferences?.setup_version !== 0) setTour("leaving");
+  const needsTour = tour === "open";
+  const showOnboarding = needsTour || resumeSetup;
+  const localAi = useLocalAiSetup(speech.localAi, showOnboarding);
   // Tell the user when a background download finishes; only transitions seen in this session count.
   const wasInstalling = useRef(localAi.installing);
   const wasBusy = useRef(speech.busy);
@@ -221,15 +237,6 @@ export default function App() {
     reloadSpeech();
   }
 
-  // The tour is for people who never finished setup. The first answer at the start decides for the whole
-  // session, so that it never replaces an app in use. "leaving" is the flight into Home.
-  const [tour, setTour] = useState<"undecided" | "open" | "leaving" | "closed">("undecided");
-  if (tour === "undecided" && (dictationPreferences || dictationPreferencesError)) {
-    setTour(dictationPreferences?.setup_version === 0 ? "open" : "closed");
-  }
-  if (tour === "open" && dictationPreferences?.setup_version !== 0) setTour("leaving");
-  const needsTour = tour === "open";
-  const showOnboarding = needsTour || resumeSetup;
   const speechNeedsAttention = !speech.ready && Boolean(speech.busy || speech.option || speech.statusError);
   const setupStatus = speechNeedsAttention
     ? speech.busy || speech.retry || speech.statusError || speech.option?.runtime_available === false
@@ -245,10 +252,22 @@ export default function App() {
       ? "Allow Accessibility so Parello can type into the app you’re using."
       : null;
 
+  // Templates and Rewrites put their "Discard your changes?" question here while they are open.
+  // Everything that takes the page away goes through it; Settings opens over the page and does not.
+  const leaveGuard = useRef<((action: () => void) => void) | null>(null);
+  const leave = useCallback((action: () => void) => {
+    if (leaveGuard.current) leaveGuard.current(action); else action();
+  }, []);
+  const pageView = (route.view === "settings" ? settingsBackground : route).view;
+  const goTo = (view: View) => {
+    if (view === "settings" || view === pageView) setView(view); else leave(() => setView(view));
+  };
+  const goToJob = useCallback((id: string) => leave(() => openJob(id)), [leave, openJob]);
+
   const onLiveJob = useCallback((job: Job) => {
     void refresh();
-    openJob(job.id);
-  }, [refresh, openJob]);
+    goToJob(job.id);
+  }, [refresh, goToJob]);
   const onLiveInterrupted = useCallback(() => setRecoveryRefresh((value) => value + 1), []);
   const { live, start, stop, pause, resume } = useLiveSession(onLiveJob, onLiveInterrupted);
   const recordMeeting = useCallback((sources: MeetingAudioSource[]) => {
@@ -277,7 +296,7 @@ export default function App() {
     // The Flow Bar starts the same recording as the Record button, with the last sources chosen in the app.
     onStart: () => recordMeeting(lastMeetingSources()),
     onStop: stop,
-    onShowLive: () => setView("meetings"),
+    onShowLive: () => goTo("meetings"),
   });
   const generatingBriefs = jobs.filter(
     (job) => job.brief_generating && !(route.view === "reader" && route.job === job.id),
@@ -321,11 +340,11 @@ export default function App() {
         />
       ) : (
         <div className={`shell${tour === "leaving" ? " on-home" : ""}`}>
-          <Sidebar view={sidebarView} recording={live.active} paused={live.pausedAt !== null} onNavigate={setView} />
+          <Sidebar view={sidebarView} recording={live.active} paused={live.pausedAt !== null} onNavigate={goTo} />
           <main>
-            <InterruptedRecordings refreshToken={recoveryRefresh} onRecovered={onLiveJob} />
+            <InterruptedRecordings refreshToken={recoveryRefresh} busy={live.active || jobs.some(isActive)} onRecovered={onLiveJob} />
             {live.active && pageRoute.view !== "meetings" && (
-              <LiveReturn live={live} onReturn={() => setView("meetings")} />
+              <LiveReturn live={live} onReturn={() => goTo("meetings")} />
             )}
 
             {pageRoute.view === "home" && (
@@ -409,6 +428,7 @@ export default function App() {
 
             {pageRoute.view === "templates" && (
               <Templates
+                leaveGuard={leaveGuard}
                 fromMeeting={Boolean(pageRoute.job)}
                 onBack={() => pageRoute.job && returnToBrief(pageRoute.job)}
                 onUse={(id) => {
@@ -425,6 +445,7 @@ export default function App() {
             {pageRoute.view === "snippets" && <Snippets entries={snippets} onChanged={reloadSnippets} />}
             {pageRoute.view === "transforms" && (
               <Transforms
+                leaveGuard={leaveGuard}
                 preferences={dictationPreferences}
                 capabilities={dictationCapabilities}
                 preferencesError={dictationPreferencesError}
@@ -486,7 +507,7 @@ export default function App() {
       {live.active && pageRoute.view !== "meetings" && <LivePanel live={live}
         speakerish={!!settings && settings.mode !== "transcribe" && caps?.diarization_available === true}
         onStop={stop} onPause={pause} onResume={resume} reminder={showReminder} onDismissReminder={dismissReminder} quiet={quiet} onKeep={keepRecording} />}
-      <BriefStatusBar jobs={generatingBriefs} onOpen={openJob} />
+      <BriefStatusBar jobs={generatingBriefs} onOpen={goToJob} />
       <Toasts />
     </>
   );

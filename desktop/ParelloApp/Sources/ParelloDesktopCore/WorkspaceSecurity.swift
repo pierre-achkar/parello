@@ -73,12 +73,6 @@ public struct WorkspaceOriginPolicy: Equatable, Sendable {
         return !jobID.isEmpty && jobID.count <= 64 && jobID.unicodeScalars.allSatisfy(allowed.contains)
     }
 
-    /// Only a transcript's own folder is opened. Everything else is selected in Finder: the page can set
-    /// any path as the output folder, and opening an app bundle would launch it.
-    public func opensRevealedFolder(action: String, jobID: String?) -> Bool {
-        action == "folder.reveal" && jobID != nil
-    }
-
     public func externalURL(_ url: URL, isMainFrame: Bool) -> URL? {
         guard isMainFrame,
               ["http", "https"].contains(url.scheme?.lowercased() ?? ""),

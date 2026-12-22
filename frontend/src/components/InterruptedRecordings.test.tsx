@@ -120,3 +120,31 @@ it("requires confirmation before discarding an unreadable recording", async () =
   await waitFor(() => expect(api.discardLiveRecovery).toHaveBeenCalledWith("unreadable-attempt"));
   expect(screen.queryByRole("button", { name: "Discard" })).toBeNull();
 });
+
+const interrupted = { id: "m", status: "interrupted" as const, gaps: [],
+  sources: [{ id: "microphone", label: "Microphone", committed_chunks: 2, committed_samples: 32_000, gaps: [] }] };
+
+it("moves the keyboard to the confirm button after Discard", async () => {
+  vi.mocked(api.listLiveRecoveries).mockResolvedValue([interrupted]);
+  render(<InterruptedRecordings refreshToken={0} onRecovered={vi.fn()} />);
+  await userEvent.click(await screen.findByRole("button", { name: "Discard" }));
+  expect(document.activeElement).toBe(screen.getByRole("button", { name: "Confirm discard" }));
+  expect(api.discardLiveRecovery).not.toHaveBeenCalled();
+});
+
+it("takes back the request to wait once the other work is done", async () => {
+  vi.mocked(api.listLiveRecoveries).mockResolvedValue([interrupted]);
+  vi.mocked(api.recoverLiveSession).mockRejectedValue(new Error("Wait for current transcription work to finish before recovery."));
+  const props = { refreshToken: 0, onRecovered: vi.fn() };
+  const { rerender } = render(<InterruptedRecordings {...props} busy />);
+  await userEvent.click(await screen.findByRole("button", { name: "Recover recording" }));
+  expect((await screen.findByRole("alert")).textContent).toMatch(/^Wait for/);
+  rerender(<InterruptedRecordings {...props} busy={false} />);
+  expect(screen.queryByRole("alert")).toBeNull();
+  // An error for another reason stays.
+  await userEvent.click(screen.getByRole("button", { name: "Recover recording" }));
+  await screen.findByRole("alert");
+  rerender(<InterruptedRecordings {...props} busy />);
+  rerender(<InterruptedRecordings {...props} busy={false} />);
+  expect(screen.getByRole("alert")).toBeTruthy();
+});

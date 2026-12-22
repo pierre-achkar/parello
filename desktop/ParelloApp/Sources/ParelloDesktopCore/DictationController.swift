@@ -14,7 +14,7 @@ public final class DictationController {
         didSet { onMeetingStateChange?(meetingState) }
     }
     public var onMeetingStateChange: ((MeetingBarState) -> Void)?
-    /// Settings › Meetings switches, as last reported by the workspace. Both default on.
+    /// Saved settings, as last reported by the workspace. Both default on.
     public private(set) var recordingIndicatorEnabled = true {
         didSet { if oldValue != recordingIndicatorEnabled { onMeetingStateChange?(meetingState) } }
     }
@@ -31,7 +31,7 @@ public final class DictationController {
         didSet { if oldValue != meetingPaused { onMeetingStateChange?(meetingState) } }
     }
     private var meetingReminderTask: Task<Void, Never>?
-    /// Settings › Meetings "Suggest recording when a call starts". On until the workspace says otherwise.
+    /// Saved setting: suggest recording when a call starts. On until the workspace says otherwise.
     public private(set) var meetingSuggestionEnabled = true
     /// The call app the Flow Bar currently offers to record, if any.
     public private(set) var meetingSuggestionApp: String? {

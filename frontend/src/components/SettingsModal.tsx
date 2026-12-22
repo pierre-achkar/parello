@@ -300,7 +300,7 @@ export function SettingsModal({
         <nav className="sheet-nav" aria-label="Settings sections">
           <h2>Settings</h2>
           {SECTIONS.map(([key, label]) => (
-            <button key={key} type="button" aria-current={section === key ? "page" : undefined} onClick={() => setSection(key)}>{label}</button>
+            <button key={key} type="button" data-autofocus={key === (initialSection ?? "general") || undefined} aria-current={section === key ? "page" : undefined} onClick={() => setSection(key)}>{label}</button>
           ))}
         </nav>
         <div className="sheet-body">

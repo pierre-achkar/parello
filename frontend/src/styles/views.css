@@ -115,7 +115,8 @@
   .recovery-actions, .recovery-confirmation { display: flex; align-items: center; justify-content: flex-end; gap: 8px; }
   .recovery-confirmation { flex-wrap: wrap; }
   .recovery-confirmation span { color: var(--muted); }
-  .recovery-error { color: var(--rec); font-size: 12.5px; }
+  .recovery-error { color: var(--danger); font-size: 12.5px; }
+  p.recovery-error { margin: 12px 22px; }
   @media (max-width: 640px) {
     .recovery-row { align-items: flex-start; flex-direction: column; }
     .recovery-actions, .recovery-confirmation { justify-content: flex-start; }
@@ -322,7 +323,6 @@
   button.list-row:focus-visible, .list-btn:focus-visible, .list-editor input:focus-visible, .list-editor textarea:focus-visible, .list-page input:focus-visible,
   .list-page textarea:focus-visible, .list-page select:focus-visible { outline: 2px solid var(--focus); outline-offset: 2px; }
   button.list-row .list-title, button.list-row .list-sub { display: block; }
-  .list-check { flex: none; color: var(--flow-accent-text); }
   .list-grow { flex: 1; min-width: 0; }
   .list-title { margin: 0; overflow: hidden; font-weight: 500; text-overflow: ellipsis; white-space: nowrap; }
   .diff-del { color: var(--danger); text-decoration: line-through; }
@@ -344,7 +344,6 @@
   .list-btn.is-icon { width: 30px; padding: 0; background: none; color: var(--muted); }
   .list-btn.is-icon:hover:not(:disabled) { background: var(--flow-control-hover); color: var(--ink); }
   .list-btn.is-icon[aria-pressed="true"] { color: var(--flow-accent-text); }
-  .list-add { display: grid; grid-template-columns: 1fr 1.4fr auto; gap: 8px; margin-top: 24px; }
   .list-page input[type="text"], .list-page input[type="search"], .list-page textarea, .list-page select,
   .list-editor input[type="text"], .list-editor textarea {
     width: 100%; min-height: 30px; padding: 0 9px; border: .5px solid var(--line); border-radius: 7px;
@@ -383,7 +382,6 @@
   .list-editor-actions { display: flex; justify-content: flex-end; gap: 8px; margin-top: 18px; }
 
   @media (max-width: 640px) {
-    .list-add { grid-template-columns: 1fr; }
     .list-row { flex-wrap: wrap; }
   }
 

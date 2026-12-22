@@ -9,10 +9,10 @@ import type { QuietWarning } from "./useQuietStop";
 
 interface Options {
   live: LiveState;
-  /** Settings › Meetings switches, passed to the Flow Bar and menu bar item. */
+  /** Saved settings, passed to the Flow Bar and menu bar item. */
   reminder: boolean;
   indicator: boolean;
-  /** Settings › Meetings: offer to record when a call starts. Reported even while idle. */
+  /** Saved setting: offer to record when a call starts. Reported even while idle. */
   suggestion: boolean;
   /** Why recording cannot start right now (same guards as the Record button), or null. */
   startBlockedReason: string | null;

@@ -7,6 +7,8 @@
   h1 { font: 700 28px/1.15 var(--font-display); margin: 0; letter-spacing: -.022em; }
   a { color: var(--flow-accent-text); }
   button { font-family: inherit; }
+  /* Without a ring of its own, a control gets this one instead of the blue of the web view. */
+  :where(a, button, select, summary, input[type="checkbox"]):where(:focus-visible) { outline: 2px solid var(--focus); outline-offset: 2px; }
 
   /* ---- app shell (sidebar) ------------------------------------------------ */
   .shell { display: flex; align-items: stretch; min-height: 100vh; background: var(--flow-window); }
@@ -232,7 +234,7 @@
 .ob-bar { display: block; width: 100%; height: 5px; margin-top: 7px; accent-color: var(--flow-accent); }
 .ob-result { display: grid; gap: 7px; justify-items: start; margin-top: 20px; }
 .ob-result p { margin: 0; }
-.onboarding-error { margin: 12px 0 0; color: var(--flow-red); font-size: 12px; text-align: center; }
+.onboarding-error { margin: 12px 0 0; color: var(--flow-error-text); font-size: 12px; text-align: center; }
 @media (max-width: 640px) {
   .obbody { padding: 16px; }
 }

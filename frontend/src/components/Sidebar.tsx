@@ -1,3 +1,5 @@
+import { useEffect, useRef } from "react";
+
 import { BookIcon, GearIcon, HomeIcon, ListIcon, Logo, MicIcon, SnippetIcon, TransformIcon, WaveformIcon } from "../icons";
 import type { View } from "../hooks/useRoute";
 
@@ -24,6 +26,20 @@ interface Props {
 export function Sidebar({ view, recording = false, paused = false, onNavigate }: Props) {
   const active = view === "reader" ? "meetings" : view;
 
+  // In a narrow window the navigation is a bar that scrolls sideways.
+  const bar = useRef<HTMLElement>(null);
+  useEffect(() => {
+    const showCurrent = () => {
+      const nav = bar.current!;
+      const { left, right } = nav.getBoundingClientRect();
+      const current = nav.querySelector('[aria-current="page"]')!.getBoundingClientRect();
+      nav.scrollLeft += Math.min(0, current.left - left) || Math.max(0, current.right - right);
+    };
+    showCurrent();
+    window.addEventListener("resize", showCurrent);
+    return () => window.removeEventListener("resize", showCurrent);
+  }, [active]);
+
   const item = ([key, label, Icon]: [View, string, typeof MicIcon]) => (
     <button
       type="button"
@@ -46,7 +62,7 @@ export function Sidebar({ view, recording = false, paused = false, onNavigate }:
         <Logo />
         <span>Parello</span>
       </button>
-      <nav className="sidebar-nav" aria-label="Parello">
+      <nav ref={bar} className="sidebar-nav" aria-label="Parello">
         <div className="navlist">{PRIMARY.map(item)}</div>
         <div className="navgroup" role="group" aria-label="Tools">
           <div className="navlabel">Tools</div>

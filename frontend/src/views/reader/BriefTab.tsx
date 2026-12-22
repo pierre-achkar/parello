@@ -161,7 +161,7 @@ export function BriefTab({ job, onRefresh, speakerSlots, model, defaultTemplate,
   };
   /** The brief's own template no longer exists, so it cannot be used again. */
   const deleted = templates.length > 0 && !offered(current.template);
-  const retry = failure && offered(failure.choice.template) ? failure.choice : current;
+  const retry = failure && (!templates.length || offered(failure.choice.template)) ? failure.choice : current;
   if (brief?.template && !offered(current.template)) {
     options.push({ id: current.template, name: `${brief.template.name}${deleted ? " (deleted)" : ""}` });
   }

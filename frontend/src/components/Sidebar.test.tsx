@@ -38,3 +38,19 @@ it("says that the recording is paused", () => {
   expect(screen.queryByRole("img", { name: "Recording" })).toBeNull();
   expect(screen.getByRole("img", { name: "Recording paused" }).className).toContain("is-paused");
 });
+
+it("scrolls the current item into view when the bar is too narrow for all of them", () => {
+  const box = (left: number, right: number) => ({ left, right }) as DOMRect;
+  vi.spyOn(HTMLElement.prototype, "getBoundingClientRect").mockImplementation(function (this: HTMLElement) {
+    return this.tagName === "NAV" ? box(50, 700) : this.textContent === "Templates" ? box(690, 800) : box(60, 120);
+  });
+  const { rerender } = render(<Sidebar view="home" onNavigate={vi.fn()} />);
+  const bar = screen.getByRole("navigation", { name: "Parello" });
+  expect(bar.scrollLeft).toBe(0);
+  rerender(<Sidebar view="templates" onNavigate={vi.fn()} />);
+  expect(bar.scrollLeft).toBe(100);
+  bar.scrollLeft = 0;
+  window.dispatchEvent(new Event("resize"));
+  expect(bar.scrollLeft).toBe(100);
+  vi.restoreAllMocks();
+});

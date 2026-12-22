@@ -44,6 +44,7 @@ export function FindTool({ label, query, onQuery }: { label: string; query: stri
     <div className="rt-search">
       <SearchGlyph />
       <input ref={search} type="search" aria-label={label} placeholder={label} value={query}
+             autoCorrect="off" autoCapitalize="off" spellCheck={false}
              onChange={(event) => onQuery(event.target.value)}
              onKeyDown={(event) => {
                if (event.key !== "Escape" || event.nativeEvent.isComposing) return;

@@ -374,7 +374,7 @@ export function Tour({
           </li>
         )}
       </ul>
-      <p className="on-note">Optional. You can add both later in Settings › Models.</p>
+      <p className="on-note">Optional. You can add both later: speaker labels from Home, local AI in Settings › Models.</p>
       <div className="on-tip">
         <img className="on-tip-mark" src="/parrot-front.svg" alt="" width="26" height="30" />
         <span><b>{tipTitle}</b> {tipText}</span>

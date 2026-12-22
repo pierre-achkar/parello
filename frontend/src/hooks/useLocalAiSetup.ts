@@ -9,7 +9,8 @@ const FAILED = "Download failed. You can add Local AI later in Settings › Mode
 
 // Optional Local AI download for first-run setup. Every failure stays in this row,
 // and the download is never cancelled on unmount: the backend keeps going.
-export function useLocalAiSetup(row: ModelRow | undefined) {
+// `active`: a setup screen is open. Only then is the model looked up, because that contacts registry.ollama.ai.
+export function useLocalAiSetup(row: ModelRow | undefined, active: boolean) {
   const model = row?.recommended.model;
   const option = row?.options.find(({ id }) => id === model);
   const name = (option?.label ?? model ?? "").replace(/\s*\(Ollama\)$/, "");
@@ -28,14 +29,14 @@ export function useLocalAiSetup(row: ModelRow | undefined) {
 
   const waiting = check?.ollama === "not_running" && tries < RECHECK_TRIES;
   useEffect(() => {
-    if (!model || (check && !waiting)) return;
+    if (!active || !model || (check && !waiting)) return;
     let live = true;
     const timer = window.setTimeout(() => {
       api.checkLocalModel(model).then((next) => { if (live) { setCheck(next); setTries((n) => n + 1); } })
         .catch(() => { if (live) setTries(RECHECK_TRIES); });
     }, check ? RECHECK_MS : 0);
     return () => { live = false; window.clearTimeout(timer); };
-  }, [model, check, waiting]);
+  }, [active, model, check, waiting]);
 
   useEffect(() => {
     if (!installing) return;

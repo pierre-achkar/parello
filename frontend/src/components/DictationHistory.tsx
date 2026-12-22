@@ -191,6 +191,7 @@ export function DictationHistory({
         <label className="list-search dc-search">
           <SearchIcon size={15} />
           <input ref={searchRef} aria-label="Search your dictations" placeholder="Search your dictations" type="search"
+            autoCorrect="off" autoCapitalize="off" spellCheck={false}
             value={searchInput} onChange={(event) => onSearch(event.target.value)}
             onKeyDown={(event) => {
               if (event.key === "Escape" && searchInput) {

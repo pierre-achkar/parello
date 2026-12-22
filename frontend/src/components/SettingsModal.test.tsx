@@ -514,3 +514,8 @@ it("says what a microphone refresh found", async () => {
   await user.click(screen.getByRole("button", { name: "Refresh microphones" }));
   expect(await screen.findByText("Found 1 microphone")).toBeTruthy();
 });
+
+it("puts the keyboard on the section it was opened at", async () => {
+  renderSheet({ initialSection: "models" });
+  expect(document.activeElement).toBe(within(screen.getByRole("navigation", { name: "Settings sections" })).getByRole("button", { name: "Models" }));
+});

@@ -1,4 +1,5 @@
-import { useEffect, useRef, useState, type FormEvent } from "react";
+import { useEffect, useRef, useState, type FormEvent, type MutableRefObject } from "react";
+import { flushSync } from "react-dom";
 
 import { api } from "../api";
 import { Alert } from "../components/ui/Alert";
@@ -12,8 +13,12 @@ import type { DictationCapabilities, Transform } from "../types";
 const MAX_NAME = 80;
 const MAX_PROMPT = 2_000;
 const FALLBACK_ID = "minimal-cleanup";
+const CURRENT_ROW = '.rw-list [aria-pressed="true"]';
+const NAME = ".rw-detail__name";
 
 interface Props {
+  /** While this screen is open, whatever closes it asks here first. */
+  leaveGuard?: MutableRefObject<((action: () => void) => void) | null>;
   preferences: DictationPreferences | null;
   capabilities: DictationCapabilities | null;
   preferencesError: string;
@@ -31,7 +36,7 @@ function errorMessage(error: unknown): string {
 }
 
 export function Transforms({
-  preferences, capabilities, preferencesError, capabilitiesError, onRetryPreferences,
+  leaveGuard, preferences, capabilities, preferencesError, capabilitiesError, onRetryPreferences,
   onRetryCapabilities, onPreferencesChanged, onOpenModels,
 }: Props) {
   const [items, setItems] = useState<Transform[]>([]);
@@ -48,10 +53,19 @@ export function Transforms({
   const [deleteError, setDeleteError] = useState("");
   const [savingAuto, setSavingAuto] = useState(false);
   const [autoError, setAutoError] = useState("");
+  const root = useRef<HTMLDivElement>(null);
+  /** Selector of the control that takes the keyboard after the next render. */
+  const focus = useRef("");
   // What the server has in use, and the last row asked for; both outlive the render a request started in.
   const inUse = useRef("");
   const wanted = useRef("");
   const queue = useRef<Promise<unknown>>(Promise.resolve());
+
+  useEffect(() => {
+    if (!focus.current || busy) return;
+    root.current?.querySelector<HTMLElement>(focus.current)?.focus();
+    focus.current = "";
+  });
 
   /** One request at a time, in click order, so the last click is what stays in use. */
   function inOrder<T>(task: () => Promise<T>): Promise<T> {
@@ -95,6 +109,20 @@ export function Transforms({
     else action();
   }
 
+  /** What had the keyboard last in the editor. */
+  const field = useRef<HTMLElement | null>(null);
+  useEffect(() => {
+    if (!leaveGuard) return;
+    leaveGuard.current = unlessDirty;
+    return () => { leaveGuard.current = null; };
+  });
+
+  /** Back to the open editor. The Mac web view does not focus a clicked button, so the dialog may have no way back. */
+  function keepEditing() {
+    flushSync(() => setDiscarding(null));
+    if (document.activeElement === document.body) field.current?.focus();
+  }
+
   function view(id: string | null) {
     setViewedId(id);
     setDraft(id === null ? { name: "", prompt: "" } : null);
@@ -110,7 +138,7 @@ export function Transforms({
   }
 
   /** A save, copy or restore: rows wait, and a failure leaves what was typed. */
-  async function change(request: () => Promise<Transform>) {
+  async function change(request: () => Promise<Transform>, button: string, next: string) {
     setBusy(true);
     setError("");
     try {
@@ -122,9 +150,11 @@ export function Transforms({
       setViewedId(result.id);
       setDraft(null);
       setFresh(result.id);
+      focus.current = next;
       return true;
     } catch (reason) {
       setError(errorMessage(reason));
+      focus.current = button;
       return false;
     } finally {
       setBusy(false);
@@ -141,7 +171,7 @@ export function Transforms({
       setError(`Prompts must be ${MAX_PROMPT.toLocaleString("en-US")} characters or fewer.`);
     } else if (await change(() => viewed
       ? api.updateTransform(viewed.id, name, draft.prompt)
-      : api.addTransform(name, draft.prompt))) {
+      : api.addTransform(name, draft.prompt), "#rewrite-save", CURRENT_ROW)) {
       toast("Rewrite saved");
     }
   }
@@ -161,6 +191,7 @@ export function Transforms({
       setItems((current) => current.filter((item) => item.id !== id));
       view(inUse.current);
       setDeleting(false);
+      focus.current = CURRENT_ROW;
       toast("Rewrite deleted");
     } catch (reason) {
       setDeleteError(errorMessage(reason));
@@ -188,14 +219,17 @@ export function Transforms({
   useRecheck(cleanup?.status === "unavailable", onRetryCapabilities);
 
   return (
-    <div className="list-page">
+    <div className="list-page" ref={root}>
       <div className="list-head">
         <div>
           <h1>Rewrites</h1>
           <p className="list-lede">Save instructions for editing dictated or selected text.</p>
         </div>
         <button className="list-btn is-primary" type="button" disabled={loading || busy}
-                onClick={() => { if (viewedId !== null) unlessDirty(() => view(null)); }}>
+                onClick={() => {
+                  if (viewedId === null && draft) root.current?.querySelector<HTMLElement>(NAME)?.focus();
+                  else unlessDirty(() => { view(null); focus.current = NAME; });
+                }}>
           <svg aria-hidden="true" width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2.2" strokeLinecap="round"><path d="M12 5v14M5 12h14" /></svg>
           New rewrite
         </button>
@@ -257,7 +291,8 @@ export function Transforms({
           </div>
 
           {form && (
-            <section aria-label={`Edit ${viewed?.name ?? "new rewrite"}`} className="tool-card rw-detail">
+            <section aria-label={`Edit ${viewed?.name ?? "new rewrite"}`} className="tool-card rw-detail"
+                     onFocus={(event) => { field.current = event.target; }}>
               <form noValidate onSubmit={(event) => void save(event)}>
                 <header className="rw-detail__head">
                   <div className="list-grow">
@@ -276,13 +311,14 @@ export function Transforms({
                     {viewed && builtin ? (
                       <>
                         {viewed.edited && (
-                          <button className="list-btn is-plain" type="button" disabled={busy}
-                                  onClick={() => void change(() => api.resetTransform(viewed.id))}>
+                          <button id="rewrite-restore" className="list-btn is-plain" type="button" disabled={busy}
+                                  onClick={() => void change(() => api.resetTransform(viewed.id), "#rewrite-restore", "#rewrite-duplicate")}>
                             Restore Default
                           </button>
                         )}
-                        <button className="list-btn" type="button" disabled={busy}
-                                onClick={() => unlessDirty(() => void change(() => api.addTransform(`${viewed.name} (my version)`, viewed.prompt)))}>
+                        <button id="rewrite-duplicate" className="list-btn" type="button" disabled={busy}
+                                onClick={() => unlessDirty(() => void change(
+                                  () => api.addTransform(`${viewed.name} (my version)`, viewed.prompt), "#rewrite-duplicate", NAME))}>
                           <svg aria-hidden="true" width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.9" strokeLinecap="round" strokeLinejoin="round"><rect x="8" y="8" width="12" height="12" rx="2" /><path d="M16 8V6a2 2 0 0 0-2-2H6a2 2 0 0 0-2 2v8a2 2 0 0 0 2 2h2" /></svg>
                           Duplicate and edit
                         </button>
@@ -297,9 +333,9 @@ export function Transforms({
                         )}
                         {dirty && (
                           <button className="list-btn" type="button" disabled={busy}
-                                  onClick={() => view(viewedId)}>Discard</button>
+                                  onClick={() => { view(viewedId); focus.current = NAME; }}>Discard</button>
                         )}
-                        <button className="list-btn is-primary" type="submit"
+                        <button id="rewrite-save" className="list-btn is-primary" type="submit"
                                 disabled={busy || !dirty || !form.name.trim() || !form.prompt.trim()}>Save</button>
                       </>
                     )}
@@ -361,7 +397,7 @@ export function Transforms({
       )}
 
       <ConfirmModal open={discarding !== null} title="Discard your changes?" confirmLabel="Discard"
-                    onCancel={() => setDiscarding(null)}
+                    onCancel={keepEditing}
                     onConfirm={() => { discarding?.(); setDiscarding(null); }}>
         Your changes to this rewrite have not been saved.
       </ConfirmModal>

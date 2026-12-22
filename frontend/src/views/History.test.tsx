@@ -280,3 +280,17 @@ it("shows running, failed and finished recordings in the same list", async () =>
   await waitFor(() => expect(onRefresh).toHaveBeenCalled());
   expect(screen.getByText("Cancelled")).toBeTruthy();
 });
+
+it("puts the keyboard in the search field after a recording is removed", async () => {
+  const user = userEvent.setup();
+  vi.mocked(api.deleteJob).mockResolvedValue({ ok: true } as never);
+  const props = { onOpen: vi.fn() };
+  const { rerender } = render(<History jobs={[liveJob()]} {...props} onRefresh={async () => {
+    rerender(<History jobs={[]} {...props} onRefresh={vi.fn(async () => [])} />);
+    return [];
+  }} />);
+  await user.click(screen.getByRole("button", { name: "Remove" }));
+  await user.click(within(screen.getByRole("dialog")).getByRole("button", { name: "Remove" }));
+  await waitFor(() => expect(screen.queryByRole("dialog")).toBeNull());
+  expect(document.activeElement).toBe(screen.getByRole("searchbox", { name: "Search recordings" }));
+});

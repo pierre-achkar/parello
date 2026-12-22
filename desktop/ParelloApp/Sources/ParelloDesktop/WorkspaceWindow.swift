@@ -45,6 +45,14 @@ final class WorkspaceWindow: NSWindowController, NSWindowDelegate {
         workspace.dispatchMeetingCommand(command)
     }
 
+    func openSettings() {
+        workspace.openSettings()
+    }
+
+    func beforeQuit() async {
+        await workspace.beforeQuit()
+    }
+
     func windowDidResignKey(_ notification: Notification) {
         disarmPractice()
     }
@@ -174,6 +182,14 @@ private final class WorkspaceViewController: NSViewController {
 
     func dispatchMeetingCommand(_ command: WorkspaceMeetingCommand) -> Bool {
         bridge?.dispatchMeetingCommand(command) ?? false
+    }
+
+    func openSettings() {
+        bridge?.openSettings()
+    }
+
+    func beforeQuit() async {
+        await bridge?.beforeQuit()
     }
 
     @objc private func retryStartup() {

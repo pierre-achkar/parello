@@ -27,7 +27,7 @@ function setup(patch: Partial<Omit<OnboardingProps, "speech" | "localAi">> = {})
   const refresh = vi.fn();
   function Harness() {
     const speech = useSpeechSetup(refresh);
-    const localAi = useLocalAiSetup(speech.localAi);
+    const localAi = useLocalAiSetup(speech.localAi, true);
     return <Onboarding {...props} speech={speech} localAi={localAi} />;
   }
   render(<Harness />);

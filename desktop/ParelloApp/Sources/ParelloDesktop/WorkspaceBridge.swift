@@ -82,6 +82,16 @@ final class WorkspaceBridge: NSObject, WKNavigationDelegate, WKUIDelegate, WKDow
         return true
     }
 
+    func openSettings() {
+        guard canReceiveCommands else { return }
+        webView?.evaluateJavaScript(WorkspaceEventScript.openSettings)
+    }
+
+    /// Returns when the page has sent its waiting deletes, or at once if it cannot.
+    func beforeQuit() async {
+        _ = try? await webView?.callAsyncJavaScript(WorkspaceEventScript.beforeQuit, contentWorld: .page)
+    }
+
     /// Keeps the app out of App Nap and idle sleep while meeting audio is being captured, so frames
     /// keep flowing to the workspace with the window closed or minimized.
     private func setCaptureActivity(_ active: Bool) {
@@ -214,11 +224,8 @@ final class WorkspaceBridge: NSObject, WKNavigationDelegate, WKUIDelegate, WKDow
                     }
                     do {
                         let fileURL = try await self.outputFileURL(jobID: jobID, name: name)
-                        if self.policy.opensRevealedFolder(action: type, jobID: jobID) {
-                            guard NSWorkspace.shared.open(fileURL) else { throw BridgeError.fileUnavailable }
-                        } else {
-                            NSWorkspace.shared.activateFileViewerSelecting([fileURL])
-                        }
+                        // Shown, never opened: opening a folder named like an app would launch it.
+                        NSWorkspace.shared.activateFileViewerSelecting([fileURL])
                         replyHandler(["ok": true, "value": ["revealed": true]], nil)
                     } catch {
                         replyHandler(["ok": false, "error": error.localizedDescription], nil)

@@ -49,6 +49,7 @@ export function Meetings({
         <MeetingActions
           caps={capabilities}
           settings={settings}
+          jobs={jobs}
           recording={recording}
           liveCard={recording && (
             <LivePanel live={live} onStop={onStop} onPause={onPause} onResume={onResume} variant="page"

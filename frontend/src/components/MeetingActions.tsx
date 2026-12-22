@@ -1,14 +1,15 @@
-import { useRef, useState, type DragEvent, type ReactNode } from "react";
+import { useEffect, useRef, useState, type DragEvent, type ReactNode } from "react";
 
 import { api } from "../api";
-import { blockedReason, shortModel } from "../format";
+import { blockedReason, isActive, shortModel } from "../format";
 import { LanguageSelect } from "./LanguageSelect";
 import { Alert } from "./ui/Alert";
-import type { Capabilities, MeetingAudioSource, Settings } from "../types";
+import type { Capabilities, Job, MeetingAudioSource, Settings } from "../types";
 
 interface Props {
   caps: Capabilities | null;
   settings: Settings | null;
+  jobs?: Job[];
   recording: boolean;
   /** The running recording, in place of the Start button. */
   liveCard?: ReactNode;
@@ -32,7 +33,7 @@ const SOURCE_OPTIONS: Record<string, MeetingAudioSource[]> = {
 };
 
 export function MeetingActions({
-  caps, settings, recording, liveCard, recordingSources = [], microphoneDenied = false, notice,
+  caps, settings, jobs, recording, liveCard, recordingSources = [], microphoneDenied = false, notice,
   onRecord, onUploaded, onOpenSettings, onOpenSystemSettings,
   onSettingsChange, speechModel,
 }: Props) {
@@ -40,11 +41,15 @@ export function MeetingActions({
   const [source, setSource] = useState("microphone");
   const [uploading, setUploading] = useState(false);
   const [dragging, setDragging] = useState(false);
-  const [uploadNotice, setUploadNotice] = useState<{ message: string; error: boolean } | null>(null);
+  const [uploadNotice, setUploadNotice] = useState<{ message: string; error: boolean; ids?: string[] } | null>(null);
   const [badFiles, setBadFiles] = useState<string[]>([]);
   const [micAlertClosed, setMicAlertClosed] = useState(false);
   const [languageNotice, setLanguageNotice] = useState("");
   const [savingLanguage, setSavingLanguage] = useState(false);
+
+  // "Added" and "queued" are old news once every added file is finished.
+  const settled = uploadNotice?.ids?.every((id) => jobs?.some((job) => job.id === id && !isActive(job)));
+  useEffect(() => { if (settled) setUploadNotice(null); }, [settled]);
 
   const blocked = blockedReason(caps, settings);
   const liveAvailable = !!caps?.live.available;
@@ -101,18 +106,18 @@ export function MeetingActions({
     if (!accepted.length) return;
 
     const transcriptionOnly = settings?.mode !== "transcribe" && caps?.diarization_available === false;
-    let uploaded = 0;
+    const ids: string[] = [];
     setUploading(true);
     for (const file of accepted) {
       try {
-        await api.upload(file);
-        uploaded++;
+        ids.push((await api.upload(file)).id);
       } catch (reason) {
         errors.push(`Could not start ${file.name}: ${(reason as Error).message}`);
       }
     }
     setUploading(false);
 
+    const uploaded = ids.length;
     if (uploaded > 0) onUploaded();
     if (errors.length) {
       setUploadNotice({ message: errors.join(" "), error: true });
@@ -120,10 +125,10 @@ export function MeetingActions({
       const label = uploaded === 1 ? "file is" : "files are";
       setUploadNotice({
         message: `${uploaded} ${label} queued for transcription without speaker labels because speaker identification is not set up.`,
-        error: false,
+        error: false, ids,
       });
     } else if (uploaded) {
-      setUploadNotice({ message: `${uploaded === 1 ? "File" : "Files"} added to Transcribe.`, error: false });
+      setUploadNotice({ message: `${uploaded === 1 ? "File" : "Files"} added to Transcribe.`, error: false, ids });
     }
   }
 

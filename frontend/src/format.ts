@@ -122,11 +122,6 @@ export function metaLine(job: Job): string {
   return bits.filter(Boolean).join(" · ");
 }
 
-export function timeLabel(job: Job): string {
-  return new Date((job.created_at || 0) * 1000)
-    .toLocaleTimeString(undefined, { hour: "numeric", minute: "2-digit" });
-}
-
 export const isActive = (job: Job): boolean =>
   job.status === "running" || job.status === "queued";
 
@@ -148,24 +143,6 @@ export function liveRecordingBlockReason(caps: Capabilities | null, settings: Se
   if (blocked) return blocked;
   if (caps.live.cached === false) return "The live transcription model needs to be prepared. Open Parello to prepare it.";
   return null;
-}
-
-/** Today / This Week / Earlier, dropping any bucket that came out empty. */
-export function groupByDate(jobs: Job[]): [string, Job[]][] {
-  const startOfToday = new Date();
-  startOfToday.setHours(0, 0, 0, 0);
-  const todayMs = startOfToday.getTime();
-  const weekMs = todayMs - 6 * 86400000;
-
-  const today: Job[] = [], week: Job[] = [], earlier: Job[] = [];
-  for (const job of jobs) {
-    const t = (job.created_at || 0) * 1000;
-    if (t >= todayMs) today.push(job);
-    else if (t >= weekMs) week.push(job);
-    else earlier.push(job);
-  }
-  return ([["Today", today], ["This Week", week], ["Earlier", earlier]] as [string, Job[]][])
-    .filter(([, list]) => list.length > 0);
 }
 
 /** One entry per recording: versions made with "Transcribe again" share a
@@ -202,6 +179,11 @@ export function recency(time: number, now = new Date()): Recency {
   start.setDate(start.getDate() - 1);
   return time >= start.getTime() ? "yesterday" : "older";
 }
+
+/** The prototype's "18 Dec", with the year when it is another one. */
+export const olderDate = (time: number) => new Intl.DateTimeFormat("en-GB", {
+  day: "numeric", month: "short", year: new Date(time).getFullYear() === new Date().getFullYear() ? undefined : "numeric",
+}).format(time);
 
 const calendarDate = new Intl.DateTimeFormat(undefined, { month: "short", day: "numeric", year: "numeric" });
 

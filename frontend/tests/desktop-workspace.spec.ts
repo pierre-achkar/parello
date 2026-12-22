@@ -339,7 +339,7 @@ test("permission denial keeps navigation and file transcription available", asyn
 
   const sidebar = page.locator(".sidebar");
   await sidebar.getByRole("button", { name: "Transcribe", exact: true }).click();
-  await expect(page.getByRole("button", { name: "Choose file…" })).toBeEnabled();
+  await expect(page.getByRole("button", { name: "Click to upload or drop a file here" })).toBeEnabled();
   await expect(page.getByRole("textbox", { name: "Practice dictation" })).toHaveCount(0);
   const upload = page.waitForRequest((request) => request.method() === "POST" && request.url().endsWith("/api/jobs"));
   await page.locator('input[type="file"]').setInputFiles({ name: "sample.wav", mimeType: "audio/wav", buffer: Buffer.from("fixture audio") });
@@ -624,7 +624,7 @@ test("shortcut practice only shows results for the focused field and can be skip
   await expect(change).toBeFocused();
 });
 
-test("Workbench language choices are independent and survive reload", async ({ page }) => {
+test("Transcribe has one language for recordings and files, apart from dictation, that survives reload", async ({ page }) => {
   await installFixtures(page, 1, { speechReady: () => true });
   let saved = { ...settings, language: "en", live_language: "auto" };
   await page.route(/\/api\/settings(?:\?|$)/, async (route) => {
@@ -632,20 +632,14 @@ test("Workbench language choices are independent and survive reload", async ({ p
     await route.fulfill({ json: saved });
   });
   await page.goto("/?view=transcribe");
-  const liveCard = page.getByRole("region", { name: "Live Recording" });
-  const importCard = page.getByRole("region", { name: "Import audio" });
-  await expect(liveCard.getByText("Parakeet TDT v3")).toBeVisible();
-  await expect(importCard.getByText("Parakeet TDT v3")).toBeVisible();
-  const live = liveCard.getByRole("combobox", { name: "Recording language" });
-  const file = importCard.getByRole("combobox", { name: "Import language" });
-  await expect(live).toHaveValue("auto");
-  await expect(file).toHaveValue("en");
-  await live.selectOption("de");
-  await expect(live).toHaveValue("de");
-  await expect(file).toHaveValue("en");
-  await file.selectOption("auto");
-  await expect(file).toHaveValue("auto");
-  await expect(live).toHaveValue("de");
+  const transcribe = page.getByRole("region", { name: "New transcript" });
+  await expect(transcribe.getByText("Parakeet TDT v3")).toHaveCount(1);
+  const shared = transcribe.getByRole("combobox", { name: "Language" });
+  await expect(shared).toHaveValue("auto");
+  expect(saved.language).toBe("en");
+  await shared.selectOption("de");
+  await expect(shared).toHaveValue("de");
+  await expect.poll(() => [saved.language, saved.live_language]).toEqual(["de", "de"]);
 
   await page.getByRole("button", { name: "Dictation", exact: true }).click();
   const dictation = page.getByRole("region", { name: "Dictation settings" });
@@ -656,8 +650,7 @@ test("Workbench language choices are independent and survive reload", async ({ p
   await page.reload();
   await expect(language).toHaveValue("en");
   await page.getByRole("button", { name: "Transcribe", exact: true }).click();
-  await expect(live).toHaveValue("de");
-  await expect(file).toHaveValue("auto");
+  await expect(shared).toHaveValue("de");
 });
 
 test("Home observes a download accepted after Settings closes", async ({ page }) => {
@@ -740,32 +733,32 @@ test("live transcript stays readable during catch-up and supports bounded scroll
 
   await page.goto("/?view=transcribe");
   await page.getByRole("button", { name: "Start recording", exact: true }).click();
-  await expect(page.locator(".live-panel--page")).toBeVisible();
-  const liveStatus = page.locator(".live-page-statusline");
+  await expect(page.locator(".rec-live")).toBeVisible();
+  const liveStatus = page.locator(".rec-live__note");
   await expect(liveStatus).toContainText("live transcription will catch up");
 
   const sidebar = page.locator(".sidebar");
   await sidebar.getByRole("button", { name: "Dictation", exact: true }).click();
   await expect(page.getByRole("heading", { name: "Dictation", exact: true })).toBeVisible();
   await expect(page.locator(".lp-title")).toHaveText("Live recording");
-  await expect(page.getByRole("button", { name: "Stop" })).toBeEnabled();
+  await expect(page.getByRole("button", { name: "Stop and transcribe" })).toBeEnabled();
   await sidebar.getByRole("button", { name: "Settings", exact: true }).click();
   await expect(page.getByRole("dialog")).toBeVisible();
-  await expect(page.getByRole("button", { name: "Stop" })).toBeEnabled();
+  await expect(page.getByRole("button", { name: "Stop and transcribe" })).toBeEnabled();
   await page.keyboard.press("Escape");
   await expect(page.getByRole("heading", { name: "Dictation", exact: true })).toBeVisible();
   await sidebar.getByRole("button", { name: "Parello", exact: true }).click();
   await expect(page.getByRole("heading", { name: /Good (morning|afternoon|evening)/ })).toBeVisible();
   await expect(page.getByRole("button", { name: /Recording \d+:\d{2} · Return/ })).toBeVisible();
   await page.getByRole("button", { name: /Recording \d+:\d{2} · Return/ }).click();
-  await expect(page.locator(".live-panel--page")).toBeVisible();
-  await expect(page.getByRole("button", { name: "Stop" })).toBeEnabled();
+  await expect(page.locator(".rec-live")).toBeVisible();
+  await expect(page.getByRole("button", { name: "Stop and transcribe" })).toBeEnabled();
 
   await page.evaluate(() => {
     const win = window as unknown as { __parelloSockets: Array<{ receive: (message: unknown) => void }> };
     win.__parelloSockets[0].receive({ type: "ready", backend: "parakeet", model: "fixture" });
   });
-  await expect(liveStatus).toContainText("Live transcription");
+  await expect(liveStatus).toBeEmpty();
   await page.evaluate(() => {
     const win = window as unknown as { __parelloSockets: Array<{ receive: (message: unknown) => void }> };
     win.__parelloSockets[0].receive({
@@ -778,13 +771,25 @@ test("live transcript stays readable during catch-up and supports bounded scroll
   });
 
   await expect(liveStatus).toContainText("Catching up · 4.3 s behind");
-  await expect(page.locator(".live-page-line")).toHaveCount(100);
-  await expect(page.getByText("sentence 249")).toBeVisible();
+  const lines = page.locator(".rec-live__text p");
+  await expect(lines).toHaveText(["Sentence 247.", "Sentence 248.", "Sentence 249."]);
   await page.getByRole("button", { name: "Show earlier transcript" }).click();
-  await expect(page.locator(".live-page-line")).toHaveCount(200);
+  await expect(lines).toHaveCount(100);
+  await expect(page.getByText("Sentence 249.")).toBeInViewport();
+  await page.getByRole("button", { name: "Show earlier transcript" }).click();
+  await expect(lines).toHaveCount(200);
+  // Scrolling to the end used to remove the button that leads back.
+  await page.getByRole("region", { name: "Live transcript" }).evaluate((box) => { box.scrollTop = box.scrollHeight; });
   await page.getByRole("button", { name: "Return to live" }).click();
-  await expect(page.locator(".live-page-line")).toHaveCount(100);
-  await expect(page.getByText("sentence 249")).toBeVisible();
+  await expect(lines).toHaveText(["Sentence 247.", "Sentence 248.", "Sentence 249."]);
+
+  await page.getByRole("button", { name: "Pause", exact: true }).click();
+  await expect(page.locator(".rec-live__state")).toHaveText("Paused");
+  await sidebar.getByRole("button", { name: "Dictation", exact: true }).click();
+  await expect(page.getByRole("button", { name: /Paused \d+:\d{2} · Return/ })).toBeVisible();
+  await page.getByRole("button", { name: "Resume", exact: true }).click();
+  await expect(page.getByRole("button", { name: /Recording \d+:\d{2} · Return/ })).toBeVisible();
+  await expect(page.getByRole("button", { name: "Stop and transcribe" })).toBeEnabled();
 });
 
 test("queues a Meetings upload without speaker identification and explains the fallback", async ({ page }) => {

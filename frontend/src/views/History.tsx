@@ -1,15 +1,13 @@
-/** The Transcribe page's job lists: what is running, and the searchable recordings. */
+/** The one list of recordings on Transcribe: running, failed and finished, by day. */
 
-import { useId, useRef, useState } from "react";
+import { memo, useId, useRef, useState } from "react";
 
 import { api } from "../api";
 import { JobRow } from "../components/JobRow";
-import { SearchIcon } from "../icons";
-import { groupByDate, isActive, jobDisplayTitle, latestPerRecording } from "../format";
+import { ConfirmModal } from "../components/ui/ConfirmModal";
+import { toast } from "../components/ui/Toast";
+import { isActive, jobDisplayTitle, latestPerRecording, RECENCY_LABEL, recency, type Recency } from "../format";
 import type { Job } from "../types";
-
-/** How many finished recordings show before "Show All Recordings". */
-export const RECENT_COUNT = 3;
 
 interface Props {
   jobs: Job[];
@@ -20,7 +18,7 @@ interface Props {
   onRetryJobs?: () => void;
 }
 
-/** Row actions shared by both lists; titles saved in the UI show before the next refresh. */
+/** Row actions; titles saved in the UI show before the next refresh. */
 function useJobActions(jobs: Job[], onRefresh: () => Promise<Job[]>) {
   const [savedTitles, setSavedTitles] = useState<Record<string, string>>({});
   const titleSaveSequence = useRef(0);
@@ -30,37 +28,26 @@ function useJobActions(jobs: Job[], onRefresh: () => Promise<Job[]>) {
     ? { ...job, title: savedTitles[job.id] }
     : job);
 
-  async function remove(id: string) {
-    const withFiles = confirm(
-      "Remove this job.\n\n" +
-      "OK — also delete its audio and results from disk\n" +
-      "Cancel — keep the files",
-    );
-    await api.deleteJob(id, withFiles).catch((err: Error) => alert(err.message));
-    onRefresh();
-  }
-
   async function rename(id: string, title: string) {
     const saved = await api.renameRecording(id, title);
     const sequence = ++titleSaveSequence.current;
     latestTitleSave.current[id] = sequence;
     setSavedTitles((previous) => ({ ...previous, [id]: saved.title }));
-    try {
-      await onRefresh();
-    } finally {
-      if (latestTitleSave.current[id] === sequence) {
-        delete latestTitleSave.current[id];
-        setSavedTitles((previous) => {
-          const next = { ...previous };
-          delete next[id];
-          return next;
-        });
-      }
-    }
+    // Not awaited: the row leaves its editor at once and shows the saved title.
+    void onRefresh().catch(() => {}).finally(() => {
+      if (latestTitleSave.current[id] !== sequence) return;
+      delete latestTitleSave.current[id];
+      setSavedTitles((previous) => {
+        const next = { ...previous };
+        delete next[id];
+        return next;
+      });
+    });
   }
 
   async function cancel(id: string) {
     await api.cancelJob(id);
+    toast("Cancelled");
     await onRefresh();
   }
 
@@ -69,109 +56,105 @@ function useJobActions(jobs: Job[], onRefresh: () => Promise<Job[]>) {
     await onRefresh();
   }
 
-  return { visibleJobs, remove, rename, cancel, retry };
+  return { visibleJobs, rename, cancel, retry };
 }
 
-/** Queued and running jobs, only while there are any. */
-export function InProgress({ jobs, onOpen, onRefresh }: Pick<Props, "jobs" | "onOpen" | "onRefresh">) {
-  const titleId = useId();
-  const { visibleJobs, remove, rename, cancel, retry } = useJobActions(jobs, onRefresh);
-  const active = visibleJobs.filter(isActive);
-  if (!active.length) return null;
+function RemoveDialog({ job, others, onClose, onRemoved }: {
+  job: Job;
+  /** Other versions of the same recording, which stay. */
+  others: number;
+  onClose: () => void;
+  onRemoved: () => Promise<unknown>;
+}) {
+  const [withFiles, setWithFiles] = useState(true);
+  const [busy, setBusy] = useState(false);
+  const [error, setError] = useState("");
+  const name = jobDisplayTitle(job);
+
+  async function remove() {
+    setBusy(true);
+    setError("");
+    try {
+      await api.deleteJob(job.id, withFiles);
+      toast(`Removed “${name}”`);
+      await onRemoved();
+      onClose();
+    } catch (reason) {
+      setError(reason instanceof Error ? reason.message : "The recording could not be removed.");
+      setBusy(false);
+    }
+  }
+
   return (
-    <section className="tsection" aria-labelledby={titleId}>
-      <div className="tsection__head">
-        <h2 id={titleId}>In progress</h2>
-        <span>{active.length} running</span>
-      </div>
-      <div className="rowlist tlist">
-        {active.map((job) => <JobRow key={job.id} job={job} onOpen={onOpen}
-          onRemove={remove} onRename={rename} onCancel={cancel} onRetry={retry} />)}
-      </div>
-    </section>
+    <ConfirmModal open title="Remove this recording?" confirmLabel="Remove" busy={busy} error={error}
+                  onCancel={() => { if (!busy) onClose(); }} onConfirm={() => void remove()}>
+      {withFiles ? `“${name}” and its transcript will be removed from this Mac.`
+        : `“${name}” will be removed from this list. Its files stay on this Mac.`}
+      {others > 0 && ` ${others} other ${others === 1 ? "version stays" : "versions stay"} in the list.`}
+      <span className="sub">This can’t be undone.</span>
+      <label className="confirm-check">
+        <input type="checkbox" checked={withFiles} disabled={busy} onChange={(event) => setWithFiles(event.target.checked)} />
+        Also delete its audio and results from disk
+      </label>
+    </ConfirmModal>
   );
 }
 
-export function History({ jobs, onOpen, onRefresh, loading = false, error = null, onRetryJobs = () => {} }: Props) {
+/** Memoized: during a recording the page around it renders many times a second. */
+export const History = memo(function History({ jobs, onOpen, onRefresh, loading = false, error = null, onRetryJobs = () => {} }: Props) {
   const titleId = useId();
+  const search = useRef<HTMLInputElement>(null);
   const [query, setQuery] = useState("");
-  const [expanded, setExpanded] = useState(false);
-  const { visibleJobs, remove, rename, cancel, retry } = useJobActions(jobs, onRefresh);
+  const [removing, setRemoving] = useState<Job | null>(null);
+  const { visibleJobs, rename, cancel, retry } = useJobActions(jobs, onRefresh);
 
-  // Running jobs live in "In progress"; this list is finished and failed recordings, newest first.
-  const recordings = latestPerRecording(visibleJobs.filter((job) => !isActive(job)));
-  const versionCount = new Map(recordings.map((r) => [r.job.id, r.versions]));
-  const settled = recordings.map((r) => r.job);
-  const q = expanded ? query.trim().toLowerCase() : "";
-  const matching = q ? settled.filter((j) =>
-    jobDisplayTitle(j).toLowerCase().includes(q) || j.filename.toLowerCase().includes(q)) : settled;
-  const shown = expanded ? matching : matching.slice(0, RECENT_COUNT);
+  // A running job has its own row, also while an earlier version of the recording is listed.
+  const finished = latestPerRecording(visibleJobs.filter((job) => !isActive(job)));
+  const versions = new Map(finished.map((entry) => [entry.job.id, entry.versions]));
+  const count = latestPerRecording(visibleJobs).length;
+  const q = query.trim().toLowerCase();
+  const rows = [...visibleJobs.filter(isActive), ...finished.map((entry) => entry.job)]
+    .filter((job) => !q || jobDisplayTitle(job).toLowerCase().includes(q) || job.filename.toLowerCase().includes(q))
+    .sort((a, b) => (b.created_at || 0) - (a.created_at || 0));
+  const groups: Record<Recency, Job[]> = { today: [], yesterday: [], older: [] };
+  for (const job of rows) groups[recency((job.created_at || 0) * 1000)].push(job);
   const initialLoading = loading && jobs.length === 0;
-  const showEmpty = !initialLoading && shown.length === 0
-    && (jobs.length > 0 || (!loading && !error));
-
-  async function clearFinished() {
-    const finished = jobs.filter((j) => !isActive(j));
-    if (!finished.length) return;
-    const withFiles = confirm(
-      `Remove ${finished.length} finished job(s).\n\n` +
-      `OK  — also delete their audio and results from disk\n` +
-      `Cancel — keep the files, just clear the list`,
-    );
-    await Promise.all(finished.map((j) => api.deleteJob(j.id, withFiles).catch(() => {})));
-    onRefresh();
-  }
-
-  const row = (job: Job) => <JobRow key={job.id} job={job} versions={versionCount.get(job.id) ?? 1} onOpen={onOpen}
-    onRemove={remove} onRename={rename} onCancel={cancel} onRetry={retry} />;
 
   return (
     <section className="tsection meeting-history" aria-labelledby={titleId} aria-busy={loading}>
-      <div className="tsection__head">
-        <h2 id={titleId}>{expanded ? "All transcriptions" : "History"}</h2>
-        {expanded && <button type="button" className="btn ghost danger sm" onClick={clearFinished}>Clear Finished</button>}
+      <div className="dc-hist-head">
+        <h2 className="list-heading" id={titleId}>History</h2>
+        <span className="tool-count">{count} {count === 1 ? "recording" : "recordings"}</span>
+        <span className="grow" />
+        <label className="list-search dc-search">
+          <svg aria-hidden="true" width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round"><circle cx="11" cy="11" r="7" /><path d="m20 20-3.5-3.5" /></svg>
+          <input ref={search} aria-label="Search recordings" placeholder="Search recordings" type="search" value={query}
+                 onChange={(event) => setQuery(event.target.value)} />
+        </label>
       </div>
-      {expanded && (
-        <div className="find-row">
-          <div className="find-wrap">
-            <SearchIcon />
-            <input type="search" placeholder="Search recordings…" aria-label="Search recordings" value={query}
-                   onChange={(e) => setQuery(e.target.value)} />
-          </div>
-        </div>
-      )}
 
-      {initialLoading ? (
-        <div className="meeting-history__loading" role="status">Loading meetings…</div>
-      ) : null}
+      {initialLoading && <p className="list-empty" role="status">Loading recordings…</p>}
       {error && (
         <div className="meeting-history__error" role="alert">
           <span>{error}</span><button type="button" onClick={onRetryJobs}>Try again</button>
         </div>
       )}
-      {showEmpty ? (
-        <div className="empty">
-          {settled.length
-            ? "No matches."
-            : "No recordings yet. Record a meeting or transcribe a file to begin."}
+      {(Object.keys(groups) as Recency[]).map((group) => groups[group].length > 0 && (
+        <div className={`day-group day-group--${group}`} key={group}>
+          <h3 className="list-caption">{RECENCY_LABEL[group]}</h3>
+          <div className="rowlist tlist">
+            {groups[group].map((job) => <JobRow key={job.id} job={job} versions={versions.get(job.id)} onOpen={onOpen}
+              onRemove={setRemoving} onRename={rename} onCancel={cancel} onRetry={retry} />)}
+          </div>
         </div>
-      ) : shown.length > 0 ? (
-        expanded
-          ? groupByDate(shown).map(([label, group]) => (
-            <div className="hist-group" key={label}>
-              <h3>{label}</h3>
-              <div className="rowlist">{group.map(row)}</div>
-            </div>
-          ))
-          : <div className="rowlist tlist">{shown.map(row)}</div>
-      ) : null}
-
-      {settled.length > RECENT_COUNT && (
-        <button type="button" className="btn ghost tsection__toggle" aria-expanded={expanded}
-                onClick={() => setExpanded(!expanded)}>
-          {expanded ? "Show Fewer" : `Show All Recordings (${settled.length})`}
-        </button>
+      ))}
+      {rows.length === 0 && !initialLoading && (jobs.length > 0 || !error) && (
+        <p className="list-empty">
+          {q ? `No recording matches “${query.trim()}”.` : "No recordings yet. Start one above or drop in a file."}
+        </p>
       )}
+      {removing && <RemoveDialog job={removing} others={(versions.get(removing.id) ?? 1) - 1} onClose={() => setRemoving(null)}
+        onRemoved={async () => { await onRefresh(); search.current?.focus(); }} />}
     </section>
   );
-}
+});

@@ -4,10 +4,12 @@ import { afterEach, expect, it, vi } from "vitest";
 
 import { api } from "../api";
 import type { Job } from "../types";
+import { Toasts } from "../components/ui/Toast";
 import { History } from "./History";
 
 vi.mock("../api", () => ({
   api: {
+    cancelJob: vi.fn(),
     deleteJob: vi.fn(),
     renameRecording: vi.fn(),
   },
@@ -69,7 +71,7 @@ it("renames a live recording from History", async () => {
   const { rerender } = render(<History jobs={[liveJob()]} {...props} />);
 
   await user.click(screen.getByRole("button", { name: "Rename 2026-11-17T09-30-00.wav" }));
-  const input = screen.getByRole("textbox", { name: "Recording title" });
+  const input = screen.getByRole("textbox", { name: "Recording name" });
   await user.clear(input);
   await user.type(input, "Planning sync");
   await user.click(screen.getByRole("button", { name: "Save" }));
@@ -91,12 +93,12 @@ it("keeps the editor open and reports an API error", async () => {
                   onRefresh={vi.fn(async () => [])} />);
 
   await user.click(screen.getByRole("button", { name: "Rename Original title" }));
-  await user.clear(screen.getByRole("textbox", { name: "Recording title" }));
-  await user.type(screen.getByRole("textbox", { name: "Recording title" }), "New title");
+  await user.clear(screen.getByRole("textbox", { name: "Recording name" }));
+  await user.type(screen.getByRole("textbox", { name: "Recording name" }), "New title");
   await user.click(screen.getByRole("button", { name: "Save" }));
 
   expect((await screen.findByRole("alert")).textContent).toContain("Could not save title");
-  expect(screen.getByRole("textbox", { name: "Recording title" })).toBeTruthy();
+  expect(screen.getByRole("textbox", { name: "Recording name" })).toBeTruthy();
 });
 
 it("keeps loaded meetings visible when a background refresh fails", async () => {
@@ -132,19 +134,18 @@ it("reconciles an earlier rename when a later sibling title wins", async () => {
 
   const renameButtons = screen.getAllByRole("button", { name: "Rename 2026-11-17T09-30-00.wav" });
   await user.click(renameButtons[0]);
-  await user.clear(screen.getByRole("textbox", { name: "Recording title" }));
-  await user.type(screen.getByRole("textbox", { name: "Recording title" }), "First title");
+  await user.clear(screen.getByRole("textbox", { name: "Recording name" }));
+  await user.type(screen.getByRole("textbox", { name: "Recording name" }), "First title");
   await user.click(screen.getByRole("button", { name: "Save" }));
   await waitFor(() => expect(screen.getAllByText("First title").length).toBeGreaterThan(0));
 
   await user.click(screen.getByRole("button", { name: "Rename 2026-11-17T09-30-00.wav" }));
-  const secondEditor = screen.getAllByRole("textbox", { name: "Recording title" })[1];
+  const secondEditor = screen.getAllByRole("textbox", { name: "Recording name" }).at(-1)!;
   await user.clear(secondEditor);
   await user.type(secondEditor, "Second title");
-  await user.click(within(secondEditor.closest("form")!).getByRole("button", { name: "Save" }));
+  await user.click(within(secondEditor.closest(".trow")!).getByRole("button", { name: "Save" }));
   await waitFor(() => expect(api.renameRecording).toHaveBeenCalledTimes(2));
-  expect((screen.getAllByRole("textbox", { name: "Recording title" })[1] as HTMLInputElement).value)
-    .toBe("Second title");
+  await waitFor(() => expect(screen.getByText("Second title")).toBeTruthy());
 
   finishFirstRefresh(authoritative);
   finishSecondRefresh(authoritative);
@@ -174,19 +175,18 @@ it("drops an optimistic title after a failed refresh so polling can correct it",
   const { rerender } = render(<History jobs={initialJobs} {...props} />);
 
   await user.click(screen.getAllByRole("button", { name: "Rename 2026-11-17T09-30-00.wav" })[0]);
-  await user.clear(screen.getByRole("textbox", { name: "Recording title" }));
-  await user.type(screen.getByRole("textbox", { name: "Recording title" }), "First title");
+  await user.clear(screen.getByRole("textbox", { name: "Recording name" }));
+  await user.type(screen.getByRole("textbox", { name: "Recording name" }), "First title");
   await user.click(screen.getByRole("button", { name: "Save" }));
   await waitFor(() => expect(screen.getAllByText("First title").length).toBeGreaterThan(0));
 
   await user.click(screen.getByRole("button", { name: "Rename 2026-11-17T09-30-00.wav" }));
-  const secondEditor = screen.getAllByRole("textbox", { name: "Recording title" })[1];
+  const secondEditor = screen.getAllByRole("textbox", { name: "Recording name" }).at(-1)!;
   await user.clear(secondEditor);
   await user.type(secondEditor, "Second title");
-  await user.click(within(secondEditor.closest("form")!).getByRole("button", { name: "Save" }));
+  await user.click(within(secondEditor.closest(".trow")!).getByRole("button", { name: "Save" }));
   await waitFor(() => expect(api.renameRecording).toHaveBeenCalledTimes(2));
-  expect((screen.getAllByRole("textbox", { name: "Recording title" })[1] as HTMLInputElement).value)
-    .toBe("Second title");
+  await waitFor(() => expect(screen.getByText("Second title")).toBeTruthy());
 
   failFirstRefresh([]);
   await waitFor(() => expect(screen.queryByText("First title")).toBeNull());
@@ -199,4 +199,84 @@ it("offers Rename for an imported recording too", async () => {
   render(<History jobs={[liveJob({ origin: "upload", filename: "call.m4a" })]}
                   onOpen={vi.fn()} onRefresh={vi.fn()} />);
   expect(screen.getByRole("button", { name: "Rename call.m4a" })).toBeTruthy();
+});
+
+const view = (jobs: Job[], onRefresh = vi.fn(async () => jobs)) => {
+  render(<><History jobs={jobs} onOpen={vi.fn()} onRefresh={onRefresh} /><Toasts /></>);
+  return onRefresh;
+};
+const names = () => [...document.querySelectorAll(".trow .name")].map((el) => el.textContent);
+
+it("asks before removing, and Cancel keeps the recording", async () => {
+  const user = userEvent.setup();
+  view([liveJob({ title: "Planning sync" })]);
+  await user.click(screen.getByRole("button", { name: "Remove" }));
+  const dialog = screen.getByRole("dialog", { name: "Remove this recording?" });
+  expect(dialog.textContent).toContain("“Planning sync” and its transcript will be removed from this Mac.");
+  await user.click(within(dialog).getByRole("button", { name: "Cancel" }));
+  expect(screen.queryByRole("dialog")).toBeNull();
+  expect(api.deleteJob).not.toHaveBeenCalled();
+  expect(names()).toEqual(["Planning sync"]);
+});
+
+it("removes with its files, or only from the list, and keeps the dialog open on an error", async () => {
+  const user = userEvent.setup();
+  vi.mocked(api.deleteJob).mockRejectedValueOnce(new Error("Disk is busy.")).mockResolvedValue({ ok: true } as never);
+  const onRefresh = view([liveJob({ title: "Planning sync" })]);
+  await user.click(screen.getByRole("button", { name: "Remove" }));
+  const dialog = screen.getByRole("dialog");
+  const files = within(dialog).getByRole("checkbox", { name: "Also delete its audio and results from disk" });
+  expect((files as HTMLInputElement).checked).toBe(true);
+  await user.click(within(dialog).getByRole("button", { name: "Remove" }));
+  expect(api.deleteJob).toHaveBeenLastCalledWith("live-recording", true);
+  expect((await within(dialog).findByRole("alert")).textContent).toBe("Disk is busy.");
+
+  await user.click(files);
+  expect(dialog.textContent).toContain("“Planning sync” will be removed from this list. Its files stay on this Mac.");
+  await user.click(within(dialog).getByRole("button", { name: "Remove" }));
+  expect(api.deleteJob).toHaveBeenLastCalledWith("live-recording", false);
+  await waitFor(() => expect(screen.queryByRole("dialog")).toBeNull());
+  expect(onRefresh).toHaveBeenCalledOnce();
+  expect(screen.getByText("Removed “Planning sync”")).toBeTruthy();
+});
+
+it("says that other versions stay when the newest one is removed", async () => {
+  view([liveJob({ id: "a", title: "Sync", created_at: 1 }), liveJob({ id: "b", title: "Sync", created_at: 2, retry_of: "a" })]);
+  await userEvent.setup().click(screen.getByRole("button", { name: "Remove" }));
+  expect(screen.getByRole("dialog").textContent).toContain("1 other version stays in the list.");
+});
+
+it("groups every recording by day and searches all of them", async () => {
+  const user = userEvent.setup();
+  const now = Date.now() / 1000;
+  view([
+    ...Array.from({ length: 6 }, (_, n) => liveJob({ id: `old${n}`, title: `Old ${n}`, created_at: 1000 - n })),
+    liveJob({ id: "now", title: "Fresh", created_at: now }),
+  ]);
+  expect(screen.getByText("7 recordings")).toBeTruthy();
+  expect(screen.getAllByRole("heading", { level: 3 }).map((h) => h.textContent)).toEqual(["Today", "Earlier"]);
+  expect(names()).toHaveLength(7);
+  const search = screen.getByRole("searchbox", { name: "Search recordings" });
+  await user.type(search, "old 5");
+  expect(names()).toEqual(["Old 5"]);
+  await user.type(search, "x");
+  expect(screen.getByText("No recording matches “old 5x”.")).toBeTruthy();
+});
+
+it("shows running, failed and finished recordings in the same list", async () => {
+  const user = userEvent.setup();
+  const now = Date.now() / 1000;
+  const onRefresh = view([
+    liveJob({ id: "run", title: "Running", status: "running", stage_label: "Transcribing", progress: 0.4, cancellable: true, created_at: now }),
+    liveJob({ id: "bad", title: "Broken", status: "error", error: "The Mac went to sleep.", retryable: true, created_at: now - 1 }),
+  ]);
+  expect(names()).toEqual(["Running", "Broken"]);
+  expect(screen.getByRole("progressbar").getAttribute("aria-valuenow")).toBe("40");
+  expect(screen.getByText("The Mac went to sleep.")).toBeTruthy();
+  expect(screen.getByText("Failed")).toBeTruthy();
+  expect(screen.getByRole("button", { name: "Retry" })).toBeTruthy();
+  vi.mocked(api.cancelJob).mockResolvedValue({ ok: true } as never);
+  await user.click(screen.getByRole("button", { name: "Cancel" }));
+  await waitFor(() => expect(onRefresh).toHaveBeenCalled());
+  expect(screen.getByText("Cancelled")).toBeTruthy();
 });

@@ -5,6 +5,8 @@ import type { LiveSegment } from "../types";
 import type { LiveState } from "../hooks/useLiveSession";
 import { LivePanel, toBubbles } from "./LivePanel";
 
+const actions = { onStop: vi.fn(), onPause: vi.fn(), onResume: vi.fn() };
+
 afterEach(() => {
   cleanup();
   vi.restoreAllMocks();
@@ -38,7 +40,7 @@ it("keeps sentence IDs stable as the provisional tail becomes committed", () => 
 it("bounds rendered transcript history and lets the user return to the live edge", () => {
   const segments = Array.from({ length: 250 }, (_, index) => segment(index, `Sentence ${index}. `));
   const { container, rerender } = render(
-    <LivePanel live={liveState(segments)} speakerish={false} onStop={vi.fn()} />,
+    <LivePanel live={liveState(segments)} speakerish={false} {...actions} />,
   );
   const body = container.querySelector(".lp-body") as HTMLDivElement;
   Object.defineProperty(body, "scrollHeight", { configurable: true, value: 12_000 });
@@ -51,7 +53,7 @@ it("bounds rendered transcript history and lets the user return to the live edge
   body.scrollTop = 0;
   fireEvent.scroll(body);
   rerender(<LivePanel live={liveState([...segments, segment(250, "Newest sentence.")])}
-    speakerish={false} onStop={vi.fn()} />);
+    speakerish={false} {...actions} />);
   expect(body.scrollTop).toBe(0);
 
   const returnButton = screen.getByRole("button", { name: /return to live/i });
@@ -62,53 +64,100 @@ it("bounds rendered transcript history and lets the user return to the live edge
 
 it("shows catch-up lag without hiding the live transcript", () => {
   render(<LivePanel live={{ ...liveState([segment(0, "Still saved.")]), lagSeconds: 4.25 }}
-    speakerish={false} onStop={vi.fn()} />);
+    speakerish={false} {...actions} />);
 
-  expect(screen.getByRole("status").textContent).toMatch(/catching up.*4\.3 s behind/i);
+  expect(screen.getByText(/catching up.*4\.3 s behind/i)).toBeTruthy();
   expect(screen.getByText("Still saved.")).toBeTruthy();
 });
 
 it("makes clear that speaker labels are added after live recording", () => {
   const { container } = render(
-    <LivePanel live={liveState([segment(0, "Live words.")])} speakerish onStop={vi.fn()} />,
+    <LivePanel live={liveState([segment(0, "Live words.")])} speakerish {...actions} />,
   );
 
   expect(container.querySelector(".lp-notice")?.textContent)
     .toMatch(/speaker labels are added after recording.*live speaker labels are not available yet/i);
 });
 
-it("renders the live draft as the Meetings page and confirms audio is saved as it goes", () => {
-  const view = render(<LivePanel live={liveState([
-    segment(0, "Planning starts now?!"), segment(1, "Guten Morgen, München!"),
-  ])}
-    speakerish onStop={vi.fn()} variant="page" />);
+const sentences = (count: number) => Array.from({ length: count }, (_, index) => segment(index, `Sentence ${index}.`));
+const shown = (container: HTMLElement) => [...container.querySelectorAll(".rec-live__text p")].map((p) => p.textContent);
 
-  expect(view.container.querySelector(".live-panel--page")).toBeTruthy();
-  expect(screen.getByText("Live draft")).toBeTruthy();
-  expect(screen.getByText(/recording\. audio is saved as you go/i)).toBeTruthy();
-  expect(screen.getByText("planning starts now")).toBeTruthy();
-  expect(screen.getByText("guten morgen münchen")).toBeTruthy();
-  expect(screen.queryByText("Planning starts now?!")).toBeNull();
-  expect(screen.getByRole("button", { name: /stop/i })).toBeTruthy();
+it("shows only the last three lines on the card, the newest one marked", () => {
+  const { container } = render(<LivePanel live={liveState(sentences(5))} speakerish={false} {...actions} variant="page" />);
+  expect(shown(container)).toEqual(["Sentence 2.", "Sentence 3.", "Sentence 4."]);
+  expect([...container.querySelectorAll("p.is-current")].map((p) => p.textContent)).toEqual(["Sentence 4."]);
+  expect(container.querySelector(".rec-live__state")?.textContent).toBe("Recording");
 });
 
-it("offers Return to live after the user opens earlier meeting text", () => {
-  const segments = Array.from({ length: 250 }, (_, index) => segment(index, `Sentence ${index}.`));
-  render(<LivePanel live={liveState(segments)} speakerish={false} onStop={vi.fn()} variant="page" />);
+it("keeps the full earlier text behind Show earlier transcript", () => {
+  const { container } = render(<LivePanel live={liveState(sentences(250))} speakerish={false} {...actions} variant="page" />);
+  fireEvent.click(screen.getByRole("button", { name: "Show earlier transcript" }));
+  expect(shown(container)).toHaveLength(100);
+  fireEvent.click(screen.getByRole("button", { name: "Show earlier transcript" }));
+  expect(shown(container)).toHaveLength(200);
+  // Reaching the end by scrolling must not take the button away from under the pointer.
+  fireEvent.scroll(screen.getByRole("region", { name: "Live transcript" }));
+  fireEvent.click(screen.getByRole("button", { name: "Return to live" }));
+  expect(shown(container)).toEqual(["Sentence 247.", "Sentence 248.", "Sentence 249."]);
+});
 
-  fireEvent.click(screen.getByRole("button", { name: /show earlier transcript/i }));
+it.each(["page", "floating"] as const)("turns Pause into Resume and can still stop while paused (%s)", (variant) => {
+  const calls = { onStop: vi.fn(), onPause: vi.fn(), onResume: vi.fn() };
+  const live = { ...liveState([]), startedAt: 1_000, pausedAt: 66_000 };
+  const { container, rerender } = render(<LivePanel live={{ ...live, pausedAt: null }} speakerish={false} {...calls} variant={variant} />);
+  fireEvent.click(screen.getByRole("button", { name: "Pause" }));
+  expect(calls.onPause).toHaveBeenCalledOnce();
 
-  expect(screen.getByRole("button", { name: /return to live/i })).toBeTruthy();
+  rerender(<LivePanel live={live} speakerish={false} {...calls} variant={variant} />);
+  expect(screen.queryByRole("button", { name: "Pause" })).toBeNull();
+  expect(container.textContent).toContain("Paused");
+  expect(container.textContent).toContain("1:05");
+  fireEvent.click(screen.getByRole("button", { name: "Resume" }));
+  expect(calls.onResume).toHaveBeenCalledOnce();
+  fireEvent.click(screen.getByRole("button", { name: "Stop and transcribe" }));
+  expect(calls.onStop).toHaveBeenCalledOnce();
+});
+
+it("cannot pause or stop before capture is ready or while stopping", () => {
+  const disabled = (name: string) => (screen.getByRole("button", { name }) as HTMLButtonElement).disabled;
+  const { container, rerender } = render(<LivePanel live={{ ...liveState([]), ready: false }} speakerish={false} {...actions} variant="page" />);
+  expect([disabled("Pause"), disabled("Stop and transcribe")]).toEqual([true, true]);
+  rerender(<LivePanel live={{ ...liveState([]), ready: false, stopping: true }} speakerish={false} {...actions} variant="page" />);
+  expect([disabled("Pause"), disabled("Stopping…")]).toEqual([true, true]);
+  expect(container.querySelector(".rec-live__state")?.textContent).toBe("Saving the recording…");
+});
+
+it("drives the meter with the louder source", () => {
+  const tallest = (levels: Record<string, number>) => {
+    const { container } = render(<LivePanel live={{ ...liveState([]), levels }} speakerish={false} {...actions} variant="page" />);
+    const bars = [...container.querySelectorAll<HTMLElement>(".rec-live__meter i")];
+    expect(bars).toHaveLength(28);
+    const max = Math.max(...bars.map((bar) => Number(bar.style.transform.match(/scaleY\((.+)\)/)![1])));
+    cleanup();
+    return max;
+  };
+  const quiet = tallest({});
+  const loud = tallest({ microphone: 0.01, system: 0.2 });
+  expect(loud).toBeGreaterThan(quiet);
+  expect(tallest({ microphone: 0.2, system: 0.01 })).toBe(loud);
+});
+
+it("says on the card when the text is behind or the connection is lost", () => {
+  const { rerender } = render(<LivePanel live={{ ...liveState([]), lagSeconds: 4.25 }} speakerish={false} {...actions} variant="page" />);
+  expect(screen.getByText("Catching up · 4.3 s behind").getAttribute("role")).toBe("status");
+  rerender(<LivePanel live={{ ...liveState([]), notice: "Connection lost. Reconnecting to the saved meeting…" }}
+    speakerish={false} {...actions} variant="page" />);
+  expect(screen.getByText("Connection lost. Reconnecting to the saved meeting…")).toBeTruthy();
 });
 
 it("shows a dismissible, non-blocking reminder only when asked", () => {
   const onDismiss = vi.fn();
-  const { rerender } = render(<LivePanel live={liveState([])} speakerish={false} onStop={vi.fn()} variant="page" />);
+  const { rerender } = render(<LivePanel live={liveState([])} speakerish={false} {...actions} variant="page" />);
   expect(screen.queryByText("Tell participants you're recording.")).toBeNull();
 
-  rerender(<LivePanel live={liveState([])} speakerish={false} onStop={vi.fn()} variant="page" reminder onDismissReminder={onDismiss} />);
+  rerender(<LivePanel live={liveState([])} speakerish={false} {...actions} variant="page" reminder onDismissReminder={onDismiss} />);
   expect(screen.getByText("Tell participants you're recording.").closest("[role=status]")).not.toBeNull();
-  expect((screen.getByRole("button", { name: "Stop" }) as HTMLButtonElement).disabled).toBe(false);
+  expect((screen.getByRole("button", { name: "Stop and transcribe" }) as HTMLButtonElement).disabled).toBe(false);
   fireEvent.click(screen.getByRole("button", { name: "Dismiss" }));
   expect(onDismiss).toHaveBeenCalled();
 });
@@ -117,20 +166,21 @@ it("shows the quiet warning with a countdown and routes Keep recording and Stop 
   const onStop = vi.fn();
   const onKeep = vi.fn();
   vi.spyOn(Date, "now").mockReturnValue(1_000_000);
-  render(<LivePanel live={liveState([])} speakerish={false} onStop={onStop} quiet={{ stopsAt: 1_045_000 }} onKeep={onKeep} />);
-  const alert = screen.getByRole("alert");
-  expect(alert.textContent).toContain("No one has spoken for 2 minutes. Is the meeting over? Recording stops in 0:45 unless someone speaks.");
-  expect(alert.querySelector("[aria-live='off']")?.textContent).toBe("0:45");
+  render(<LivePanel live={liveState([])} speakerish={false} {...actions} onStop={onStop} quiet={{ stopsAt: 1_045_000 }} onKeep={onKeep} />);
+  const warning = document.querySelector(".toast") as HTMLElement;
+  expect(warning.closest("[role=status]")).toBeTruthy();
+  expect(warning.textContent).toContain("No speech for 2 minutes. Recording stops in 0:45.");
+  expect(warning.querySelector("[aria-live='off']")?.textContent).toBe("0:45");
   fireEvent.click(screen.getByRole("button", { name: "Keep recording" }));
   expect(onKeep).toHaveBeenCalledOnce();
-  fireEvent.click(within(alert).getByRole("button", { name: "Stop now" }));
+  fireEvent.click(within(warning).getByRole("button", { name: "Stop now" }));
   expect(onStop).toHaveBeenCalledOnce();
 });
 
 it("asks whether the meeting is over when it only warns, and shows nothing otherwise", () => {
-  const props = { live: liveState([]), speakerish: false, onStop: vi.fn(), onKeep: vi.fn() };
+  const props = { live: liveState([]), speakerish: false, ...actions, onKeep: vi.fn() };
   const { rerender } = render(<LivePanel {...props} quiet={{ stopsAt: null }} />);
-  expect(screen.getByRole("alert").textContent).toContain("No one has spoken for 2 minutes. Is the meeting over?");
+  expect(document.querySelector(".toast")?.textContent).toContain("No speech for 2 minutes. Is the meeting over?");
   rerender(<LivePanel {...props} quiet={null} />);
-  expect(screen.queryByRole("alert")).toBeNull();
+  expect(document.querySelector(".toast")).toBeNull();
 });

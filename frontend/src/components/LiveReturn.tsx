@@ -20,7 +20,7 @@ export function LiveReturn({ live, onReturn }: Props) {
 
   return (
     <button className="live-return" type="button" onClick={onReturn}>
-      <span aria-hidden="true" />Recording {fmtDur(elapsed) || "0:00"}
+      <span aria-hidden="true" />{live.pausedAt === null ? "Recording" : "Paused"} {fmtDur(elapsed) || "0:00"}
       <span className="live-return__separator">·</span> Return
     </button>
   );

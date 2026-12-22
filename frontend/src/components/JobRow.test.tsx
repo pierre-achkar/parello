@@ -27,10 +27,37 @@ it("shows real progress and lets the user cancel an active meeting", async () =>
   render(<JobRow job={job({})} onOpen={vi.fn()} onRemove={vi.fn()} onRename={vi.fn()}
     onCancel={onCancel} onRetry={vi.fn()} />);
 
-  expect((screen.getByRole("progressbar", { name: "Product sync progress" }) as HTMLProgressElement).value)
-    .toBe(0.42);
-  await user.click(screen.getByRole("button", { name: "Cancel transcription" }));
+  const bar = screen.getByRole("progressbar", { name: "Product sync progress" });
+  expect(bar.getAttribute("aria-valuenow")).toBe("42");
+  expect((bar.firstElementChild as HTMLElement).style.width).toBe("42%");
+  expect(document.querySelector(".meta")?.textContent).toBe("Transcribing… · 42%");
+  await user.click(screen.getByRole("button", { name: "Cancel" }));
   await waitFor(() => expect(onCancel).toHaveBeenCalledOnce());
+});
+
+it("shows an unmeasured bar and no percentage when the stage cannot be measured", () => {
+  render(<JobRow job={job({ indeterminate: true })} onOpen={vi.fn()} onRemove={vi.fn()} onRename={vi.fn()}
+    onCancel={vi.fn()} onRetry={vi.fn()} />);
+  const bar = screen.getByRole("progressbar");
+  expect(bar.hasAttribute("aria-valuenow")).toBe(false);
+  expect(bar.className).toContain("is-unmeasured");
+  expect(document.querySelector(".meta")?.textContent).toBe("Transcribing…");
+});
+
+it("saves a new name with Enter, keeps it with Escape, and gives the focus back", async () => {
+  const user = userEvent.setup();
+  const onRename = vi.fn(async () => {});
+  render(<JobRow job={job({ status: "done" })} onOpen={vi.fn()} onRemove={vi.fn()} onRename={onRename}
+    onCancel={vi.fn()} onRetry={vi.fn()} />);
+  const rename = () => screen.getByRole("button", { name: "Rename Product sync" });
+  await user.click(rename());
+  await user.type(screen.getByRole("textbox", { name: "Recording name" }), " two{Escape}");
+  expect(onRename).not.toHaveBeenCalled();
+  expect(document.activeElement).toBe(rename());
+  await user.click(rename());
+  await user.type(screen.getByRole("textbox", { name: "Recording name" }), " two{Enter}");
+  await waitFor(() => expect(onRename).toHaveBeenCalledWith("meeting-1", "Product sync two"));
+  await waitFor(() => expect(document.activeElement).toBe(rename()));
 });
 
 it("offers retry when a failed meeting can be retried", async () => {
@@ -40,7 +67,8 @@ it("offers retry when a failed meeting can be retried", async () => {
     error: "Audio decoder failed." })} onOpen={vi.fn()} onRemove={vi.fn()} onRename={vi.fn()}
     onCancel={vi.fn()} onRetry={onRetry} />);
 
-  expect(screen.getByText(/Audio decoder failed/)).toBeTruthy();
+  expect(document.querySelector(".meta")?.textContent).toBe("Audio decoder failed.");
+  expect(document.querySelector(".pill--error")?.textContent).toBe("Failed");
   await user.click(screen.getByRole("button", { name: "Retry" }));
   await waitFor(() => expect(onRetry).toHaveBeenCalledOnce());
 });

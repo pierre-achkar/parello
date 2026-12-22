@@ -1,20 +1,27 @@
-import { useRef, useState, type DragEvent } from "react";
+import { useRef, useState, type DragEvent, type ReactNode } from "react";
 
 import { api } from "../api";
 import { blockedReason, shortModel } from "../format";
 import { LanguageSelect } from "./LanguageSelect";
-import { UploadIcon } from "../icons";
+import { Alert } from "./ui/Alert";
 import type { Capabilities, MeetingAudioSource, Settings } from "../types";
 
 interface Props {
   caps: Capabilities | null;
   settings: Settings | null;
   recording: boolean;
+  /** The running recording, in place of the Start button. */
+  liveCard?: ReactNode;
+  /** What the running recording listens to; it can also have been started from the Flow Bar. */
+  recordingSources?: string[];
+  microphoneDenied?: boolean;
   notice?: string | null;
   speechModel?: string;
   onRecord: (sources: MeetingAudioSource[]) => void;
   onUploaded: () => void;
+  /** Opens Settings where the models are. */
   onOpenSettings: () => void;
+  onOpenSystemSettings: () => void;
   onSettingsChange?: (settings: Settings) => void;
 }
 
@@ -25,7 +32,8 @@ const SOURCE_OPTIONS: Record<string, MeetingAudioSource[]> = {
 };
 
 export function MeetingActions({
-  caps, settings, recording, notice, onRecord, onUploaded, onOpenSettings,
+  caps, settings, recording, liveCard, recordingSources = [], microphoneDenied = false, notice,
+  onRecord, onUploaded, onOpenSettings, onOpenSystemSettings,
   onSettingsChange, speechModel,
 }: Props) {
   const picker = useRef<HTMLInputElement>(null);
@@ -33,6 +41,8 @@ export function MeetingActions({
   const [uploading, setUploading] = useState(false);
   const [dragging, setDragging] = useState(false);
   const [uploadNotice, setUploadNotice] = useState<{ message: string; error: boolean } | null>(null);
+  const [badFiles, setBadFiles] = useState<string[]>([]);
+  const [micAlertClosed, setMicAlertClosed] = useState(false);
   const [languageNotice, setLanguageNotice] = useState("");
   const [savingLanguage, setSavingLanguage] = useState(false);
 
@@ -44,6 +54,9 @@ export function MeetingActions({
   const liveBlocked = !!blocked || liveNeedsPreparation;
   const uploadBlocked = !!blocked || recording || uploading || savingLanguage || finalNeedsPreparation;
   const captureSources = SOURCE_OPTIONS[source];
+  const shownSource = !recording || !recordingSources.length ? source
+    : recordingSources.length > 1 ? "both" : recordingSources[0];
+  const micBlocked = microphoneDenied && captureSources.includes("microphone");
 
   const recent = settings?.recent_languages ?? [];
   const languages = (caps?.languages ?? []).filter((language) => language.code !== "auto");
@@ -62,25 +75,28 @@ export function MeetingActions({
     }
   }
 
+  function record() {
+    if (micBlocked) setMicAlertClosed(false);
+    else onRecord(captureSources);
+  }
 
   async function submitFiles(list: FileList | null) {
     if (!list || uploadBlocked) return;
     setUploadNotice(null);
     const extensions = caps?.audio_extensions ?? [];
     const accepted: File[] = [];
+    const rejected: string[] = [];
     const errors: string[] = [];
     for (const file of Array.from(list)) {
       const extension = "." + file.name.split(".").pop()?.toLowerCase();
       if (extensions.length && !extensions.includes(extension)) {
-        errors.push(`${file.name} is not a supported audio file.`);
+        rejected.push(file.name);
       } else {
         accepted.push(file);
       }
     }
-    if (!accepted.length) {
-      if (errors.length) setUploadNotice({ message: errors.join(" "), error: true });
-      return;
-    }
+    setBadFiles(rejected);
+    if (!accepted.length) return;
 
     const transcriptionOnly = settings?.mode !== "transcribe" && caps?.diarization_available === false;
     let uploaded = 0;
@@ -120,60 +136,73 @@ export function MeetingActions({
       void submitFiles(event.dataTransfer.files);
     },
   };
+  const settingsButton = <button className="fb-btn is-primary" type="button" onClick={onOpenSettings}>Open Settings</button>;
+
   return (
     <section className="meeting-actions meeting-actions--meetings">
-        <div className="tnew__cards">
-          <section className="tnew__card" aria-labelledby="tnew-record">
-            <div>
-              <h3 id="tnew-record">Live Recording</h3>
-              <p>Live text, then a final transcript.</p>
-            </div>
+      <div className="tnew__cards">
+        <section className="tnew__card" aria-labelledby="tnew-record">
+          <div>
+            <h3 id="tnew-record">Live Recording</h3>
+            <p>Live text, then a final transcript.</p>
+          </div>
+          {recording ? liveCard : micBlocked && !micAlertClosed ? (
+            <Alert tone="error" title="Parello can’t hear you" actions={<>
+              <button className="fb-btn" type="button" onClick={() => setMicAlertClosed(true)}>Not now</button>
+              <button className="fb-btn is-primary" type="button" onClick={onOpenSystemSettings}>Open System Settings</button>
+            </>}>Microphone access is turned off for Parello.</Alert>
+          ) : (
             <div className="tnew__action">
-            <button
-              type="button"
-              className="tnew__record"
-              disabled={!liveAvailable || liveBlocked || recording || uploading || savingLanguage || !captureSources.length}
-              onClick={() => onRecord(captureSources)}
-            >
-              <span aria-hidden="true" />{recording ? "Recording…" : "Start recording"}
-            </button>
-            </div>
-            <div className="tnew__fields">
-              <div className="tfield"><span>Speech model</span><strong>{speechModel || shortModel(caps?.live.model) || "—"}</strong></div>
-              <LanguageSelect label="Recording language" value={settings?.live_language ?? settings?.language ?? "auto"}
-                               options={languages} recent={recent} disabled={!settings || savingLanguage}
-                               onChange={(code) => void saveLanguage({ live_language: code })} />
-              <label className="tfield">
-                <span>Audio source</span>
-                <select aria-label="Audio source" value={source} onChange={(event) => setSource(event.currentTarget.value)}>
-                  <option value="microphone">Microphone</option>
-                  <option value="system">System audio</option>
-                  <option value="both">Microphone + system</option>
-                </select>
-              </label>
-            </div>
-          </section>
-
-          <section className="tnew__card" aria-labelledby="tnew-file">
-            <div>
-              <h3 id="tnew-file">Import audio</h3>
-              <p>Transcribe an audio or video file.</p>
-            </div>
-            <div className={`tnew__drop${dragging ? " is-dragging" : ""}${uploadBlocked ? " is-disabled" : ""}`} {...dropHandlers}>
-              <button type="button" className="btn tnew__choose" disabled={uploadBlocked}
-                      onClick={() => picker.current?.click()}>
-                <UploadIcon size={16} />Choose file…
+              <button className="tnew__record" type="button"
+                      disabled={!liveAvailable || liveBlocked || uploading || savingLanguage} onClick={record}>
+                <span aria-hidden="true" />Start recording
               </button>
-              <span>{dragging ? "Drop to transcribe" : "or drop a file here"}</span>
             </div>
-            <div className="tnew__fields">
-              <div className="tfield"><span>Speech model</span><strong>{speechModel || shortModel(caps?.asr_model) || "—"}</strong></div>
-              <LanguageSelect label="Import language" value={settings?.language ?? "auto"}
-                              options={languages} recent={recent} disabled={!settings || savingLanguage}
-                              onChange={(code) => void saveLanguage({ language: code })} />
+          )}
+        </section>
+
+        <section className="tnew__card" aria-labelledby="tnew-file">
+          <div>
+            <h3 id="tnew-file">Import audio</h3>
+            <p>Transcribe an audio or video file.</p>
+          </div>
+          {/* aria-disabled, not disabled: a disabled button gets no drag events, and the web view would open the dropped file. */}
+          <button type="button" aria-disabled={uploadBlocked} {...dropHandlers}
+                  className={`tnew__drop${badFiles.length ? " is-invalid" : ""}${dragging ? " is-dragging" : ""}${uploadBlocked ? " is-disabled" : ""}`}
+                  onClick={() => { if (!uploadBlocked) picker.current?.click(); }}>
+            <svg aria-hidden="true" width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.8" strokeLinecap="round" strokeLinejoin="round"><path d="M12 16V4" /><path d="m7 9 5-5 5 5" /><path d="M5 20h14" /></svg>
+            <span>
+              {recording ? "Stop the recording to add a file"
+                : badFiles.length ? `“${badFiles[0]}”${badFiles.length > 1 ? ` and ${badFiles.length - 1} more` : ""} can’t be transcribed. Click to try another file`
+                  : "Click to upload or drop a file here"}
+            </span>
+          </button>
+          {badFiles.length > 0 && (
+            <div className="field-msg" role="alert" style={{ marginTop: -4 }}>
+              <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" aria-hidden="true"><circle cx="12" cy="12" r="9" /><path d="M12 7.5v5.5" /><path d="M12 16.5v.01" /></svg>
+              <span>Use an audio or video file, for example m4a, mp3, wav, mp4 or mov.</span>
             </div>
-          </section>
+          )}
+        </section>
+      </div>
+      <div className="tr-shared">
+        <div className="tr-shared__item">
+          <span>Speech model</span>
+          <strong>{speechModel || shortModel(caps?.asr_model) || "—"}</strong>
         </div>
+        <LanguageSelect value={settings?.live_language ?? settings?.language ?? "auto"} options={languages} recent={recent}
+                        disabled={!settings || savingLanguage || recording}
+                        onChange={(code) => void saveLanguage({ live_language: code, language: code })} />
+        <label className="tr-shared__item">
+          <span>Record from</span>
+          <select aria-label="Audio source" value={shownSource} disabled={recording}
+                  onChange={(event) => { setSource(event.currentTarget.value); setMicAlertClosed(false); }}>
+            <option value="microphone">Microphone</option>
+            <option value="system">System audio</option>
+            <option value="both">Microphone + system</option>
+          </select>
+        </label>
+      </div>
 
       <input
         ref={picker}
@@ -188,22 +217,20 @@ export function MeetingActions({
         }}
       />
 
-      {source !== "microphone" && (
+      {!recording && source !== "microphone" && (
         <p className="meeting-actions__source-note">System audio excludes Parello itself. macOS may ask for audio-capture permission.</p>
       )}
       {languageNotice && <p className="meeting-actions__status is-error" role="alert">{languageNotice}</p>}
-      {blocked && <div className="note err" role="alert">{blocked} <button type="button" onClick={onOpenSettings}>Open Settings</button></div>}
+      {blocked && <Alert tone="error" title="Transcription isn’t available" actions={settingsButton}>{blocked}</Alert>}
       {!blocked && liveNeedsPreparation && (
-        <div className="note err" role="alert">
-          The live transcript model is not ready on this Mac. Prepare it in Settings before recording. {" "}
-          <button type="button" onClick={onOpenSettings}>Open Settings</button>
-        </div>
+        <Alert tone="error" title="The live transcript model is not ready on this Mac." actions={settingsButton}>
+          Prepare it in Settings before recording.
+        </Alert>
       )}
       {!blocked && finalNeedsPreparation && (
-        <div className="note err" role="alert">
-          The final transcript model is not ready on this Mac. Prepare it in Settings before importing audio. {" "}
-          <button type="button" onClick={onOpenSettings}>Open Settings</button>
-        </div>
+        <Alert tone="error" title="The final transcript model is not ready on this Mac." actions={settingsButton}>
+          Prepare it in Settings before importing audio.
+        </Alert>
       )}
       {!recording && notice && <div className="note err" role="alert">{notice}</div>}
       {uploading && <p className="meeting-actions__status" role="status">Adding audio to Transcribe…</p>}

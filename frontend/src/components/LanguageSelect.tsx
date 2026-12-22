@@ -1,7 +1,6 @@
 import type { Language } from "../types";
 
 interface Props {
-  label: string;
   value: string;
   /** Languages the model supports, alphabetical. */
   options: Language[];
@@ -12,14 +11,14 @@ interface Props {
 }
 
 /** "Detect automatically", then Recently used, then every supported language. */
-export function LanguageSelect({ label, value, options, recent, onChange, disabled }: Props) {
+export function LanguageSelect({ value, options, recent, onChange, disabled }: Props) {
   const byCode = new Map(options.map((item) => [item.code, item]));
   const recents = recent.map((code) => byCode.get(code)).filter((item): item is Language => !!item);
   const others = options.filter((item) => !recents.includes(item));
   return (
-    <label className="tfield">
+    <label className="tr-shared__item">
       <span>Language</span>
-      <select aria-label={label} value={byCode.has(value) ? value : "auto"} disabled={disabled}
+      <select aria-label="Language" value={byCode.has(value) ? value : "auto"} disabled={disabled}
               onChange={(event) => onChange(event.currentTarget.value)}>
         <option value="auto">Detect automatically</option>
         {recents.length > 0 && (

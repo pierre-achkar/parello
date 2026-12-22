@@ -1,10 +1,9 @@
-/** The floating panel shown while a recording is running.
- *
- *  Rendered by `App` outside the view switch, so it stays up through
- *  navigation.
+/** A running recording: the card on Transcribe ("page"), and the panel that
+ *  floats over every other screen, which `App` renders outside the view switch.
  */
 
 import { useEffect, useLayoutEffect, useMemo, useRef, useState } from "react";
+import { createPortal } from "react-dom";
 
 import { ClockIcon, CopyIcon } from "../icons";
 import { fmtDur } from "../format";
@@ -54,13 +53,8 @@ export function toBubbles(segments: LiveSegment[]): Bubble[] {
   return bubbles;
 }
 
-/** Make the live page visibly provisional without changing copied or saved text. */
-function liveDraftDisplay(text: string): string {
-  return text.toLowerCase().replace(/[.,!?;:…]+/gu, "").replace(/\s+/gu, " ").trim();
-}
-
-/** No-speech warning. The alert is announced once; the ticking number is not re-announced. */
-function QuietBanner({ warning, onKeep, onStop }: { warning: QuietWarning; onKeep: () => void; onStop: () => void }) {
+/** No-speech warning at the bottom of the window. The ticking number is not announced again. */
+function QuietToast({ warning, onKeep, onStop }: { warning: QuietWarning; onKeep: () => void; onStop: () => void }) {
   const [now, setNow] = useState(Date.now());
   const { stopsAt } = warning;
   useEffect(() => {
@@ -70,25 +64,29 @@ function QuietBanner({ warning, onKeep, onStop }: { warning: QuietWarning; onKee
   }, [stopsAt]);
   const left = stopsAt === null ? 0 : Math.max(0, Math.ceil((stopsAt - now) / 1000));
   return (
-    <div className="live-reminder" role="alert">
-      <span>
-        No one has spoken for 2 minutes. Is the meeting over?{" "}
-        {stopsAt !== null && (
-          <>Recording stops in <span aria-live="off">{fmtDur(left)}</span> unless someone speaks.</>
-        )}
+    <div className="toast">
+      <span className="toast__dot" />
+      <span className="toast__text">
+        <b>No speech for 2 minutes.</b>{" "}
+        {stopsAt === null ? "Is the meeting over?"
+          : <>Recording stops in <span aria-live="off">{fmtDur(left)}</span>.</>}
       </span>
-      <span>
-        <button type="button" className="list-btn" onClick={onKeep}>Keep recording</button>{" "}
-        <button type="button" className="list-btn is-plain" onClick={onStop}>Stop now</button>
-      </span>
+      <button type="button" className="fb-btn" onClick={onStop}>Stop now</button>
+      <button type="button" className="fb-btn is-primary" onClick={onKeep}>Keep recording</button>
     </div>
   );
 }
 
+/** The height each meter bar reaches at full level. */
+const METER = Array.from({ length: 28 }, (_, index) => 0.45 + 0.55 * Math.abs(Math.sin(index * 1.9)));
+
 interface Props {
   live: LiveState;
-  speakerish: boolean;
+  /** Floating panel only: explains that speaker labels come after the recording. */
+  speakerish?: boolean;
   onStop: () => void;
+  onPause: () => void;
+  onResume: () => void;
   variant?: "floating" | "page";
   /** A short, dismissible reminder to tell participants; never delays the recording. */
   reminder?: boolean;
@@ -98,10 +96,12 @@ interface Props {
   onKeep?: () => void;
 }
 
-export function LivePanel({ live, speakerish, onStop, variant = "floating", reminder, onDismissReminder, quiet, onKeep }: Props) {
+export function LivePanel({ live, speakerish, onStop, onPause, onResume, variant = "floating", reminder, onDismissReminder, quiet, onKeep }: Props) {
   const [now, setNow] = useState(Date.now());
   const [windowRange, setWindowRange] = useState({ start: 0, end: INITIAL_WINDOW_SIZE });
   const [followingLive, setFollowingLive] = useState(true);
+  // The card shows three lines until the user asks for the earlier ones.
+  const [expanded, setExpanded] = useState(false);
   const followingLiveRef = useRef(true);
   const bodyRef = useRef<HTMLDivElement | null>(null);
   const scrollRestore = useRef<{ height: number; top: number } | null>(null);
@@ -141,7 +141,7 @@ export function LivePanel({ live, speakerish, onStop, variant = "floating", remi
     } else if (followingLiveRef.current) {
       body.scrollTop = body.scrollHeight;
     }
-  }, [windowRange.start, windowRange.end, live.segmentRevision, bubbles.length]);
+  }, [windowRange.start, windowRange.end, live.segmentRevision, bubbles.length, expanded]);
 
   const elapsed = elapsedSeconds(live, now);
 
@@ -184,98 +184,124 @@ export function LivePanel({ live, speakerish, onStop, variant = "floating", remi
   };
 
   const visibleBubbles = bubbles.slice(-MAX_WINDOW_SIZE);
-  const lagStatus = live.lagSeconds !== null && live.lagSeconds > 1
-    ? `Catching up · ${live.lagSeconds.toFixed(1)} s behind`
-    : live.transcriptionReady ? "Live transcription" : "Starting live transcription…";
+  const catchingUp = live.lagSeconds !== null && live.lagSeconds > 1
+    ? `Catching up · ${live.lagSeconds.toFixed(1)} s behind` : null;
+  const paused = live.pausedAt !== null;
+
+  const consent = reminder && (
+    <div className="live-reminder" role="status">
+      <span>Tell participants you're recording.</span>
+      <button type="button" className="list-btn is-plain" onClick={onDismissReminder}>Dismiss</button>
+    </div>
+  );
+  // Always mounted, so a warning that appears is announced; in the body, so an open dialog cannot cover it.
+  const quietSlot = createPortal(
+    <div className="toast-slot" role="status">
+      {quiet && !live.stopping && onKeep && <QuietToast warning={quiet} onKeep={onKeep} onStop={onStop} />}
+    </div>, document.body,
+  );
+  const buttons = (
+    <>
+      <button className="list-btn" type="button" disabled={!live.ready} onClick={paused ? onResume : onPause}>
+        <svg aria-hidden="true" width="14" height="14" viewBox="0 0 24 24" fill="currentColor">
+          {paused ? <path d="M8 5v14l11-7z" />
+            : <><rect x="6" y="5" width="4" height="14" rx="1" /><rect x="14" y="5" width="4" height="14" rx="1" /></>}
+        </svg>
+        {paused ? "Resume" : "Pause"}
+      </button>
+      <button className="rec-stop" type="button" disabled={!live.ready} onClick={onStop}>
+        <svg aria-hidden="true" width="12" height="12" viewBox="0 0 24 24" fill="currentColor"><rect x="5" y="5" width="14" height="14" rx="2" /></svg>
+        {live.stopping ? "Stopping…" : "Stop and transcribe"}
+      </button>
+    </>
+  );
+  const older = windowRange.start > 0 && (
+    <button className="lp-older" type="button" onClick={showEarlier}>Show earlier transcript</button>
+  );
+
+  if (variant === "page") {
+    const lines = expanded ? visibleBubbles : visibleBubbles.slice(-3);
+    const text = lines.map((bubble, index) => (
+      <p key={bubble.id} className={index === lines.length - 1 ? "is-current" : undefined}>{bubble.text}</p>
+    ));
+    const loudness = Math.min(1, Math.max(0, ...Object.values(live.levels)) * 4);
+    return (
+      <div className={`rec-live${paused ? " is-paused" : ""}`}>
+        <div className="rec-live__top">
+          <span className="rec-live__dot" aria-hidden="true" />
+          <span className="rec-live__state">
+            {live.stopping ? "Saving the recording…" : paused ? "Paused" : live.ready ? "Recording" : "Starting…"}
+          </span>
+          <span className="rec-live__time">{fmtDur(elapsed).padStart(5, "0")}</span>
+        </div>
+        {consent}
+        <div className="rec-live__meter" aria-hidden="true">
+          {METER.map((height, index) => (
+            <i key={index} style={{ transform: `scaleY(${Math.max(0.08, loudness * height)})` }} />
+          ))}
+        </div>
+        {expanded ? (
+          <div className="rec-live__text is-full" ref={bodyRef} onScroll={onTranscriptScroll}
+               role="region" aria-label="Live transcript" tabIndex={0}>
+            {older}
+            {text}
+          </div>
+        ) : <div className="rec-live__text" aria-live="polite">{text}</div>}
+        {/* Outside the scroller: scrolling to the end must not move or remove it. */}
+        {(expanded || bubbles.length > 3 || windowRange.start > 0) && (
+          <button className="rec-live__more" type="button"
+                  onClick={() => { if (expanded) returnToLive(); setExpanded(!expanded); }}>
+            {expanded ? "Return to live" : "Show earlier transcript"}
+          </button>
+        )}
+        <div className="rec-live__note" role="status">
+          {live.notice || (live.stopping ? null : catchingUp ?? (live.transcriptionReady ? null : "Starting live transcription…"))}
+        </div>
+        <div className="rec-live__btns">{buttons}</div>
+        {quietSlot}
+      </div>
+    );
+  }
 
   return (
-    <div className={`live-panel${variant === "page" ? " live-panel--page" : ""}`}>
-      {reminder && (
-        <div className="live-reminder" role="status">
-          <span>Tell participants you're recording.</span>
-          <button type="button" className="list-btn is-plain" onClick={onDismissReminder}>Dismiss</button>
+    <div className="live-panel">
+      {consent}
+      {quietSlot}
+      <div className="lp-title">{paused ? "Paused" : "Live recording"}</div>
+      <div className="lp-meta">
+        <span className="clock"><ClockIcon /><b>{fmtDur(elapsed) || "0:00"}</b></span>
+        <div className="level-list" aria-label="Audio source levels">
+          {Object.entries(live.sourceLabels).map(([source, label]) => (
+            <div className="source-level" key={source} aria-label={`${label} level`}>
+              <span>{label === "Microphone" ? "Mic" : label}</span>
+              <div className="level"><i style={{ width: `${Math.min(100, Math.round((live.levels[source] || 0) * 400))}%` }} /></div>
+            </div>
+          ))}
         </div>
-      )}
-      {quiet && !live.stopping && onKeep && <QuietBanner warning={quiet} onKeep={onKeep} onStop={onStop} />}
-      {variant === "page" ? (
-        <>
-          <div className="live-page-head">
-            <div className="live-page-status">
-              <span className="live-mark" aria-hidden="true"><i /><i /><i /><i /></span>
-              <div><strong>{fmtDur(elapsed) || "0:00"}</strong>
-                <span>{live.stopping ? "Saving the recording…" : "Recording. Audio is saved as you go."}</span>
-              </div>
-            </div>
-            <button className="lp-stop" onClick={onStop} disabled={!live.ready}>
-              <span className="sq" />{live.stopping ? "Stopping…" : "Stop"}
-            </button>
-          </div>
-          <div className="live-page-label">
-            <strong>Live draft</strong>
-            <p>{live.stopping ? "Refining the transcript…" : "Parello refines this into the final transcript after you stop."}</p>
-          </div>
-          <div className="live-page-statusline" role="status" aria-live="polite">
-            {live.stopping ? "Refining the transcript…" : live.notice || lagStatus}
-          </div>
-          <div className="lp-body live-page-body" ref={bodyRef} onScroll={onTranscriptScroll} aria-label="Live transcript">
-            {windowRange.start > 0 && (
-              <button className="lp-older" type="button" onClick={showEarlier}>Show earlier transcript</button>
-            )}
-            {visibleBubbles.length === 0 ? (
-              <span className="placeholder">Listening…</span>
-            ) : visibleBubbles.map((bubble) => (
-              <p key={bubble.id} className={`live-page-line${bubble.provisional ? " draft" : ""}`}>
-                {liveDraftDisplay(bubble.text)}
-              </p>
-            ))}
-            {!followingLive && <button type="button" className="lp-return" onClick={returnToLive}>Return to live</button>}
-          </div>
-        </>
-      ) : (
-        <>
-          <div className="lp-title">Live recording</div>
-          <div className="lp-meta">
-            <span className="clock"><ClockIcon /><b>{fmtDur(elapsed) || "0:00"}</b></span>
-            <div className="level-list" aria-label="Audio source levels">
-              {Object.entries(live.sourceLabels).map(([source, label]) => (
-                <div className="source-level" key={source} aria-label={`${label} level`}>
-                  <span>{label === "Microphone" ? "Mic" : label}</span>
-                  <div className="level"><i style={{ width: `${Math.min(100, Math.round((live.levels[source] || 0) * 400))}%` }} /></div>
-                </div>
-              ))}
-            </div>
-            <button className="lp-icon" title="Copy the transcript so far" onClick={copy}>
-              <CopyIcon />
-            </button>
-          </div>
-          <div className="lp-notice">
-            When you stop, Parello re-transcribes this with the full model
-            {speakerish
-              ? ". Speaker labels are added after recording as estimates; live speaker labels are not available yet."
-              : "."}
-          </div>
-          {live.modelTag && <div className="lp-model">{live.modelTag}</div>}
-          <div className="lp-status" role="status" aria-live="polite">
-            {live.notice || lagStatus}
-          </div>
-          <div className="lp-body" ref={bodyRef} onScroll={onTranscriptScroll} aria-label="Live transcript">
-            {windowRange.start > 0 && (
-              <button className="lp-older" type="button" onClick={showEarlier}>Show earlier transcript</button>
-            )}
-            {visibleBubbles.length === 0 ? (
-              <span className="placeholder">Listening…</span>
-            ) : visibleBubbles.map((bubble) => (
-              <div key={bubble.id} className={`bub${bubble.provisional ? " draft" : ""}`}>{bubble.text}</div>
-            ))}
-          </div>
-          <div className="lp-foot">
-            {!followingLive && <button type="button" className="lp-return" onClick={returnToLive}>Return to live</button>}
-            <button className="lp-stop" onClick={onStop} disabled={!live.ready}>
-              <span className="sq" />{live.stopping ? "Stopping…" : "Stop"}
-            </button>
-          </div>
-        </>
-      )}
+        <button className="lp-icon" title="Copy the transcript so far" onClick={copy}>
+          <CopyIcon />
+        </button>
+      </div>
+      <div className="lp-notice">
+        When you stop, Parello re-transcribes this with the full model
+        {speakerish
+          ? ". Speaker labels are added after recording as estimates; live speaker labels are not available yet."
+          : "."}
+      </div>
+      {live.modelTag && <div className="lp-model">{live.modelTag}</div>}
+      <div className="lp-status" role="status" aria-live="polite">
+        {live.notice || catchingUp || (live.transcriptionReady ? "Live transcription" : "Starting live transcription…")}
+      </div>
+      <div className="lp-body" ref={bodyRef} onScroll={onTranscriptScroll} aria-label="Live transcript">
+        {older}
+        {visibleBubbles.length === 0 ? (
+          <span className="placeholder">{paused ? "Nothing is being recorded." : "Listening…"}</span>
+        ) : visibleBubbles.map((bubble) => (
+          <div key={bubble.id} className={`bub${bubble.provisional ? " draft" : ""}`}>{bubble.text}</div>
+        ))}
+      </div>
+      {!followingLive && <button type="button" className="lp-return" onClick={returnToLive}>Return to live</button>}
+      <div className="lp-foot rec-live__btns">{buttons}</div>
     </div>
   );
 }

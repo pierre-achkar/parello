@@ -227,7 +227,7 @@ export default function App() {
     openJob(job.id);
   }, [refresh, openJob]);
   const onLiveInterrupted = useCallback(() => setRecoveryRefresh((value) => value + 1), []);
-  const { live, start, stop } = useLiveSession(onLiveJob, onLiveInterrupted);
+  const { live, start, stop, pause, resume } = useLiveSession(onLiveJob, onLiveInterrupted);
   const recordMeeting = useCallback((sources: MeetingAudioSource[]) => {
     rememberMeetingSources(sources);
     void start({
@@ -312,6 +312,9 @@ export default function App() {
                 recording={live.active}
                 live={live}
                 onStop={stop}
+                onPause={pause}
+                onResume={resume}
+                microphoneDenied={permissions?.microphone === "denied" || permissions?.microphone === "restricted"}
                 reminder={showReminder}
                 onDismissReminder={dismissReminder}
                 quiet={quiet}
@@ -320,9 +323,10 @@ export default function App() {
                 speechModel={speech.option?.label}
                 onOpenJob={openJob}
                 onRefreshJobs={refresh}
-                onRetryJobs={() => { void refresh(); }}
+                onRetryJobs={refresh}
                 onRecord={recordMeeting}
-                onOpenSettings={() => setView("settings")}
+                onOpenSettings={() => openSettings("models")}
+                onOpenSystemSettings={() => { void nativeBridge.openSettings("microphone").catch(() => {}); }}
                 onSettingsChange={setSettings}
               />
             )}
@@ -435,7 +439,7 @@ export default function App() {
 
       {live.active && pageRoute.view !== "meetings" && <LivePanel live={live}
         speakerish={!!settings && settings.mode !== "transcribe" && caps?.diarization_available === true}
-        onStop={stop} reminder={showReminder} onDismissReminder={dismissReminder} quiet={quiet} onKeep={keepRecording} />}
+        onStop={stop} onPause={pause} onResume={resume} reminder={showReminder} onDismissReminder={dismissReminder} quiet={quiet} onKeep={keepRecording} />}
       <BriefStatusBar jobs={generatingBriefs} onOpen={openJob} />
       <Toasts />
     </>

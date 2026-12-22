@@ -2,7 +2,7 @@
 import { useEffect, useRef, useState } from "react";
 
 import type { DictationHistoryItem } from "../dictation/types";
-import { dayLabel, durationLabel, recency, RECENCY_LABEL, type Recency } from "../format";
+import { RECENCY_LABEL, dayLabel, durationLabel, olderDate, recency, type Recency } from "../format";
 import { CheckIcon, CopyIcon, MicIcon, SearchIcon, TrashIcon } from "../icons";
 import { CopyButton, DictationSheet, isCleaned, languageName, useCopy } from "./DictationSheet";
 import { deletePending, deleteWithUndo, ignoreRepeat, toast, useHiddenIds } from "./ui/Toast";
@@ -29,10 +29,6 @@ interface Props {
 
 const clock = new Intl.DateTimeFormat(undefined, { hour: "numeric", minute: "2-digit" });
 const savedText = (item: DictationHistoryItem) => item.final_text || item.raw_text;
-/** The prototype's "18 Dec", with the year when it is another one. */
-const olderDate = (time: number) => new Intl.DateTimeFormat("en-GB", {
-  day: "numeric", month: "short", year: new Date(time).getFullYear() === new Date().getFullYear() ? undefined : "numeric",
-}).format(time);
 const fail = (reason: unknown, fallback: string) => toast(reason instanceof Error ? reason.message : fallback, true);
 
 function Row({ item, open, retrying, onOpen, onRetry, onDelete }: {

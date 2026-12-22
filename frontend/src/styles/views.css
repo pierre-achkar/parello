@@ -180,7 +180,6 @@
   .reader-actions .find-wrap input { height: 34px; background: var(--white); }
   .reader-player { position: sticky; bottom: 0; z-index: 3; margin: 8px 0 18px; padding: 10px 0 4px;
     border-top: 1px solid var(--line-soft); background: var(--bg); }
-  .reader-player audio { display: block; width: 100%; margin: 0 0 8px; border-radius: var(--radius-sm); height: 36px; }
   .speaker-ribbon { position: relative; height: 12px; margin: 0 5px; overflow: hidden; border-radius: var(--radius-pill);
     background: var(--line-soft); cursor: pointer; touch-action: manipulation; }
   .speaker-ribbon:focus-visible { outline: 2px solid var(--focus); outline-offset: 3px; }
@@ -199,14 +198,12 @@
     transform: translateX(-1px); pointer-events: none; }
   .reader-player-times { display: flex; justify-content: space-between; margin: 4px 4px 0; color: var(--muted);
     font: 10.5px var(--mono); }
-  .transcript-version-toggle { width: fit-content; margin: -4px 0 14px; }
   .reader-draft-loading { margin: 0 0 12px; color: var(--muted); font-size: 12px; }
   .spk { display: flex; flex-wrap: wrap; gap: 6px; align-items: center; margin-bottom: 16px; }
   .spk .who { border: 1px solid var(--line); border-radius: var(--radius-pill); padding: 4px 13px;
               font-size: 12.5px; cursor: pointer; background: var(--white);
               transition: border-color .15s ease, color .15s ease, background-color .15s ease; }
   .spk .who:hover { border-color: var(--accent); color: var(--flow-accent-text); background: var(--accent-soft); }
-  .spk input { width: 130px; padding: 4px 12px; border-radius: var(--radius-pill); font-size: 12.5px; }
   .spk .lbl { color: var(--muted); font-size: 12px; margin-right: 2px; }
 
   .files { display: flex; flex-wrap: wrap; gap: 6px; margin-bottom: 20px; }
@@ -231,7 +228,6 @@
         border-left: 2px solid transparent; transition: background-color .12s ease; }
   .ln:hover { background: var(--line-soft); }
   .ln:focus-visible { outline: 2px solid var(--focus); outline-offset: -2px; }
-  .ln.on { background: var(--playing); border-left-color: var(--accent); }
   .ln .t { color: var(--muted); font-family: var(--mono); font-size: 11.5px; padding-top: 2px;
            flex-shrink: 0; min-width: 46px; }
   .ln button.t { background: none; border: 0; text-align: left; cursor: pointer; align-self: flex-start; }
@@ -240,15 +236,7 @@
   .ln button.who { background: none; border: 0; padding: 0; font: inherit; font-weight: 600; cursor: pointer; }
   .ln button.who:hover, .ln button.who:focus-visible { text-decoration: underline; }
   .line-speaker { position: relative; flex-shrink: 0; }
-  .line-speaker-menu { position: absolute; z-index: 5; top: 100%; left: 0; display: flex; flex-direction: column;
-    min-width: 160px; padding: 5px; background: var(--white); border: 1px solid var(--line);
-    border-radius: var(--radius-sm); box-shadow: var(--shadow-sm); }
-  .line-speaker-menu button { background: none; border: 0; padding: 8px 9px; text-align: left; font: inherit;
-    font-size: 12px; font-weight: 400; color: var(--ink); cursor: pointer; border-radius: 5px; }
-  .line-speaker-menu button:hover, .line-speaker-menu button:focus-visible { background: var(--inset); }
   .ln .tx { flex: 1; }
-  .ln.hidden { display: none; }
-  mark { background: var(--mark); color: inherit; padding: 0 2px; border-radius: 3px; }
 
   .waiting { display: flex; align-items: center; gap: 12px; padding: 30px 4px; color: var(--muted); font-size: 13.5px; }
   .spinner { width: 16px; height: 16px; border-radius: 50%; border: 2px solid var(--line);

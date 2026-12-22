@@ -355,6 +355,7 @@ export default function App() {
               <Reader jobId={pageRoute.job} jobs={jobs}
                 speakerPackReady={speech.speakers?.status === "ready"}
                 speakerPackMissing={speech.speakers?.status === "missing"}
+                      polishModel={dictationPreferences?.local_model}
                       briefTemplate={settings?.brief_template}
                       openBrief={briefReturn === pageRoute.job}
                       onManageTemplates={() => openTemplates(pageRoute.job)}

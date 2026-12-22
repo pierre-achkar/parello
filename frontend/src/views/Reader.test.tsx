@@ -1,9 +1,11 @@
 import { cleanup, fireEvent, render, screen, waitFor, within } from "@testing-library/react";
+import userEvent from "@testing-library/user-event";
 import { afterEach, expect, it, vi } from "vitest";
 
 import { api } from "../api";
 import { nativeBridge } from "../dictation/nativeBridge";
-import type { Brief, Job } from "../types";
+import { Toasts } from "../components/ui/Toast";
+import type { Brief, Job, Transcript } from "../types";
 import { Reader, relatedVersions } from "./Reader";
 
 vi.mock("../api", () => ({
@@ -568,6 +570,11 @@ it("disables version selection when no navigation callback is available", async 
   expect(await screen.findByRole("combobox", { name: "Transcript version" })).toHaveProperty("disabled", true);
 });
 
+async function openSearch() {
+  fireEvent.click(await screen.findByRole("button", { name: "Find in transcript" }));
+  return screen.getByRole("searchbox", { name: "Find in transcript" });
+}
+
 it("searches Unicode and seeks to absolute timestamps with click and keyboard", async () => {
   const job = makeReaderJob();
   vi.mocked(api.getJob).mockResolvedValue(job);
@@ -577,13 +584,13 @@ it("searches Unicode and seeks to absolute timestamps with click and keyboard", 
   ] });
   const view = render(<Reader jobId={job.id} jobs={[job]}
     onBack={vi.fn()} onRefresh={vi.fn()} />);
-  const search = await screen.findByPlaceholderText(/find in transcript/i);
+  const search = await openSearch();
   fireEvent.change(search, { target: { value: "Grüße" } });
 
   const matchingLine = view.container.querySelector('.ln[data-i="0"]') as HTMLElement;
-  const hiddenLine = view.container.querySelector('.ln[data-i="1"]') as HTMLElement;
-  expect(matchingLine.className).not.toContain("hidden");
-  expect(hiddenLine.className).toContain("hidden");
+  const otherLine = view.container.querySelector('.ln[data-i="1"]') as HTMLElement;
+  expect(matchingLine.className).not.toContain("is-dim");
+  expect(otherLine.className).toContain("is-dim");
   const audio = view.container.querySelector("audio") as HTMLAudioElement;
   vi.spyOn(HTMLMediaElement.prototype, "play").mockResolvedValue(undefined);
 
@@ -591,7 +598,7 @@ it("searches Unicode and seeks to absolute timestamps with click and keyboard", 
   expect(audio.currentTime).toBeCloseTo(3661.25);
 
   // A native <button>: Enter and Space activate it as a click in the web view.
-  const seekButton = screen.getByRole("button", { name: /seek to .*nicht 13, sondern 30 grüße/i });
+  const seekButton = screen.getByRole("button", { name: "Seek to 1:01:01" });
   expect(seekButton.tagName).toBe("BUTTON");
   audio.currentTime = 0;
   fireEvent.click(seekButton);
@@ -678,7 +685,7 @@ it("puts transcript tabs, search and Open in Finder in the reader toolbar", asyn
     onBack={vi.fn()} onRefresh={vi.fn()} />);
 
   const toolbar = await screen.findByRole("group", { name: "Transcript tools" });
-  expect(screen.getByRole("searchbox", { name: "Find in transcript" })).toBeTruthy();
+  expect(screen.getByRole("button", { name: "Find in transcript" })).toBeTruthy();
   expect(within(toolbar).getByRole("button", { name: "Open in Finder" })).toBeTruthy();
   expect(toolbar.querySelector(".reader-export")).toBeNull();
   expect(view.container.querySelector("a[download]")).toBeNull();
@@ -703,7 +710,7 @@ it("keeps Open in Finder in the toolbar and keeps audio and search across tabs",
   expect(toolbar.querySelector(".reader-export")).toBeNull();
   expect(screen.getByRole("heading", { name: "Transcript" })).toBeTruthy();
   const audio = view.container.querySelector("audio");
-  fireEvent.change(screen.getByRole("searchbox", { name: "Find in transcript" }), { target: { value: "line" } });
+  fireEvent.change(await openSearch(), { target: { value: "line" } });
 
   const briefTab = screen.getByRole("button", { name: "Brief" });
   briefTab.focus();
@@ -733,7 +740,7 @@ it("shows speaker rename failures inline and keeps the editor usable", async () 
   render(<Reader jobId={job.id} jobs={[job]}
     onBack={vi.fn()} onRefresh={vi.fn()} />);
   fireEvent.click(await screen.findByRole("button", { name: "Speaker 1" }));
-  const editor = screen.getByRole("textbox", { name: "Rename Speaker 1" });
+  const editor = screen.getByRole("textbox", { name: "Speaker name" });
   fireEvent.change(editor, { target: { value: "Jörg" } });
   fireEvent.keyDown(editor, { key: "Enter" });
 
@@ -851,7 +858,7 @@ it("refreshes brief staleness after a speaker rename while the brief tab is open
   fireEvent.click(await screen.findByRole("button", { name: "Brief" }));
   expect(await screen.findByText("Current brief")).toBeTruthy();
   fireEvent.click(screen.getByRole("button", { name: "Speaker 1" }));
-  const editor = screen.getByRole("textbox", { name: "Rename Speaker 1" });
+  const editor = screen.getByRole("textbox", { name: "Speaker name" });
   fireEvent.change(editor, { target: { value: "Jörg" } });
   fireEvent.keyDown(editor, { key: "Enter" });
 
@@ -878,7 +885,7 @@ async function renderSpeakerReader(edits = false) {
 
 function typeNewName(from: string, to: string) {
   fireEvent.click(screen.getByRole("button", { name: from }));
-  const editor = screen.getByRole("textbox", { name: `Rename ${from}` });
+  const editor = screen.getByRole("textbox", { name: "Speaker name" });
   fireEvent.change(editor, { target: { value: to } });
   fireEvent.keyDown(editor, { key: "Enter" });
 }
@@ -886,17 +893,23 @@ function typeNewName(from: string, to: string) {
 it("asks before merging a speaker into another and merges on confirm", async () => {
   const job = await renderSpeakerReader();
   vi.mocked(api.renameSpeakers).mockResolvedValue({ ok: true, speakers: ["Speaker 2"] });
-  const confirm = vi.spyOn(window, "confirm").mockReturnValue(true);
+  vi.mocked(api.transcript).mockResolvedValue({ kind: "diarized", speakers: ["Speaker 2"], speaker_edits: true,
+    lines: speakerTranscript().lines.map((line) => ({ ...line, speaker: "Speaker 2" })) });
   typeNewName("Speaker 1", "Speaker 2");
+  const dialog = screen.getByRole("dialog", { name: "Merge Speaker 1 into Speaker 2?" });
+  expect(dialog.textContent).toContain("Their lines will be combined. You can undo this with Reset speakers.");
+  expect(api.renameSpeakers).not.toHaveBeenCalled();
+  fireEvent.click(within(dialog).getByRole("button", { name: "Merge" }));
   await waitFor(() => expect(api.renameSpeakers).toHaveBeenCalledWith(job.id, { "Speaker 1": "Speaker 2" }, true));
-  expect(confirm.mock.calls[0][0]).toMatch(/Merge Speaker 1 into Speaker 2\?/);
+  await waitFor(() => expect(screen.queryByRole("dialog")).toBeNull());
+  expect(document.activeElement?.classList.contains("who")).toBe(true);
 });
 
 it("changes nothing when the merge is cancelled", async () => {
   await renderSpeakerReader();
-  vi.spyOn(window, "confirm").mockReturnValue(false);
   typeNewName("Speaker 1", "Speaker 2");
-  await Promise.resolve();
+  fireEvent.click(screen.getByRole("button", { name: "Cancel" }));
+  expect(screen.queryByRole("dialog")).toBeNull();
   expect(api.renameSpeakers).not.toHaveBeenCalled();
 });
 
@@ -910,23 +923,28 @@ it("renames without merge flag when the name is new", async () => {
 it("moves one line to another speaker without seeking", async () => {
   const job = await renderSpeakerReader();
   vi.mocked(api.setLineSpeaker).mockResolvedValue({ ok: true, speakers: ["Speaker 1", "Speaker 2"] });
+  const play = vi.spyOn(HTMLMediaElement.prototype, "play").mockResolvedValue(undefined);
   // Clicking anywhere else closes the menu without changing the speaker.
   fireEvent.click(screen.getAllByRole("button", { name: "Change speaker for this line" })[0]);
-  expect(screen.getByRole("menu", { name: "Speakers" })).toBeTruthy();
-  fireEvent.pointerDown(document.body);
-  expect(screen.queryByRole("menu", { name: "Speakers" })).toBeNull();
+  expect(screen.getByRole("menu").textContent).toContain("Who said this?");
+  fireEvent.click(document.querySelector(".rt-scrim")!);
+  expect(screen.queryByRole("menu")).toBeNull();
 
   fireEvent.click(screen.getAllByRole("button", { name: "Change speaker for this line" })[0]);
-  fireEvent.click(screen.getByRole("menuitem", { name: "Speaker 2" }));
+  fireEvent.click(screen.getByRole("menuitemradio", { name: "Speaker 2" }));
   await waitFor(() => expect(api.setLineSpeaker).toHaveBeenCalledWith(job.id, 0, "Speaker 2"));
+  expect(play).not.toHaveBeenCalled();
 });
 
 it("offers a new speaker for a line", async () => {
   const job = await renderSpeakerReader();
   vi.mocked(api.setLineSpeaker).mockResolvedValue({ ok: true, speakers: [] });
-  vi.spyOn(window, "prompt").mockReturnValue(" Maya ");
   fireEvent.click(screen.getAllByRole("button", { name: "Change speaker for this line" })[1]);
   fireEvent.click(screen.getByRole("menuitem", { name: "New speaker…" }));
+  const field = screen.getByRole("textbox", { name: "Name for the new speaker" });
+  expect(document.activeElement).toBe(field);
+  fireEvent.change(field, { target: { value: " Maya " } });
+  fireEvent.keyDown(field, { key: "Enter" });
   await waitFor(() => expect(api.setLineSpeaker).toHaveBeenCalledWith(job.id, 1, "Maya"));
 });
 
@@ -936,13 +954,14 @@ it("shows Reset speakers only after edits and confirms before resetting", async 
   cleanup();
   const job = await renderSpeakerReader(true);
   vi.mocked(api.resetSpeakers).mockResolvedValue({ ok: true, speakers: [] });
-  const confirm = vi.spyOn(window, "confirm").mockReturnValueOnce(false).mockReturnValueOnce(true);
   fireEvent.click(screen.getByRole("button", { name: "Reset speakers" }));
-  await Promise.resolve();
+  fireEvent.click(screen.getByRole("button", { name: "Cancel" }));
   expect(api.resetSpeakers).not.toHaveBeenCalled();
   fireEvent.click(screen.getByRole("button", { name: "Reset speakers" }));
+  expect(screen.getByRole("dialog").textContent)
+    .toContain("Reset all speaker names and changes to what Parello first detected?");
+  fireEvent.click(screen.getByRole("button", { name: "Reset" }));
   await waitFor(() => expect(api.resetSpeakers).toHaveBeenCalledWith(job.id));
-  expect(confirm).toHaveBeenCalledTimes(2);
 });
 
 it("keeps speaker color slots through renames, merges and new speakers", async () => {
@@ -1041,7 +1060,7 @@ it("colours line names and chips with the ribbon's slots, stable through a renam
   expect(slotOf(screen.getByRole("button", { name: "Ben" }))).toBe("1");
 
   fireEvent.click(chip);
-  const editor = screen.getByRole("textbox", { name: "Rename Ann" });
+  const editor = screen.getByRole("textbox", { name: "Speaker name" });
   fireEvent.change(editor, { target: { value: "Jörg" } });
   fireEvent.keyDown(editor, { key: "Enter" });
 
@@ -1138,7 +1157,7 @@ it("shows Polishing from the polled job flag and disables the button", async () 
   expect(screen.getByRole("status").textContent).toMatch(/Polishing/);
 });
 
-it("adds the Original and Polished toggle after success and keeps the selected version", async () => {
+it("shows the polished version after success and keeps the original in the picker", async () => {
   const job = makeReaderJob({ origin: "upload" });
   vi.mocked(api.getJob).mockResolvedValue(job);
   mockPolish(null);
@@ -1147,12 +1166,12 @@ it("adds the Original and Polished toggle after success and keeps the selected v
 
   fireEvent.click(await screen.findByRole("button", { name: "Polish transcript" }));
   const polished = await screen.findByRole("button", { name: "Polished" });
+  expect(polished.getAttribute("aria-pressed")).toBe("true");
+  expect(screen.getByText("Hello there.")).toBeTruthy();
+  expect(document.querySelector(".reader-state strong")?.textContent).toBe("Polished");
+  fireEvent.click(screen.getByRole("button", { name: "Original" }));
   expect(screen.getByText("um hello there")).toBeTruthy();
-  expect(screen.getByRole("button", { name: "Original" }).getAttribute("aria-pressed")).toBe("true");
-  expect(screen.getByLabelText("Transcript state").textContent).toContain("Original");
-  fireEvent.click(polished);
-  expect(await screen.findByText("Hello there.")).toBeTruthy();
-  expect(screen.getByLabelText("Transcript state").textContent).toContain("Polished");
+  expect(document.querySelector(".reader-state strong")?.textContent).toBe("Original");
 });
 
 it("keeps the original visible and shows the error when polishing fails", async () => {
@@ -1287,4 +1306,242 @@ it("says why a transcript has no speaker labels while the download is missing", 
 
   view.rerender(<Reader jobId={job.id} jobs={[job]} onBack={vi.fn()} onRefresh={vi.fn()} />);
   expect(screen.queryByText(/Download speaker labels from Home/)).toBeNull();
+});
+
+const budgetLines = ["The budget is fine.", "Next topic.", "Budget again."];
+const names = ["Ann", "Bob", "Cem"];
+
+function threeSpeakers(texts = names.map((name) => `Line by ${name}`), speakers = names): Transcript {
+  return { kind: "diarized", speakers: [...new Set(speakers)], lines: texts.map((text, index) => (
+    { start: index * 10, end: index * 10 + 9, speaker: speakers[index], text, index })) };
+}
+
+/** Renders job-1; `rerender` stands for the regular job refresh. */
+async function openReader(script: Transcript, overrides: Partial<Job> = {}) {
+  const job = makeReaderJob({ id: "job-1", origin: "upload", speakers: script.speakers, ...overrides });
+  vi.mocked(api.getJob).mockResolvedValue(job);
+  vi.mocked(api.transcript).mockResolvedValue(script);
+  const onRefresh = vi.fn();
+  const element = (next: Job) => <><Reader jobId="job-1" jobs={[next]} onBack={vi.fn()} onRefresh={onRefresh} /><Toasts /></>;
+  const view = render(element(job));
+  await screen.findByText(script.lines[0].text);
+  return { user: userEvent.setup(), refresh: () => view.rerender(element({ ...job, elapsed: job.elapsed + 1 })) };
+}
+
+it("lists every speaker in the filter and shows only the chosen one", async () => {
+  const { user } = await openReader(threeSpeakers());
+  await user.click(screen.getByRole("button", { name: "Filter by speaker" }));
+  expect(screen.getAllByRole("menuitemradio").map((i) => i.textContent)).toEqual(["All speakers", "Ann", "Bob", "Cem"]);
+  await user.click(screen.getByRole("menuitemradio", { name: "Cem" }));
+  expect(screen.getByText("Line by Cem")).toBeTruthy();
+  expect(screen.queryByText("Line by Ann")).toBeNull();
+  await user.click(screen.getByRole("button", { name: "Show all" }));
+  expect(screen.getByText("Line by Ann")).toBeTruthy();
+});
+
+it("opens the filter by keyboard, closes it with Esc or outside, and gives the focus back", async () => {
+  const { user } = await openReader(threeSpeakers());
+  const button = screen.getByRole("button", { name: "Filter by speaker" });
+  button.focus();
+  await user.keyboard("{Enter}");
+  expect(document.activeElement).toBe(screen.getByRole("menuitemradio", { name: "All speakers" }));
+  await user.keyboard("{ArrowDown}{ArrowDown}");
+  expect(document.activeElement?.textContent).toBe("Bob");
+  await user.keyboard("{Escape}");
+  expect(screen.queryByRole("menu")).toBeNull();
+  expect(document.activeElement).toBe(button);
+  await user.click(button);
+  await user.click(document.querySelector(".rt-scrim")!);
+  expect(screen.queryByRole("menu")).toBeNull();
+  expect(document.activeElement).toBe(button);
+});
+
+it("has no speaker controls when there are no labels", async () => {
+  await openReader({ kind: "plain", speakers: [], lines: [{ start: 0, end: 1, speaker: null, text: "Plain." }] });
+  expect(screen.queryByRole("button", { name: /Filter by speaker/ })).toBeNull();
+  expect(screen.queryByText("Click a name to rename it everywhere")).toBeNull();
+  // Without the browser's own controls this is the only way to move through the audio.
+  expect(screen.getByRole("slider", { name: "Playback position" })).toBeTruthy();
+});
+
+it("dims lines that do not match and counts the ones that do", async () => {
+  const { user } = await openReader(threeSpeakers(budgetLines));
+  await user.click(screen.getByRole("button", { name: "Find in transcript" }));
+  await user.type(screen.getByRole("searchbox", { name: "Find in transcript" }), "budget");
+  expect(screen.getByText("2 lines match “budget”")).toBeTruthy();
+  expect(screen.getByText("Next topic.").closest(".ln")?.classList.contains("is-dim")).toBe(true);
+  await user.clear(screen.getByRole("searchbox"));
+  await user.type(screen.getByRole("searchbox"), "(");
+  expect(screen.getByText("No lines match “(”")).toBeTruthy();
+  await user.keyboard("{Escape}");
+  expect(screen.queryByRole("searchbox")).toBeNull();
+  expect(document.querySelector(".is-dim")).toBeNull();
+  expect(document.activeElement).toBe(screen.getByRole("button", { name: "Find in transcript" }));
+});
+
+it("counts matches only among the lines of the chosen speaker", async () => {
+  const { user } = await openReader(threeSpeakers(budgetLines));
+  await user.click(screen.getByRole("button", { name: "Filter by speaker" }));
+  await user.click(screen.getByRole("menuitemradio", { name: "Cem" }));
+  await user.click(screen.getByRole("button", { name: "Find in transcript" }));
+  await user.keyboard("budget");
+  expect(screen.getByText("1 line matches “budget”")).toBeTruthy();
+});
+
+it("copies every visible line in full, whatever the search says", async () => {
+  const { user } = await openReader(threeSpeakers(budgetLines, ["Ann", "Bob", "Ann"]));
+  const writeText = vi.spyOn(navigator.clipboard, "writeText").mockResolvedValue(undefined);
+  await user.click(screen.getByRole("button", { name: "Find in transcript" }));
+  await user.keyboard("again");
+  await user.click(screen.getByRole("button", { name: "Copy transcript" }));
+  expect(writeText).toHaveBeenLastCalledWith("Ann: The budget is fine.\nBob: Next topic.\nAnn: Budget again.");
+  expect(await screen.findByRole("button", { name: "Copied" })).toBeTruthy();
+  await user.click(screen.getByRole("button", { name: "Filter by speaker" }));
+  await user.click(screen.getByRole("menuitemradio", { name: "Ann" }));
+  await user.click(screen.getByRole("button", { name: "Copied" }));
+  expect(writeText).toHaveBeenLastCalledWith("Ann: The budget is fine.\nAnn: Budget again.");
+});
+
+it("saves a rename once, with Enter and then blur", async () => {
+  const { user } = await openReader(threeSpeakers());
+  vi.mocked(api.renameSpeakers).mockResolvedValue({ ok: true, speakers: ["Anna", "Bob", "Cem"] });
+  await user.click(screen.getAllByTitle("Click to rename")[0]);
+  const field = screen.getByRole("textbox", { name: "Speaker name" });
+  await user.clear(field);
+  await user.type(field, "Anna{Enter}");
+  await user.tab();
+  expect(api.renameSpeakers).toHaveBeenCalledExactlyOnceWith("job-1", { Ann: "Anna" }, false);
+});
+
+it("keeps the filter on a renamed speaker and drops it when the speaker is gone", async () => {
+  const { user } = await openReader(threeSpeakers());
+  await user.click(screen.getByRole("button", { name: "Filter by speaker" }));
+  await user.click(screen.getByRole("menuitemradio", { name: "Ann" }));
+  vi.mocked(api.renameSpeakers).mockResolvedValue({ ok: true, speakers: ["Anna", "Bob", "Cem"] });
+  vi.mocked(api.transcript).mockResolvedValue(threeSpeakers(undefined, ["Anna", "Bob", "Cem"]));
+  await user.click(screen.getAllByTitle("Click to rename")[0]);
+  await user.keyboard("Anna{Enter}");
+  expect(await screen.findByRole("button", { name: "Filter by speaker: Anna" })).toBeTruthy();
+  expect(screen.queryByText("Line by Bob")).toBeNull();
+
+  vi.mocked(api.setLineSpeaker).mockResolvedValue({ ok: true, speakers: ["Bob", "Cem"] });
+  vi.mocked(api.transcript).mockResolvedValue(threeSpeakers(undefined, ["Bob", "Bob", "Cem"]));
+  await user.click(screen.getByRole("button", { name: "Change speaker for this line" }));
+  await user.click(screen.getByRole("menuitemradio", { name: "Bob" }));
+  expect(await screen.findByText("Line by Cem")).toBeTruthy();
+  expect(screen.getByRole("button", { name: "Filter by speaker" })).toBeTruthy();
+});
+
+it("keeps typed text through a job refresh and does not take the focus after saving", async () => {
+  const { user, refresh } = await openReader(threeSpeakers());
+  let saved!: (value: { ok: boolean; speakers: string[] }) => void;
+  vi.mocked(api.renameSpeakers).mockReturnValue(new Promise((resolve) => { saved = resolve; }));
+  await user.click(screen.getAllByTitle("Click to rename")[0]);
+  await user.keyboard("Ann");
+  refresh();
+  await user.keyboard("a");
+  expect((screen.getByRole("textbox", { name: "Speaker name" }) as HTMLInputElement).value).toBe("Anna");
+  await user.keyboard("{Enter}");
+  expect(document.activeElement).toBe(screen.getAllByTitle("Click to rename")[0]);
+
+  await user.click(screen.getByRole("button", { name: "Find in transcript" }));
+  await user.keyboard("li");
+  vi.mocked(api.transcript).mockResolvedValue(threeSpeakers(undefined, ["Anna", "Bob", "Cem"]));
+  saved({ ok: true, speakers: ["Anna", "Bob", "Cem"] });
+  await screen.findByRole("button", { name: "Anna" });
+  refresh();
+  await user.keyboard("ne");
+  expect((screen.getByRole("searchbox") as HTMLInputElement).value).toBe("line");
+});
+
+it("shows why a reset failed and leaves names and colours alone", async () => {
+  const { user } = await openReader({ ...threeSpeakers(), speaker_edits: true });
+  vi.mocked(api.resetSpeakers).mockRejectedValue(new Error("The disk is full."));
+  await user.click(screen.getByRole("button", { name: "Reset speakers" }));
+  await user.click(screen.getByRole("button", { name: "Reset" }));
+  expect((await within(screen.getByRole("dialog")).findByRole("alert")).textContent).toBe("The disk is full.");
+  await user.click(screen.getByRole("button", { name: "Cancel" }));
+  expect(screen.getAllByTitle("Click to rename").map((chip) => [chip.textContent, slotOf(chip)]))
+    .toEqual([["Ann", "0"], ["Bob", "1"], ["Cem", "2"]]);
+});
+
+it("shows why a line could not be moved", async () => {
+  const { user } = await openReader(threeSpeakers());
+  vi.mocked(api.setLineSpeaker).mockRejectedValue(new Error("The disk is full."));
+  await user.click(screen.getAllByRole("button", { name: "Change speaker for this line" })[0]);
+  await user.click(screen.getByRole("menuitemradio", { name: "Bob" }));
+  expect((await screen.findByRole("alert")).textContent).toBe("The disk is full.");
+  expect(screen.getByText("Line by Ann").closest(".ln")?.querySelector(".who")?.textContent).toBe("Ann");
+});
+
+const polished: Transcript = { ...threeSpeakers(["The budget is fine!", "Next topic.", "Budget, again."]), kind: "polished" };
+
+it("says how many lines polishing changed, and switches to the original", async () => {
+  const { user } = await openReader(threeSpeakers(budgetLines));
+  vi.spyOn(api, "polishTranscript").mockResolvedValue(polished);
+  await user.click(screen.getByRole("button", { name: "Polish transcript" }));
+  expect(await screen.findByText(/2 lines changed/)).toBeTruthy();
+  expect(document.querySelectorAll(".ln.is-polished").length).toBe(2);
+  await user.click(screen.getByRole("button", { name: "Show original" }));
+  expect(screen.getByText("The budget is fine.")).toBeTruthy();
+  await user.click(screen.getByRole("button", { name: "Show polished" }));
+  await user.click(screen.getByRole("button", { name: "Undo" }));
+  expect(screen.getByText("The budget is fine.")).toBeTruthy();
+  expect(screen.queryByText(/2 lines changed/)).toBeNull();
+  // Nothing was deleted: the version picker still has it.
+  await user.click(screen.getByRole("button", { name: "Polished" }));
+  expect(screen.getByText("The budget is fine!")).toBeTruthy();
+});
+
+it("says when the transcript changed after polishing", async () => {
+  const job = makeReaderJob({ origin: "upload", outputs: [
+    { name: "meeting.polished.json", label: "Polished transcript (JSON)", rank: 10, size: 9 }] });
+  vi.mocked(api.getJob).mockResolvedValue(job);
+  mockPolish(null);
+  render(<Reader jobId={job.id} jobs={[job]} onBack={vi.fn()} onRefresh={vi.fn()} />);
+  expect(await screen.findByText(/transcript changed after it was polished/)).toBeTruthy();
+  expect(screen.queryByRole("button", { name: "Polished" })).toBeNull();
+});
+
+it("plays and pauses from the mini player and marks the line being played", async () => {
+  const { user } = await openReader(threeSpeakers());
+  const audio = document.querySelector("audio")!;
+  let paused = true;
+  Object.defineProperty(audio, "paused", { get: () => paused });
+  vi.spyOn(audio, "play").mockImplementation(async () => { paused = false; fireEvent.play(audio); });
+  vi.spyOn(audio, "pause").mockImplementation(() => { paused = true; fireEvent.pause(audio); });
+  expect(screen.getByText("Click a time to jump there")).toBeTruthy();
+  await user.click(screen.getByRole("button", { name: "Play" }));
+  audio.currentTime = 12;
+  fireEvent.timeUpdate(audio);
+  expect(screen.getByText("0:12 / 1:30")).toBeTruthy();
+  expect(document.querySelector(".ln.is-playing")?.textContent).toContain("Line by Bob");
+  await user.click(screen.getByRole("button", { name: "Pause" }));
+  expect(screen.getByRole("button", { name: "Play" })).toBeTruthy();
+});
+
+it("says so when the audio cannot be played", async () => {
+  const { user } = await openReader(threeSpeakers());
+  vi.spyOn(HTMLMediaElement.prototype, "play").mockRejectedValue(new Error("no source"));
+  await user.click(screen.getByRole("button", { name: "Play" }));
+  expect((await screen.findByRole("alert")).textContent).toBe("The audio could not be played.");
+});
+
+it("does not put a late speaker change into the version opened meanwhile", async () => {
+  const first = makeReaderJob({ id: "job-1", origin: "upload" });
+  const second = makeReaderJob({ id: "job-2", origin: "upload" });
+  vi.mocked(api.getJob).mockImplementation(async (id) => (id === "job-1" ? first : second));
+  vi.mocked(api.transcript).mockImplementation(async (id) => threeSpeakers(id === "job-1" ? undefined : budgetLines));
+  let fail!: (reason: Error) => void;
+  vi.mocked(api.renameSpeakers).mockReturnValue(new Promise((_resolve, reject) => { fail = reject; }));
+  const reader = (jobId: string) => <Reader jobId={jobId} jobs={[first, second]} onBack={vi.fn()} onRefresh={vi.fn()} />;
+  const view = render(reader("job-1"));
+  await screen.findByText("Line by Ann");
+  typeNewName("Ann", "Anna");
+  view.rerender(reader("job-2"));
+  await screen.findByText("Next topic.");
+  fail(new Error("Too late."));
+  await Promise.resolve();
+  await Promise.resolve();
+  expect(screen.queryByText("Too late.")).toBeNull();
 });

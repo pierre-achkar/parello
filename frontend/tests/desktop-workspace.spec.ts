@@ -1190,6 +1190,7 @@ test("long reader keeps the selected version across search, keyboard seek and re
   await expect(page.locator(".script .ln")).toHaveCount(721);
 
   await page.setViewportSize({ width: 390, height: 844 });
+  await page.getByRole("button", { name: "Find in transcript" }).click();
   await page.getByPlaceholder("Find in transcript").fill("Grüße");
   const targetLine = page.locator('.script .ln[data-i="720"]');
   await expect(targetLine).toBeVisible();
@@ -1198,15 +1199,16 @@ test("long reader keeps the selected version across search, keyboard seek and re
   await seek.press("Enter");
   await expect.poll(() => page.evaluate(() => (window as unknown as { __readerSeek: number | null }).__readerSeek))
     .toBe(3_600);
-  await expect(targetLine).toHaveClass(/\bon\b/);
+  await expect(targetLine).toHaveClass(/\bis-playing\b/);
 
   await page.getByRole("button", { name: "Speaker 1", exact: true }).click();
-  const rename = page.getByLabel("Rename Speaker 1");
+  const rename = page.getByRole("textbox", { name: "Speaker name" });
   await rename.fill("Jörg");
   await rename.press("Enter");
   await expect(page.getByRole("button", { name: "Jörg", exact: true })).toBeVisible();
   expect(renameRequest).toEqual({ names: { "Speaker 1": "Jörg" } });
-  await expect(seek).toHaveAccessibleName(/Jörg: Um eine Stunde: Grüße und Änderungen/);
+  await expect(seek).toHaveAccessibleName("Seek to 1:00:00");
+  await expect(targetLine).toContainText("Jörg");
 
   await expect(page.getByRole("button", { name: "Open in Finder" })).toBeVisible();
   await expect(page.getByText("Export", { exact: true })).toHaveCount(0);
@@ -1349,8 +1351,9 @@ test("copies the full transcript and opens its folder in Finder", async ({ page 
 
   await page.goto("/?view=reader&job=meeting-1");
   await expect(page.getByText("Für den nächsten Tag planen.")).toBeVisible();
+  await page.getByRole("button", { name: "Find in transcript" }).click();
   await page.getByPlaceholder("Find in transcript").fill("Für den nächsten Tag");
-  await expect(page.locator(".script .ln.hidden")).toHaveCount(1);
+  await expect(page.locator(".script .ln.is-dim")).toHaveCount(1);
 
   await page.getByRole("button", { name: "Copy transcript" }).click();
   await expect.poll(() => page.evaluate(() => localStorage.getItem("copied-transcript")))
@@ -1366,12 +1369,11 @@ test("copies the full transcript and opens its folder in Finder", async ({ page 
       value: { writeText: async () => { throw new DOMException("Clipboard denied", "NotAllowedError"); } },
     });
   });
-  await page.getByPlaceholder("Find in transcript").fill("Für den nächsten Tag");
-  await page.getByRole("button", { name: "Copy transcript" }).click();
-  await expect(page.getByPlaceholder("Find in transcript")).toHaveValue("");
-  await expect(page.locator(".script .ln.hidden")).toHaveCount(0);
-  await expect(page.getByRole("status").filter({ hasText: "Could not copy" }))
-    .toHaveText("Could not copy. Search cleared so the full transcript is visible for manual copying.");
+  await page.getByRole("button", { name: /^(Copy transcript|Copied)$/ }).click();
+  await expect(page.getByRole("alert")).toHaveText("Could not copy. Select the text and copy it manually.");
+  // The search only fades lines, so the whole text can still be selected.
+  await expect(page.getByPlaceholder("Find in transcript")).toHaveValue("Für den nächsten Tag");
+  await expect(page.getByText("We will meet tomorrow.")).toBeVisible();
 });
 
 test("clicking the parrot starts a sound and the parrot is not a tab stop", async ({ page }) => {

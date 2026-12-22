@@ -5,16 +5,22 @@
  *  the old UI had to compare data attributes on the DOM to achieve the same.
  */
 
-import { useCallback, useEffect, useMemo, useRef, useState } from "react";
+import { memo, useCallback, useEffect, useMemo, useRef, useState } from "react";
+import { flushSync } from "react-dom";
 
 import { api } from "../api";
-import { CheckIcon, ChevLeft, SearchIcon } from "../icons";
+import { ConfirmModal } from "../components/ui/ConfirmModal";
+import { toast } from "../components/ui/Toast";
+import { CheckIcon, ChevLeft } from "../icons";
 import { nativeBridge } from "../dictation/nativeBridge";
 import { fmtDur, formatCaptureGap, isActive, jobDisplayTitle, provenanceLine } from "../format";
 import type { Job, Transcript, TranscriptLine } from "../types";
 import { BriefTab } from "./reader/BriefTab";
 import { LineSpeaker } from "./reader/LineSpeaker";
+import { MiniPlayer } from "./reader/MiniPlayer";
+import { PolishBar } from "./reader/PolishBar";
 import { SpeakerChips, speakerClass } from "./reader/SpeakerChips";
+import { TranscriptTools } from "./reader/TranscriptTools";
 
 function transcriptText(lines: TranscriptLine[]): string {
   return lines.map((line) => {
@@ -36,9 +42,14 @@ interface Props {
   onRefresh: () => void;
   speakerPackReady?: boolean;
   speakerPackMissing?: boolean;
+  /** The local model that polishes transcripts. */
+  polishModel?: string;
 }
 
 type ReaderTab = "transcript" | "brief";
+
+/** A speaker change that asks first. `run` resolves to an error message, or "". */
+interface Question { title: string; text: string; confirm: string; run: () => Promise<string>; busy?: boolean; error?: string }
 
 const JOB_STATUS_ORDER: Record<Job["status"], number> = {
   queued: 0,
@@ -159,13 +170,54 @@ function Highlighted({ text, needle }: { text: string; needle: string }) {
   return (
     <>
       {text.slice(0, i)}
-      <mark>{text.slice(i, i + needle.length)}</mark>
+      <span className="hit">{text.slice(i, i + needle.length)}</span>
       {text.slice(i + needle.length)}
     </>
   );
 }
 
-export function Reader({ jobId, jobs, briefTemplate, onBriefTemplate, openBrief, onManageTemplates, onBack, onOpenJob, onRefresh, speakerPackReady, speakerPackMissing }: Props) {
+const NO_SPEAKERS: string[] = [];
+const matches = (line: TranscriptLine, needle: string) => (line.text || "").toLowerCase().includes(needle.toLowerCase());
+
+/** One line. Memoized: playback changes the reader four times a second and a
+ *  transcript can have thousands of lines. */
+const Line = memo(function Line({ line, index, needle, playing, changed, speakers, slots, onSeek, onSpeaker }: {
+  line: TranscriptLine;
+  index: number;
+  needle: string;
+  playing: boolean;
+  /** Polishing changed this line. */
+  changed: boolean;
+  speakers: string[];
+  slots: ReadonlyMap<string, number>;
+  onSeek: (time: number) => void;
+  onSpeaker: (index: number, name: string) => void;
+}) {
+  const seek = () => onSeek(line.start || 0);
+  return (
+    <div
+      data-i={index}
+      className={`ln ${speakerClass(slots.get(line.speaker ?? ""))}${playing ? " is-playing" : ""}${needle && !matches(line, needle) ? " is-dim" : ""}${changed ? " is-polished" : ""}`}
+      onClick={seek}
+    >
+      {/* The timestamp is the keyboard/VoiceOver seek control; a row-wide
+          role="button" hid the speaker picker inside it. */}
+      <button type="button" className="t" aria-label={`Seek to ${fmtDur(line.start)}`}
+              onClick={(event) => { event.stopPropagation(); seek(); }}>
+        {fmtDur(line.start)}
+      </button>
+      {line.speaker && (line.index !== undefined
+        ? <LineSpeaker speaker={line.speaker} speakers={speakers} slots={slots}
+                       onPick={(name) => onSpeaker(line.index as number, name)} />
+        : <span className="who">{line.speaker}</span>)}
+      <span className="tx"><Highlighted text={line.text || ""} needle={needle} /></span>
+    </div>
+  );
+});
+
+export function Reader({ jobId, jobs, briefTemplate, onBriefTemplate, openBrief, onManageTemplates, onBack, onOpenJob, onRefresh, speakerPackReady, speakerPackMissing, polishModel }: Props) {
+  const openId = useRef(jobId);
+  openId.current = jobId;
   const [storedJob, setStoredJob] = useState<Job | null>(null);
   const [jobLoadFailure, setJobLoadFailure] = useState<{ jobId: string; message: string } | null>(null);
   const [jobLoadRetry, setJobLoadRetry] = useState(0);
@@ -178,12 +230,13 @@ export function Reader({ jobId, jobs, briefTemplate, onBriefTemplate, openBrief,
   const [transcriptLoadRetry, setTranscriptLoadRetry] = useState(0);
   const [draftTranscriptRetry, setDraftTranscriptRetry] = useState(0);
   const [transcriptVersion, setTranscriptVersion] = useState<"final" | "draft" | "polished">("final");
-  const [filter, setFilter] = useState("");
+  const [query, setQuery] = useState("");
+  const [speakerFilter, setSpeakerFilter] = useState("");
   const [playing, setPlaying] = useState(-1);
   const [playhead, setPlayhead] = useState(0);
+  const [audioPlaying, setAudioPlaying] = useState(false);
   const [tab, setTab] = useState<ReaderTab>(openBrief ? "brief" : "transcript");
   const [briefActions, setBriefActions] = useState<HTMLElement | null>(null);
-  const [transcriptActionMessage, setTranscriptActionMessage] = useState("");
   const [retrying, setRetrying] = useState(false);
   const [retryError, setRetryError] = useState("");
   const [speakerRenameError, setSpeakerRenameError] = useState("");
@@ -191,15 +244,25 @@ export function Reader({ jobId, jobs, briefTemplate, onBriefTemplate, openBrief,
   const [polishedLoad, setPolishedLoad] = useState<{ jobId: string; transcript: Transcript } | null>(null);
   const [polishRevision, setPolishRevision] = useState(0);
   const [polishBusy, setPolishBusy] = useState(false);
+  const [polishBar, setPolishBar] = useState(false);
+  const [question, setQuestion] = useState<Question | null>(null);
   const [polishError, setPolishError] = useState("");
   const wasPolishing = useRef(false);
   const player = useRef<HTMLAudioElement>(null);
+  const page = useRef<HTMLDivElement>(null);
   const scriptBox = useRef<HTMLDivElement>(null);
 
   useEffect(() => {
     setTranscriptVersion("final");
     setPlaying(-1);
     setPlayhead(0);
+    setAudioPlaying(false);
+    setSpeakerFilter("");
+    setSpeakerRenameError("");
+    setPolishBusy(false);
+    setPolishBar(false);
+    setPolishError("");
+    setQuestion(null);
   }, [jobId]);
 
   // `jobs` repolls on its own cadence; the reader follows it rather than
@@ -227,6 +290,9 @@ export function Reader({ jobId, jobs, briefTemplate, onBriefTemplate, openBrief,
   const polishedScript = polishedLoad?.jobId === jobId && polishedLoad.transcript?.kind === "polished" ?  polishedLoad.transcript : null;
   const hasPolished = hasFinal && !!polishedScript;
   const hasTranscriptVersions = Number(hasFinal) + Number(hasDraftVersion) + Number(hasPolished) > 1;
+  // The server keeps the polished text back once the original lines no longer match it.
+  const polishStale = polishedLoad?.jobId === jobId && polishedLoad.transcript.kind === "none"
+    && (script?.kind === "diarized" || script?.kind === "plain");
   const shownVersion = transcriptVersion === "draft" && hasDraftVersion ? "draft"
     : transcriptVersion === "polished" && hasPolished ? "polished" : "final";
   const activeScript = shownVersion === "draft" ? draftScript : shownVersion === "polished" ? polishedScript : script;
@@ -328,6 +394,8 @@ export function Reader({ jobId, jobs, briefTemplate, onBriefTemplate, openBrief,
   }, [polishFlag]);
 
   const lines = useMemo(() => activeScript?.lines ?? [], [activeScript]);
+  const speakers = useMemo(() =>
+    [...new Set(lines.map((line) => line.speaker).filter((name): name is string => !!name))], [lines]);
   const duration = job?.duration && job.duration > 0
     ? job.duration : Math.max(0, ...lines.map((line) => line.end));
   // Color slots live for the open job, so renames, merges and line moves do not
@@ -339,17 +407,36 @@ export function Reader({ jobId, jobs, briefTemplate, onBriefTemplate, openBrief,
       speakerColorJob.current = jobId;
       speakerColorSlots.current = new Map();
     }
-    const speakers = [...new Set(lines.map((line) => line.speaker).filter((name): name is string => !!name))];
     speakerColorSlots.current = speakerColors(speakerColorSlots.current, speakers);
     return speakerRibbonTurns(lines, duration, speakerColorSlots.current);
-  }, [jobId, lines, duration]);
+  }, [jobId, lines, speakers, duration]);
+
+  const who = speakers.includes(speakerFilter) ? speakerFilter : "";
+  const needle = query.trim();
+  const visibleLines = useMemo(() => who ? lines.filter((line) => line.speaker === who) : lines, [lines, who]);
+  const visibleText = useMemo(() => transcriptText(visibleLines), [visibleLines]);
+  const hits = useMemo(() => needle ? visibleLines.filter((line) => matches(line, needle)).length : 0, [visibleLines, needle]);
+  const polishedChange = useCallback((index: number) =>
+    polishedScript?.lines[index]?.text !== script?.lines[index]?.text, [polishedScript, script]);
 
   const onTimeUpdate = useCallback(() => {
     const audio = player.current;
-    if (!audio || !lines.length) return;
+    if (!audio) return;
     setPlayhead(audio.currentTime);
     setPlaying(lineAt(lines, audio.currentTime));
   }, [lines]);
+
+  const playAudio = useCallback(() => {
+    player.current?.play().catch((reason: Error) => {
+      // Pausing or seeking before playback has started rejects too.
+      if (reason.name !== "AbortError") toast("The audio could not be played.", true);
+    });
+  }, []);
+  const seekToLine = useCallback((time: number) => {
+    if (!player.current) return;
+    player.current.currentTime = Math.max(0, time);
+    playAudio();
+  }, [playAudio]);
 
   const seekRibbon = (time: number) => {
     if (!player.current || !duration) return;
@@ -374,41 +461,67 @@ export function Reader({ jobId, jobs, briefTemplate, onBriefTemplate, openBrief,
   useEffect(() => setPlaying(-1), [jobId]);
 
   // Every speaker edit ends the same way: reload the transcript and bump the
-  // revision so an open brief re-checks whether it is out of date.
-  async function editSpeakers(save: () => Promise<unknown>) {
+  // revision so an open brief re-checks whether it is out of date. `saved` runs
+  // with the new lines. Resolves to an error message, or "".
+  const editSpeakers = useCallback(async (save: () => Promise<unknown>, saved?: () => void): Promise<string> => {
     setSpeakerRenameError("");
     try {
       await save();
       const fresh = await api.transcript(jobId);
-      setTranscriptLoad({ jobId, transcript: fresh, loading: false });
-      setTranscriptRevision((revision) => revision + 1);
+      if (openId.current === jobId) {   // another version may be open by now
+        // At once, so a dialog that closes next gives the focus to a chip that is still there.
+        flushSync(() => {
+          saved?.();
+          setSpeakerFilter((name) => fresh.lines.some((line) => line.speaker === name) ? name : "");
+          setTranscriptLoad({ jobId, transcript: fresh, loading: false });
+          setTranscriptRevision((revision) => revision + 1);
+        });
+      }
       onRefresh();
+      return "";
     } catch (err) {
-      setSpeakerRenameError(err instanceof Error ? err.message : "Speaker names could not be saved.");
+      return err instanceof Error ? err.message : "Speaker names could not be saved.";
     }
-  }
+  }, [jobId, onRefresh]);
 
-  async function rename(from: string, to: string) {
-    const merge = (activeScript?.speakers ?? []).includes(to);
-    if (merge && !window.confirm(
-      `Merge ${from} into ${to}? Their lines will be combined. You can undo this with Reset speakers.`)) return;
-    const slot = speakerColorSlots.current.get(from);
+  const showSpeakerError = useCallback((message: string) => {
+    if (openId.current === jobId) setSpeakerRenameError(message);
+  }, [jobId]);
+
+  function rename(from: string, to: string) {
     const name = to.split(/\s+/).filter(Boolean).join(" ");   // the server's cleaned name
-    if (!merge && slot !== undefined) speakerColorSlots.current.set(name, slot);
-    await editSpeakers(() => api.renameSpeakers(jobId, { [from]: to }, merge));
+    if (name === from) return;
+    const merge = (activeScript?.speakers ?? []).includes(name);
+    const save = () => editSpeakers(() => api.renameSpeakers(jobId, { [from]: name }, merge), () => {
+      const slot = speakerColorSlots.current.get(from);
+      if (!merge && slot !== undefined) speakerColorSlots.current.set(name, slot);
+      setSpeakerFilter((current) => current === from ? name : current);
+      toast(merge ? `Merged ${from} into ${name}` : `Renamed to ${name} everywhere`);
+    });
+    if (!merge) { void save().then(showSpeakerError); return; }
+    setQuestion({ title: `Merge ${from} into ${name}?`, confirm: "Merge", run: save,
+      text: "Their lines will be combined. You can undo this with Reset speakers." });
   }
 
-  const setLineSpeaker = (index: number, name: string) =>
-    editSpeakers(() => api.setLineSpeaker(jobId, index, name));
+  const setLineSpeaker = useCallback((index: number, name: string) => {
+    void editSpeakers(() => api.setLineSpeaker(jobId, index, name)).then(showSpeakerError);
+  }, [jobId, editSpeakers, showSpeakerError]);
 
-  async function resetSpeakers() {
-    if (!window.confirm("Reset all speaker names and changes to what Parello first detected?")) return;
-    speakerColorSlots.current = new Map();
-    await editSpeakers(() => api.resetSpeakers(jobId));
+  const resetSpeakers = () => setQuestion({ title: "Reset speakers?", confirm: "Reset",
+    text: "Reset all speaker names and changes to what Parello first detected?",
+    run: () => editSpeakers(() => api.resetSpeakers(jobId), () => { speakerColorSlots.current = new Map(); }) });
+
+  async function answer(asked: Question) {
+    setQuestion({ ...asked, busy: true, error: undefined });
+    const error = await asked.run();
+    if (openId.current !== jobId) return;
+    flushSync(() => setQuestion(error ? { ...asked, error } : null));
+    // The chip or Reset button that asked may be gone; keyboard users stay in the row.
+    if (document.activeElement === document.body) page.current?.querySelector<HTMLElement>(".spk .who")?.focus();
   }
 
   async function cancel() {
-    await api.cancelJob(jobId).catch((err: Error) => alert(err.message));
+    await api.cancelJob(jobId).catch((err: Error) => toast(err.message, true));
     onRefresh();
   }
 
@@ -432,33 +545,25 @@ export function Reader({ jobId, jobs, briefTemplate, onBriefTemplate, openBrief,
     setPolishBusy(true);
     setPolishError("");
     try {
-      setPolishedLoad({ jobId, transcript: await api.polishTranscript(jobId) });
+      const transcript = await api.polishTranscript(jobId);
+      if (openId.current !== jobId) return;
+      setPolishedLoad({ jobId, transcript });
+      setTranscriptVersion("polished");
+      setPolishBar(true);
     } catch (err) {
-      setPolishError(err instanceof Error ? err.message : "The transcript could not be polished.");
+      if (openId.current === jobId) setPolishError(err instanceof Error ? err.message : "The transcript could not be polished.");
     } finally {
-      setPolishBusy(false);
+      if (openId.current === jobId) setPolishBusy(false);
       onRefresh();
     }
   }
 
-  async function copyTranscript() {
-    setTranscriptActionMessage("");
-    try {
-      await navigator.clipboard.writeText(transcriptText(lines));
-      setTranscriptActionMessage("Transcript copied.");
-    } catch {
-      setFilter("");
-      setTranscriptActionMessage("Could not copy. Search cleared so the full transcript is visible for manual copying.");
-    }
-  }
-
   async function openTranscriptInFinder() {
-    setTranscriptActionMessage("");
     try {
       await nativeBridge.openOutputFolder(jobId);
-      setTranscriptActionMessage("Transcription folder opened in Finder.");
+      toast("Shown in Finder");
     } catch (reason) {
-      setTranscriptActionMessage(reason instanceof Error ? reason.message : "The transcription folder could not be opened in Finder.");
+      toast(reason instanceof Error ? reason.message : "The transcription folder could not be opened in Finder.", true);
     }
   }
 
@@ -487,7 +592,7 @@ export function Reader({ jobId, jobs, briefTemplate, onBriefTemplate, openBrief,
   const retryInProgress = jobs.some((candidate) => candidate.retry_of === job.id && isActive(candidate));
 
   return (
-    <div className="col wide" data-reader>
+    <div className="col wide" data-reader ref={page}>
       <div className="page-head">
         <button className="back" aria-label="Back to history" title="Back to history" onClick={onBack}><ChevLeft /></button>
         <h1>{jobDisplayTitle(job)}</h1>
@@ -501,18 +606,6 @@ export function Reader({ jobId, jobs, briefTemplate, onBriefTemplate, openBrief,
           <button className="btn ghost sm" type="button" onClick={() => void retryRefinement()}
                   disabled={retrying || retryInProgress}>
             {retrying || retryInProgress ? "New version in progress…" : "Retry"}
-          </button>
-        )}
-        {job.retryable && job.status === "done" && !job.speaker_labels_failed && (
-          <button className="btn ghost sm" type="button" onClick={() => void retryRefinement()}
-                  disabled={retrying || retryInProgress}>
-            {retrying || retryInProgress ? "New version in progress…" : "Transcribe again"}
-          </button>
-        )}
-        {speakerPackReady && job.retryable && job.status === "done" && !job.no_speech && job.mode === "transcribe" && (
-          <button className="btn ghost sm" type="button" disabled={retrying || retryInProgress}
-            onClick={() => void retryRefinement(undefined, true)}>
-            Add speaker labels
           </button>
         )}
       </div>
@@ -594,6 +687,33 @@ export function Reader({ jobId, jobs, briefTemplate, onBriefTemplate, openBrief,
         {activeScript?.kind === "draft" && job.status === "error" && <span>Saved draft · final refinement failed</span>}
         {activeScript?.kind === "draft" && job.status === "cancelled" && <span>Saved draft · refinement cancelled</span>}
         {active && transcriptVisible && <span>Live draft remains available while refinement runs.</span>}
+        {tab === "transcript" && hasTranscriptVersions && (
+          <div className="tabs" aria-label="Transcript version">
+            <button type="button" aria-pressed={shownVersion === "final"}
+                    onClick={() => setTranscriptVersion("final")}>{hasPolished ? "Original" : "Final"}</button>
+            {hasPolished && (
+              <button type="button" aria-pressed={shownVersion === "polished"}
+                      onClick={() => { setTranscriptVersion("polished"); setPolishBar(true); }}>Polished</button>
+            )}
+            {hasDraftVersion && (
+              <button type="button" aria-pressed={shownVersion === "draft"}
+                      onClick={() => setTranscriptVersion("draft")}>Live Draft</button>
+            )}
+          </div>
+        )}
+        <span className="grow" />
+        {job.retryable && job.status === "done" && !job.speaker_labels_failed && (
+          <button className="btn ghost sm" type="button" onClick={() => void retryRefinement()}
+                  disabled={retrying || retryInProgress}>
+            {retrying || retryInProgress ? "New version in progress…" : "Transcribe again"}
+          </button>
+        )}
+        {speakerPackReady && job.retryable && job.status === "done" && !job.no_speech && job.mode === "transcribe" && (
+          <button className="btn ghost sm" type="button" disabled={retrying || retryInProgress}
+            onClick={() => void retryRefinement(undefined, true)}>
+            Add speaker labels
+          </button>
+        )}
       </div>
 
       {hasSavedLiveDraft && currentDraftLoad?.loading && (
@@ -662,13 +782,16 @@ export function Reader({ jobId, jobs, briefTemplate, onBriefTemplate, openBrief,
         || (job.origin === "live" && transcriptVisible)
         || (activeScript?.kind === "draft" && job.retryable)) && (
         <div className="reader-player">
-          <audio key={job.id} ref={player} controls preload="metadata"
-                 src={api.audioUrl(job.id)} onTimeUpdate={onTimeUpdate} />
-          {ribbonTurns.length > 0 && duration > 0 && (
+          <audio key={job.id} ref={player} preload="metadata" src={api.audioUrl(job.id)} onTimeUpdate={onTimeUpdate}
+                 onPlay={() => setAudioPlaying(true)} onPause={() => setAudioPlaying(false)} />
+          <MiniPlayer audio duration={duration} playhead={playhead} playing={audioPlaying}
+                      onToggle={() => { if (player.current?.paused) playAudio(); else player.current?.pause(); }}
+                      hint={playhead === 0 && !audioPlaying && transcriptVisible && tab === "transcript" ? "Click a time to jump there" : ""} />
+          {duration > 0 && (
             <div
               className="speaker-ribbon"
               role="slider"
-              aria-label="Speaker timeline"
+              aria-label={ribbonTurns.length > 0 ? "Speaker timeline" : "Playback position"}
               aria-valuemin={0}
               aria-valuemax={Math.round(duration)}
               aria-valuenow={Math.round(playhead)}
@@ -703,90 +826,68 @@ export function Reader({ jobId, jobs, briefTemplate, onBriefTemplate, openBrief,
               <i className="speaker-playhead" style={{ left: `${Math.min(100, playhead / duration * 100)}%` }} />
             </div>
           )}
-          {ribbonTurns.length > 0 && (
-            <div className="reader-player-times"><span>{fmtDur(playhead)}</span><span>{fmtDur(duration)}</span></div>
+          {duration > 0 && (
+            <div className="reader-player-times"><span>{fmtDur(0)}</span><span>{fmtDur(duration)}</span></div>
           )}
         </div>
       )}
 
       {job.status === "done" && activeScript?.kind !== "draft" && (
-        <SpeakerChips speakers={activeScript?.speakers ?? []} slots={speakerColorSlots.current} onRename={rename}
-                      canReset={activeScript?.speaker_edits} onReset={() => void resetSpeakers()} />
+        <SpeakerChips key={jobId} speakers={activeScript?.speakers ?? []} slots={speakerColorSlots.current} onRename={rename}
+                      canReset={activeScript?.speaker_edits} onReset={resetSpeakers} />
+      )}
+      {question && (
+        <ConfirmModal open title={question.title} confirmLabel={question.confirm} busy={question.busy} error={question.error}
+                      onCancel={() => { if (!question.busy) setQuestion(null); }} onConfirm={() => void answer(question)}>
+          {question.text}
+        </ConfirmModal>
       )}
       {speakerRenameError && <div className="note err" role="alert">{speakerRenameError}</div>}
 
       {((tab === "transcript" && (lines.length > 0 || hasTranscriptVersions)) || (tab === "brief" && job.status === "done" && !job.no_speech)) && (
         <div className="reader-body">
-          <div className="reader-section-head">
+          <div className={`reader-section-head${tab === "transcript" ? " rt-head" : ""}`}>
             <h3>{tab === "brief" ? "Meeting Brief" : "Transcript"}</h3>
-            {polishError && <span className="note err" role="alert">{polishError}</span>}
             {tab === "brief" && <div className="reader-actions" ref={setBriefActions} />}
             {tab === "transcript" && lines.length > 0 && (
-              <div className="reader-actions">
-                <div className="find-wrap">
-                  <SearchIcon />
-                  <input type="search" placeholder="Find in transcript" aria-label="Find in transcript" value={filter}
-                         onChange={(e) => setFilter(e.target.value)} />
-                </div>
-                <button className="btn ghost sm" type="button" onClick={copyTranscript}>Copy transcript</button>
-                {tab === "transcript" && job.status === "done" && (script?.kind === "diarized" || script?.kind === "plain") && (
-                  <button className="btn ghost sm" type="button" disabled={polishing} onClick={() => void polish()}>
-                    {polishing ? "Polishing…" : hasPolished ? "Polish again" : "Polish transcript"}
-                  </button>
-                )}
-              </div>
+              <TranscriptTools query={query} onQuery={setQuery} speakers={speakers} slots={speakerColorSlots.current}
+                               who={who} onWho={setSpeakerFilter} text={visibleText}
+                               polish={job.status === "done" && (script?.kind === "diarized" || script?.kind === "plain")
+                                 ? { busy: polishing, done: hasPolished, run: () => void polish() } : undefined} />
             )}
-            {polishing && <span role="status">Polishing… the original stays readable.</span>}
-            {transcriptActionMessage && <span role="status">{transcriptActionMessage}</span>}
           </div>
-          {tab === "transcript" && hasTranscriptVersions && (
-            <div className="tabs transcript-version-toggle" aria-label="Transcript version">
-              <button type="button" aria-pressed={shownVersion === "final"}
-                      onClick={() => setTranscriptVersion("final")}>{hasPolished ? "Original" : "Final"}</button>
-              {hasPolished && (
-                <button type="button" aria-pressed={shownVersion === "polished"}
-                        onClick={() => setTranscriptVersion("polished")}>Polished</button>
-              )}
-              {hasDraftVersion && (
-                <button type="button" aria-pressed={shownVersion === "draft"}
-                        onClick={() => setTranscriptVersion("draft")}>Live Draft</button>
-              )}
+          {tab === "transcript" && who && (
+            <div className="rt-filter-note">
+              Showing only
+              <span className={`rt-chip ${speakerClass(speakerColorSlots.current.get(who))}`}>
+                <span className="dot" aria-hidden="true" />{who}
+              </span>
+              <button className="rt-clear" type="button" onClick={() => setSpeakerFilter("")}>Show all</button>
+            </div>
+          )}
+          {polishError && <div className="note err" role="alert">{polishError}</div>}
+          {tab === "transcript" && polishStale && !polishing && (
+            <div className="note warn" role="status">The transcript changed after it was polished. Polish it again to update.</div>
+          )}
+          {tab === "transcript" && (polishing || (polishBar && hasPolished && shownVersion !== "draft")) && (
+            <PolishBar busy={polishing} model={polishModel} original={shownVersion === "final"}
+                       changed={polishedScript?.lines.filter((_line, index) => polishedChange(index)).length ?? 0}
+                       onToggle={() => setTranscriptVersion(shownVersion === "final" ? "polished" : "final")}
+                       onUndo={() => { setTranscriptVersion("final"); setPolishBar(false); }} />
+          )}
+          {tab === "transcript" && needle && lines.length > 0 && (
+            <div className="rt-filter-note" role="status">
+              {hits === 0 ? "No lines match" : hits === 1 ? "1 line matches" : `${hits} lines match`} “{needle}”
             </div>
           )}
           {tab === "transcript" && lines.length > 0 && (
           <div className="script" ref={scriptBox}>
-            {lines.map((line, i) => {
-              const hit = !filter || (line.text || "").toLowerCase().includes(filter.toLowerCase());
-              const seekToLine = () => {
-                const audio = player.current;
-                if (!audio) return;
-                audio.currentTime = Math.max(0, line.start || 0);
-                void audio.play().catch(() => {});
-              };
-              return (
-                <div
-                  key={i}
-                  data-i={i}
-                  className={`ln ${speakerClass(speakerColorSlots.current.get(line.speaker ?? ""))}${hit ? "" : " hidden"}${playing === i ? " on" : ""}`}
-                  onClick={seekToLine}
-                >
-                  {/* The timestamp is the keyboard/VoiceOver seek control; a row-wide
-                      role="button" hid the speaker picker inside it. */}
-                  <button type="button" className="t"
-                          aria-label={`Seek to ${fmtDur(line.start)} ${line.speaker ? `${line.speaker}: ` : ""}${line.text || ""}`}
-                          onClick={(event) => { event.stopPropagation(); seekToLine(); }}>
-                    {fmtDur(line.start)}
-                  </button>
-                  {line.speaker && (line.index !== undefined
-                    ? <LineSpeaker speaker={line.speaker} speakers={activeScript?.speakers ?? []}
-                                   onPick={(name) => void setLineSpeaker(line.index as number, name)} />
-                    : <span className="who">{line.speaker}</span>)}
-                  <span className="tx">
-                    <Highlighted text={line.text || ""} needle={filter} />
-                  </span>
-                </div>
-              );
-            })}
+            {lines.map((line, i) => (!who || line.speaker === who) && (
+              <Line key={i} line={line} index={i} needle={needle} playing={playing === i}
+                    changed={shownVersion === "polished" && polishedChange(i)}
+                    speakers={activeScript?.speakers ?? NO_SPEAKERS} slots={speakerColorSlots.current}
+                    onSeek={seekToLine} onSpeaker={setLineSpeaker} />
+            ))}
           </div>
           )}
 

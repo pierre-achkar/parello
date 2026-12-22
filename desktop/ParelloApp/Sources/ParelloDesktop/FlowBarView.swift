@@ -284,7 +284,11 @@ struct FlowBarView: View {
                 Button(action: actions.openLiveMeeting) {
                     Text(elapsed)
                         .font(.system(size: 13, weight: .medium).monospacedDigit())
-                        .padding(.horizontal, 4)
+                        // One fixed width, so "Paused" and the clock swap without wrapping or moving the bar.
+                        .lineLimit(1)
+                        .minimumScaleFactor(0.8)
+                        .frame(width: vertical ? 44 : 50)
+                        .padding(.horizontal, vertical ? 0 : 4)
                         .frame(minHeight: 28)
                         .contentShape(Rectangle())
                 }

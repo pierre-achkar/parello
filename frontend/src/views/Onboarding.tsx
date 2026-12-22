@@ -17,7 +17,6 @@ export interface OnboardingProps {
   saving?: boolean;
   onSkip: () => void;
   onFinish: () => void;
-  actionError?: string;
 }
 
 export interface DictationSetupProps {
@@ -66,7 +65,7 @@ function StatusRow({ title, sub, help, children }: { title: string; sub: string;
 
 const Allowed = ({ label }: { label: string }) => <span className="ob-ok" role="img" aria-label={label}><CheckIcon size={16} /></span>;
 
-export function Onboarding({ speech, localAi, saving, onSkip, onFinish, actionError }: OnboardingProps) {
+export function Onboarding({ speech, localAi, saving, onSkip, onFinish }: OnboardingProps) {
   const [includeSpeakers, setIncludeSpeakers] = useState(true);
   const heading = useRef<HTMLHeadingElement>(null);
   useEffect(() => { heading.current?.focus(); }, []);
@@ -134,7 +133,7 @@ export function Onboarding({ speech, localAi, saving, onSkip, onFinish, actionEr
           {speech.cancel && <Button variant="ghost" disabled={speech.acting || saving} onClick={speech.cancel}>Cancel download</Button>}
           {!speech.ready && speech.option?.disk_warning && <p className="list-sub">{speech.option.disk_warning}</p>}
           {!speech.ready && speech.option?.runtime_available === false && <p className="list-sub">Reopen Parello. If the runtime is still missing, reinstall Parello.</p>}
-          {(actionError || speech.error) && <p className="onboarding-error" role="alert">{actionError || speech.error}</p>}
+          {speech.error && <p className="onboarding-error" role="alert">{speech.error}</p>}
           <div className="ob-speech-actions">
             {(!speech.ready || busy) && (
               <Button variant="secondary" disabled={saving} onClick={onSkip}>{busy ? "Continue in background" : "Set up later"}</Button>

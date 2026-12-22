@@ -651,6 +651,76 @@ test("only people who never finished setup see the tour, and it flies into Home"
   }
 });
 
+test("setup that cannot be saved does not lock the user out", async ({ page }) => {
+  await installFixtures(page, 0, { speechReady: () => true, speakerPackMissing: true });
+  await page.route("**/api/dictation-preferences", (route) => route.request().method() === "POST"
+    ? route.fulfill({ status: 400, json: { detail: "Dictation preferences were saved by a newer Parello version." } }) : route.fallback());
+  await page.goto("/");
+  await page.getByRole("button", { name: "Let's get started" }).click();
+  await page.getByText("Speaker labels · 33 MB").click();
+  await page.getByRole("button", { name: "Continue" }).click();
+  await page.getByRole("button", { name: "Continue" }).click();
+  await page.getByRole("button", { name: "Skip", exact: true }).click();
+  await page.getByRole("button", { name: "Skip", exact: true }).click();
+  await page.getByRole("button", { name: "Open Parello" }).click();
+  await expect(page.getByRole("alert")).toHaveText("Dictation preferences were saved by a newer Parello version.");
+  await page.getByRole("button", { name: "Open Parello anyway" }).click();
+  await expect(page.getByRole("heading", { name: /^Good / })).toBeVisible();
+  await expect(page.locator(".on, .on-home")).toHaveCount(0);
+  expect(await page.evaluate(() => sessionStorage.getItem("parello.tour"))).toBeNull();
+  // The later setup screen saves the same file, so it must let the user out too.
+  await page.getByRole("button", { name: "Speaker label setup" }).click();
+  await page.getByRole("button", { name: "Open Parello" }).click();
+  await expect(page.getByRole("heading", { name: /^Good / })).toBeVisible();
+  await expect(page.getByText("Dictation preferences were saved by a newer Parello version.")).toBeVisible();
+  await page.locator(".sidebar").getByRole("button", { name: "Settings" }).click();
+  await expect(page.getByRole("dialog", { name: "Settings" })).toBeVisible();
+  await expect(page.locator(".on")).toHaveCount(0);
+  await page.goto("/");
+  await expect(page.getByRole("heading", { name: "Hi, I'm Parello." })).toBeVisible();
+});
+
+test("the tour never replaces an app that is already in use", async ({ page }) => {
+  await installFixtures(page, 0, { speechReady: () => true });
+  let fail = true;
+  await page.route("**/api/dictation-preferences", (route) => fail ? route.fulfill({ status: 503, json: { detail: "Not ready." } }) : route.fallback());
+  const failed = page.waitForResponse((response) => response.url().endsWith("/api/dictation-preferences") && response.status() === 503);
+  await page.goto("/");
+  await failed;
+  await expect(page.getByRole("heading", { name: /^Good / })).toBeVisible();
+  fail = false;
+  const loaded = page.waitForResponse((response) => response.url().endsWith("/api/dictation-preferences") && response.ok());
+  await page.locator(".sidebar").getByRole("button", { name: "Rewrites" }).click();
+  await loaded;
+  await expect(page.getByRole("heading", { name: "Rewrites", exact: true })).toBeVisible();
+  await page.waitForTimeout(300);
+  await expect(page.locator(".on")).toHaveCount(0);
+  await page.goto("/");
+  await expect(page.getByRole("heading", { name: "Hi, I'm Parello." })).toBeVisible();
+});
+
+test("Finish speech setup fits a narrow window and downloads both models", async ({ page }, testInfo) => {
+  await installFixtures(page, 1, { speechReady: () => false, speakerPackMissing: true });
+  const posts: string[] = [];
+  page.on("request", (request) => { if (request.method() === "POST") posts.push(new URL(request.url()).pathname); });
+  await page.setViewportSize({ width: 720, height: 540 });
+  await page.emulateMedia({ colorScheme: "dark", reducedMotion: "reduce" });
+  await page.goto("/");
+  await page.getByRole("button", { name: "Finish speech setup" }).click();
+  await expect(page.getByRole("heading", { name: "Set up offline speech" })).toBeFocused();
+  const download = page.getByRole("button", { name: "Download models" });
+  for (const scheme of ["dark", "light"] as const) {
+    await page.emulateMedia({ colorScheme: scheme });
+    await expect(page.locator("html")).toHaveAttribute("data-color-scheme", scheme);
+    await expect(download).toBeInViewport();
+    await page.screenshot({ path: testInfo.outputPath(`first-run-narrow-${scheme}.png`) });
+  }
+  await download.click();
+  await expect(page.getByRole("heading", { name: /^Good / })).toBeVisible();
+  await expect(page.getByRole("progressbar", { name: "Downloading Parakeet" })).toBeVisible();
+  expect(posts.filter((path) => path.startsWith("/api/models/")).sort()).toEqual(["/api/models/dictation/download", "/api/models/speakers/download"]);
+});
+
 test("shortcut practice only shows results for the focused field and can be skipped mid-hold", async ({ page }) => {
   await installFixtures(page, 0, { speechReady: () => true });
   let rejectFinish = true;
@@ -697,7 +767,7 @@ test("shortcut practice only shows results for the focused field and can be skip
   await page.getByRole("button", { name: "Open Parello" }).click();
   await expect(page.getByRole("alert")).toHaveText("Setup could not be saved.");
   rejectFinish = false;
-  await page.getByRole("button", { name: "Open Parello" }).click();
+  await page.getByRole("button", { name: "Open Parello", exact: true }).click();
   await page.locator(".sidebar").getByRole("button", { name: "Dictation", exact: true }).click();
   const change = page.getByRole("button", { name: "Change dictation shortcut" });
   await expect(page.getByRole("textbox", { name: "Practice dictation" })).toHaveCount(0);

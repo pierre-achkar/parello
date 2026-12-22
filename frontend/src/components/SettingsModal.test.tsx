@@ -296,7 +296,7 @@ it("asks again when audio will be deleted sooner", async () => {
   await user.selectOptions(select, "Delete when the final transcript is ready");
   const question = screen.getByRole("dialog", { name: "Delete recording audio sooner?" });
   expect(question.textContent).toContain("as soon as its transcript is final, instead of 30 days later.");
-  expect(question.textContent).toContain("Recordings that already have a final transcript lose their audio now, unless speaker labels are still missing.");
+  expect(question.textContent).toContain("Recordings that already have a final transcript lose their audio now, except where adding speaker labels failed or is still waiting. Speaker labels can't be added without the audio.");
   await user.click(within(question).getByRole("button", { name: "Cancel" }));
   expect(save).not.toHaveBeenCalled();
   expect(select.value).toBe("30d");

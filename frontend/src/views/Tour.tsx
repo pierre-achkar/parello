@@ -22,6 +22,8 @@ export interface TourProps extends Pick<DictationSetupProps, "snapshot" | "onReq
   /** Saves setup. The caller answers with `leaving` when it worked and `actionError` when it did not. */
   onFinish: () => void;
   actionError?: string;
+  /** The way into the app when setup cannot be saved. */
+  onOpenAnyway?: () => void;
   /** Setup is saved and Home is underneath: fly to the logo, then call `onLeft`. */
   leaving?: boolean;
   onLeft?: () => void;
@@ -135,7 +137,7 @@ function PermissionRow({ id, name, why, status, action, label, answersAtOnce, on
 
 export function Tour({
   speech, localAi, snapshot, name, onSaveName, onRequestMicrophone, onRequestInputMonitoring, onOpenSystemSettings,
-  onRefreshSnapshot, onArmPractice, onDisarmPractice, onPracticeScope, onFinish, actionError, leaving = false, onLeft,
+  onRefreshSnapshot, onArmPractice, onDisarmPractice, onPracticeScope, onFinish, actionError, onOpenAnyway, leaving = false, onLeft,
 }: TourProps) {
   const [step, setStep] = useState(storedStep);
   const stepNow = useRef(step);
@@ -143,8 +145,10 @@ export function Tour({
   const [error, setError] = useState("");
   useEffect(() => { heading.current?.focus(); }, [step]);
 
+  const startDownload = useRef(false);
   function go(next: number) {
     if (leaving) return;
+    startDownload.current = step === 1 && next === 2;
     store(STEP_KEY, String(next));
     stepNow.current = next;
     setError("");
@@ -156,14 +160,21 @@ export function Tour({
   const microphone = permissions?.microphone ?? "unavailable";
   const accessibility = permissions?.accessibility ?? "unavailable";
   const needsInputMonitoring = shortcutNeedsInputMonitoring(snapshot);
-  const allowed = microphone === "granted" && (accessibility === "granted" || accessibility === "not_required") && !needsInputMonitoring;
+  const missing = [
+    microphone !== "granted" && "Microphone", accessibility !== "granted" && accessibility !== "not_required" && "Accessibility",
+    needsInputMonitoring && "Input Monitoring",
+  ].filter(Boolean);
+  const allowed = missing.length === 0;
+  // Once asked for, it stays in the list and gets its tick.
+  const askedInputMonitoring = useRef(false);
+  if (needsInputMonitoring) askedInputMonitoring.current = true;
+  const showInputMonitoring = needsInputMonitoring || (askedInputMonitoring.current && permissions?.input_monitoring === "granted");
   const dictationReady = speech.ready && allowed && snapshot?.shortcuts.running === true;
 
   // Step 2: the speech model. Only the user's click starts it, never a reload.
   const downloading = speech.busy || speech.acting;
   const spaceWarning = !speech.ready && !downloading ? speech.option?.disk_warning : null;
   const cannotStart = Boolean(speech.statusError || speech.option?.runtime_available === false || spaceWarning);
-  const startDownload = useRef(false);
   useEffect(() => {
     if (!startDownload.current || step !== 2 || !speech.option || downloading || cannotStart) return;
     startDownload.current = false;
@@ -303,7 +314,7 @@ export function Tour({
         <li>Your files stay yours</li>
       </ul>
       <div className="on-actions">
-        <button className="on-cta" type="button" onClick={() => { startDownload.current = true; go(2); }}>Let's get started</button>
+        <button className="on-cta" type="button" onClick={() => go(2)}>Let's get started</button>
         <span className="on-sub">Setup takes about 3 minutes.</span>
       </div>
     </>
@@ -392,17 +403,19 @@ export function Tour({
             {...(accessibility === "unavailable" ? { action: onRefreshSnapshot, label: "Check again", answersAtOnce: true }
               : { action: () => onOpenSystemSettings("accessibility"), label: "Open System Settings", answersAtOnce: false })} />
         )}
-        {needsInputMonitoring && (
+        {showInputMonitoring && (
           <PermissionRow id="on-input" name="Input Monitoring" why={`So I notice when you hold ${shortcut}.`} status={permissions!.input_monitoring}
             onError={setError} action={onRequestInputMonitoring} label="Allow" answersAtOnce={false} />
         )}
       </ul>
       <span className="on-sr" role="status">
-        {[microphone === "granted" && "Microphone allowed.", accessibility === "granted" && "Accessibility allowed."].filter(Boolean).join(" ")}
+        {[microphone === "granted" && "Microphone allowed.", accessibility === "granted" && "Accessibility allowed.",
+          showInputMonitoring && !needsInputMonitoring && "Input Monitoring allowed."].filter(Boolean).join(" ")}
       </span>
       {problem(error)}
       <div className="on-actions">
-        <button className="on-cta" type="button" disabled={!allowed} onClick={() => go(4)}>Continue</button>
+        <button className="on-cta" type="button" disabled={!allowed} aria-describedby={allowed ? undefined : "on-why"} onClick={() => go(4)}>Continue</button>
+        {!allowed && <span className="on-sr" id="on-why">Still needed: {missing.join(", ")}.</span>}
         {!allowed && link("Skip dictation for now", () => go(5))}
       </div>
     </>
@@ -430,7 +443,7 @@ export function Tour({
           )}
       </div>
       <div className="on-local"><span>Transcribed on this Mac · 0 bytes sent</span></div>
-      {practiceBlock ? <p className="on-note">{practiceBlock}</p> : snapshot?.shortcuts.key === "fn" && (
+      {practiceBlock ? <p className="on-note" id="on-why">{practiceBlock}</p> : snapshot?.shortcuts.key === "fn" && (
         <p className="on-note">
           {FN_NOTE}{" "}
           <button type="button" className="list-btn is-plain" style={{ padding: 0 }} onClick={() => {
@@ -441,7 +454,8 @@ export function Tour({
       )}
       {problem(error || (practice.error && (practice.ready ? practice.error : "Practice couldn’t start. You can skip it for now.")))}
       <div className="on-actions">
-        <button className="on-cta" type="button" disabled={!practice.text} onClick={() => go(5)}>Sounds right</button>
+        <button className="on-cta" type="button" disabled={!practice.text} aria-describedby={practice.text ? undefined : "on-why"} onClick={() => go(5)}>Sounds right</button>
+        {!practice.text && !practiceBlock && <span className="on-sr" id="on-why">Practise once first, or skip this.</span>}
         {link("Skip", () => go(5))}
       </div>
     </>
@@ -487,6 +501,7 @@ export function Tour({
       {problem(actionError)}
       <div className="on-actions">
         <button className="on-cta is-beak" type="button" onClick={finish}>Open Parello</button>
+        {actionError && onOpenAnyway && link("Open Parello anyway", onOpenAnyway)}
         {link("Start the tour again", () => go(1))}
       </div>
     </>

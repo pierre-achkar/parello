@@ -80,7 +80,7 @@ it("saves a trimmed name and greets with it", async () => {
   expect(props.onSaveName).toHaveBeenCalledExactlyOnceWith("Ada");
   expect(await screen.findByRole("heading", { name: "You're all set, Ada!" })).toBeTruthy();
 });
-it("continues where it was when the window reloads after macOS asks for a restart", async () => {
+it("continues where it was when the window reloads", async () => {
   const first = setup();
   await first.user.click(button("Let's get started"));
   await first.user.click(button("Continue"));
@@ -139,6 +139,17 @@ it("warns instead of downloading when space is short, and can look again", async
   const enough = speech();
   update({ speech: enough });
   expect(enough.download).toHaveBeenCalledOnce();
+});
+it("forgets the wish to download when the user leaves the step", async () => {
+  const option = { label: "Parakeet TDT v3", size_label: "2.5 GB", runtime_available: true };
+  const { user, update } = setup({ speech: speech({ option: { ...option, disk_warning: "It needs 2.5 GB, and 1.2 GB is free on this Mac." } }) });
+  await user.click(button("Let's get started"));
+  await user.click(button("Set up later"));
+  const enough = speech();
+  update({ speech: enough });
+  await user.click(button("‹ Back"));
+  expect(button("Download").disabled).toBe(false);
+  expect(enough.download).not.toHaveBeenCalled();
 });
 it("shows real sizes, and the time left only after five seconds of progress", () => {
   vi.useFakeTimers();
@@ -212,6 +223,17 @@ it("gives the button back after a minute without an answer", async () => {
   expect(button("Open System Settings")).toBeTruthy();
   expect(props.onRefreshSnapshot).toHaveBeenCalled();
 });
+it("keeps the Input Monitoring row with its tick once it is granted", () => {
+  step(3);
+  const off = snap({ input_monitoring: "denied" });
+  const { update } = setup({ snapshot: { ...off, shortcuts: { ...off.shortcuts, running: false } } });
+  const reason = () => document.getElementById(button("Continue").getAttribute("aria-describedby") ?? "")?.textContent;
+  expect(reason()).toBe("Still needed: Input Monitoring.");
+  update({ snapshot: snap() });
+  expect(screen.getByText("Input Monitoring").closest("li")!.textContent).toContain("Allowed");
+  expect(button("Continue").disabled).toBe(false);
+  expect(reason()).toBeUndefined();
+});
 it("can go on without the Mac app's bridge", async () => {
   step(3);
   const { user } = setup({ snapshot: null, onRefreshSnapshot: vi.fn(async () => { throw new Error("no bridge"); }) });
@@ -238,6 +260,7 @@ it("practises with the real shortcut and releases it on the way out", async () =
   await waitFor(() => expect(document.activeElement).toBe(field));
   const armId = vi.mocked(props.onArmPractice).mock.calls[0][0];
   expect(button("Sounds right").disabled).toBe(true);
+  expect(document.getElementById(button("Sounds right").getAttribute("aria-describedby")!)!.textContent).toBe("Practise once first, or skip this.");
   await emit("ready", armId);
   expect(screen.getByText("Listening")).toBeTruthy();
   await emit("result", armId, { text: "Hello from my Mac." });
@@ -274,7 +297,7 @@ it.each([
 ])("says why practice is off when %s, and can be skipped", async (_why, patch, text) => {
   step(4);
   const { props, user } = setup(patch);
-  expect(screen.getByText(text, { selector: ".on-note" })).toBeTruthy();
+  expect(screen.getByText(text, { selector: ".on-note" }).id).toBe(button("Sounds right").getAttribute("aria-describedby"));
   await user.click(button("Skip"));
   expect(heading("What should I call you?")).toBeTruthy();
   expect(props.onArmPractice).not.toHaveBeenCalled();
@@ -312,6 +335,16 @@ it("stays on the last step when setup cannot be saved, and tries again", async (
   expect(screen.getByRole("alert").textContent).toBe("Setup could not be saved.");
   await user.click(button("Open Parello"));
   expect(props.onFinish).toHaveBeenCalledTimes(2);
+});
+it("offers a way into the app when setup cannot be saved", async () => {
+  step(6);
+  const onOpenAnyway = vi.fn();
+  const { props, user, update } = setup({ onOpenAnyway });
+  expect(screen.queryByRole("button", { name: "Open Parello anyway" })).toBeNull();
+  update({ actionError: "Setup could not be saved." });
+  await user.click(button("Open Parello anyway"));
+  expect(onOpenAnyway).toHaveBeenCalledOnce();
+  expect(props.onFinish).not.toHaveBeenCalled();
 });
 it("flies to the logo, then hands over and forgets the step", () => {
   vi.useFakeTimers();

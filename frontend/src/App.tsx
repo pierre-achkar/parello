@@ -9,7 +9,7 @@ import { LiveReturn } from "./components/LiveReturn";
 import { LivePanel } from "./components/LivePanel";
 import { SettingsModal, type SectionKey } from "./components/SettingsModal";
 import { Sidebar } from "./components/Sidebar";
-import { Toasts } from "./components/ui/Toast";
+import { toast, Toasts } from "./components/ui/Toast";
 import { nativeBridge } from "./dictation/nativeBridge";
 import type { DictationPreferences, NativeWorkspaceSnapshot } from "./dictation/types";
 import { liveRecordingBlockReason } from "./format";
@@ -204,26 +204,31 @@ export default function App() {
     setSetupError("");
     try {
       await saveDictationPreferences({ setup_version: 1, setup_skipped: !speech.ready });
-      setResumeSetup(false);
     } catch (reason) {
-      setSetupError(reason instanceof Error ? reason.message : "Setup status could not be saved.");
+      const why = reason instanceof Error ? reason.message : "Setup status could not be saved.";
+      if (resumeSetup) toast(why, true);
+      else setSetupError(why);
     } finally {
+      // The later setup screen always lets the user out; the tour has its own way on.
+      setResumeSetup(false);
       setupSave.current = false;
       setSavingSetup(false);
     }
   }
 
   function openSpeechSetup() {
-    setSetupError("");
     setResumeSetup(true);
     reloadSpeech();
   }
 
-  // The tour is for people who never finished setup. It stays a moment after that is saved, to fly into Home.
-  const needsTour = dictationPreferences?.setup_version === 0;
-  const [tourOpen, setTourOpen] = useState(false);
-  if (needsTour && !tourOpen) setTourOpen(true);
-  const leavingTour = tourOpen && !needsTour;
+  // The tour is for people who never finished setup. The first answer at the start decides for the whole
+  // session, so that it never replaces an app in use. "leaving" is the flight into Home.
+  const [tour, setTour] = useState<"undecided" | "open" | "leaving" | "closed">("undecided");
+  if (tour === "undecided" && (dictationPreferences || dictationPreferencesError)) {
+    setTour(dictationPreferences?.setup_version === 0 ? "open" : "closed");
+  }
+  if (tour === "open" && dictationPreferences?.setup_version !== 0) setTour("leaving");
+  const needsTour = tour === "open";
   const showOnboarding = needsTour || resumeSetup;
   const speechNeedsAttention = !speech.ready && Boolean(speech.busy || speech.option || speech.statusError);
   const setupStatus = speechNeedsAttention
@@ -285,7 +290,7 @@ export default function App() {
 
   return (
     <>
-      {tourOpen && (
+      {(tour === "open" || tour === "leaving") && (
         <Tour
           speech={speech}
           localAi={localAi}
@@ -301,8 +306,9 @@ export default function App() {
           onPracticeScope={nativeBridge.practiceScope}
           onFinish={() => { setView("home"); void leaveSpeechSetup(); }}
           actionError={setupError}
-          leaving={leavingTour}
-          onLeft={() => setTourOpen(false)}
+          onOpenAnyway={() => { setView("home"); setTour("leaving"); }}
+          leaving={tour === "leaving"}
+          onLeft={() => setTour("closed")}
         />
       )}
       {needsTour ? null : resumeSetup ? (
@@ -312,10 +318,9 @@ export default function App() {
           saving={savingSetup}
           onSkip={() => { void leaveSpeechSetup(); }}
           onFinish={() => { void leaveSpeechSetup(); }}
-          actionError={setupError}
         />
       ) : (
-        <div className={`shell${leavingTour ? " on-home" : ""}`}>
+        <div className={`shell${tour === "leaving" ? " on-home" : ""}`}>
           <Sidebar view={sidebarView} recording={live.active} paused={live.pausedAt !== null} onNavigate={setView} />
           <main>
             <InterruptedRecordings refreshToken={recoveryRefresh} onRecovered={onLiveJob} />

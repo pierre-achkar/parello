@@ -23,7 +23,7 @@ Parello is a Mac app. Recordings, speech recognition, speaker labels and the
 optional meeting briefs all run on your Mac.
 
 <p align="center">
-  <img src="docs/screenshots/transcript.png" alt="A meeting transcript in Parello with two colour-coded speakers, a playback bar and a search field" width="760" />
+  <img src="docs/screenshots/transcript.png" alt="A meeting transcript in Parello with two colour-coded speakers, a playback bar and a search button" width="760" />
 </p>
 
 **[Download Parello 0.1.2](https://github.com/pierre-achkar/parello/releases/latest)** for Apple Silicon

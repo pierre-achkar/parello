@@ -9,7 +9,7 @@
 - **A new design** for every screen, in light and dark, with a new app icon. A short tour helps you set up a new installation.
 - **Pause a recording.** Nothing is saved while it is paused, and the recording continues without a gap. The Flow Bar and the menu bar say "Paused".
 - **Undo a delete.** Dictations, vocabulary and inserts can be brought back for 5 seconds. If you quit Parello in that time, they are deleted.
-- **Tasks in briefs.** Action items can be ticked off, and show an owner and a date when somebody said them. Older briefs show plain lines until you write them again.
+- **Tasks in the Meeting protocol.** Its action items can be ticked off, and show an owner and a date when somebody said them. Check them before you rely on them: the model sometimes lists a suggestion nobody agreed to. Other templates show plain lines.
 - **Dictation history.** Open a dictation to see what cleanup changed, and switch between the original and the cleaned text.
 - **Mac menus.** Copy, paste, undo, select all and Quit now work from the keyboard and the menu bar.
 
@@ -21,7 +21,7 @@
 - Vocabulary is sorted by name; stars are no longer shown.
 - Parello asks before a new setting deletes recording audio sooner.
 - **Open in Finder** selects the transcript's folder instead of opening it.
-- Model sizes are rounded up: the smaller local AI model, Qwen 3.5 4B, is now shown as about 4 GB. The model is the same.
+- The smaller local AI model, Qwen 3.5 4B, is listed as about 4 GB, the size of its largest download. The model is the same.
 
 ## Parello 0.1.2
 

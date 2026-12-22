@@ -7,7 +7,8 @@ that can use the network. `scripts/verify_no_network.py` checks the core claim o
 
 | Data | Where |
 | --- | --- |
-| Recordings, imported audio, transcripts, speaker labels, exports | `~/Documents/Parello` (or the output folder you chose) and the app's data folder under `~/Library/Application Support/Parello/` |
+| Recordings and imported audio | Only the app's data folder, `~/Library/Application Support/Parello/` |
+| Transcripts, speaker labels, briefs, exports | `~/Documents/Parello` (or the output folder you chose) and the app's data folder |
 | Live recording chunks for crash recovery | `.live-sessions` inside the app's data folder |
 | Settings, dictionary, snippets, dictation history | The app's data folder |
 | Speech and speaker models | Hugging Face cache, `~/.cache/huggingface/hub` |
@@ -19,9 +20,10 @@ scripts, fonts or images.
 
 | Path | When | What is sent |
 | --- | --- | --- |
-| Model preparation | Only when you start it in setup or Settings › Models | The speech model from huggingface.co and the speaker model (a pinned copy, 33 MB) from github.com. No account or token is sent. `scripts/setup.sh` downloads the speaker model from huggingface.co with your token instead |
-| Local AI model download | Only when you include Local AI in setup or add a model in Settings › Models | Size lookup and model download requests to registry.ollama.ai, made by Parello and by Ollama |
+| Model preparation | Only when you start it: in setup, in Settings › Models, or for the speaker model with **Speaker label setup** on Home | The speech model from huggingface.co and the speaker model (a pinned copy, 33 MB) from github.com. No account or token is sent. `scripts/setup.sh` downloads the speaker model from huggingface.co with your token instead |
+| Local AI model download | The size is looked up while a setup screen is open and when you check a model in Settings › Models. The download starts only when you ask for it | Size lookup and model download requests to registry.ollama.ai, made by Parello and by Ollama |
 | Meeting brief or dictation clean-up with Ollama | When you use Local AI | Nothing leaves the Mac; Ollama runs on `127.0.0.1:11434`. The Mac app starts its own copy of Ollama when none is running, with Ollama's cloud features switched off (`OLLAMA_NO_CLOUD=1`) so it opens no connection while idle |
+| Update check | Only when you press **Check for updates** in Settings › Version, or once a day if you switched that on there | A request for the list of versions on github.com, and the download if you install one. Nothing about you or your recordings |
 
 There is no cloud fallback for transcription, speaker labelling or dictation, and no usage analytics.
 
@@ -46,4 +48,5 @@ to 16 seconds offline.
 The Swift app layer, live recording, dictation and briefs are not run by the script; they use the same local
 backend and engines. The check covers one recording on one Mac, not every setting.
 
-Recording audio is kept by default. Settings > Recording audio can delete it after 30 days or once the final transcript is ready; transcripts always stay. It also removes the crash-recovery chunks in `.live-sessions` of the finished recording; interrupted recordings are never touched.
+Recording audio is kept by default. **Settings › Privacy › Recording audio** can delete it after 30 days or once the final transcript is ready; transcripts always stay.
+With either choice the audio is kept as long as speaker labels failed or are still waiting for that recording, because they cannot be added without it. Deleting the audio also removes the crash-recovery chunks in `.live-sessions` of the finished recording; interrupted recordings are never touched.

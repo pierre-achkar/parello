@@ -1,5 +1,28 @@
 # Release notes
 
+## Next version
+
+> **Make a backup before you update.** Quit Parello and copy the folder `~/Library/Application Support/Parello` to a safe place. This version changes the format of the dictation history when it first starts. After that, Parello 0.1.2 and older do not open at all: they say "Parello could not start", and **Retry** does not help. Your recordings, transcripts and dictations are still there and undamaged. Install this version again to use them, or put the backup back to return to the older one.
+
+**New**
+
+- **A new design** for every screen, in light and dark, with a new app icon. A short tour helps you set up a new installation.
+- **Pause a recording.** Nothing is saved while it is paused, and the recording continues without a gap. The Flow Bar and the menu bar say "Paused".
+- **Undo a delete.** Dictations, vocabulary and inserts can be brought back for 5 seconds. If you quit Parello in that time, they are deleted.
+- **Tasks in briefs.** Action items can be ticked off, and show an owner and a date when somebody said them. Older briefs show plain lines until you write them again.
+- **Dictation history.** Open a dictation to see what cleanup changed, and switch between the original and the cleaned text.
+- **Mac menus.** Copy, paste, undo, select all and Quit now work from the keyboard and the menu bar.
+
+**What is different**
+
+- Transcribe has one list with all recordings, and one language for recording and importing.
+- Choosing another template or language for a finished brief rewrites it at once.
+- Built-in templates and rewrites cannot be edited. Duplicate one to make your own. Templates you had already changed are kept under **Your templates**.
+- Vocabulary is sorted by name; stars are no longer shown.
+- Parello asks before a new setting deletes recording audio sooner.
+- **Open in Finder** selects the transcript's folder instead of opening it.
+- Model sizes are rounded up: the smaller local AI model, Qwen 3.5 4B, is now shown as about 4 GB. The model is the same.
+
 ## Parello 0.1.2
 
 - **Dictation finds the text field in more apps.** In apps built on Electron, such as VS Code, Parello could say "couldn't find the text field" even with the cursor in a text box. It now asks these apps to show their text fields when they come to the front.

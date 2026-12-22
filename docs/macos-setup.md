@@ -68,13 +68,13 @@ recognition uses those files offline.
 apps). It offers Input Monitoring only if the shortcut still needs access
 after Accessibility is allowed. For meetings, choose
 Microphone or System audio when you record. First run asks only about model
-downloads. To test your shortcut privately, open **Dictation → Change**.
+downloads. To test your shortcut privately, open **Dictation › Shortcut › Change**.
 Dictation language
 defaults to **Detect automatically** on a new profile; file and recording
 languages are chosen separately.
 
-Choose **System**, **Light**, or **Dark** under Settings → General → Appearance.
-System follows the macOS appearance. The choice applies to the window and the
+Choose **Auto**, **Light**, or **Dark** under Settings → General → Appearance.
+Auto follows the macOS appearance. The choice applies to the window and the
 Flow Bar.
 
 The speech model loads into memory the first time it is used, so the first
@@ -137,7 +137,7 @@ other keystrokes are never logged or stored. It is active so the binding's own
 ordinary key (an F-key or the letter of a combination) does not also type;
 modifier and fn events pass through unchanged.
 
-Choose the key in Settings › General. Allowed: fn, left or right ⌘/⌥/⌃/⇧, F1–F19,
+Choose the key with **Dictation › Shortcut › Change**. Allowed: fn, left or right ⌘/⌥/⌃/⇧, F1–F19,
 two or more modifiers (for example ⌃⌥), or modifiers plus one letter, number or
 Space (for example ⌃⇧Space). A single letter or number is rejected. Hold the key
 for a moment to talk and release to finish; double-press for hands-free and press
@@ -173,7 +173,7 @@ local files in that same application-support directory.
 
 Completed live and imported transcriptions are saved in named folders under
 `~/Documents/Parello` by default. **Settings › General › Output folder** changes
-where new jobs save; it does not move earlier results. **Open in Finder** opens
+where new jobs save; it does not move earlier results. **Open in Finder** shows
 the current transcription’s folder, including any saved brief.
 
 Model weights live in their model caches, not inside `Parello.app`. Removing the

@@ -2001,3 +2001,60 @@ it("shows grey bars while the first brief is written", async () => {
   expect(await screen.findByText("New summary")).toBeTruthy();
   expect(document.querySelector(".bf-skel")).toBeNull();
 });
+
+/** Generates and checks that the request is for the template the selector shows. */
+async function expectSentAsShown(shown: string, button: string) {
+  const select = screen.getByRole("combobox", { name: "Template" }) as HTMLSelectElement;
+  expect(select.selectedOptions[0].textContent).toBe(shown);
+  const id = select.value;
+  vi.mocked(api.generateBrief).mockResolvedValue(makeBrief("New summary"));
+  await userEvent.setup().click(screen.getByRole("button", { name: button }));
+  expect(vi.mocked(api.generateBrief).mock.calls[0][1]).toBe(id);
+  await screen.findByText("New summary");
+}
+
+it("ignores a template that was deleted after it was chosen for the first brief", async () => {
+  pickBriefTemplate("chosen-deleted", "gone");
+  await openBriefWith(null, { briefTemplate: "short-summary" }, { id: "chosen-deleted" });
+  await expectSentAsShown("Short summary", "Generate brief");
+});
+
+it("ignores a deleted template picked for a recording that has a brief", async () => {
+  pickBriefTemplate("picked-deleted", "gone");
+  await openBriefWith(makeBrief("Old summary"), {}, { id: "picked-deleted" });
+  await expectSentAsShown("Meeting protocol", "Regenerate");
+});
+
+it("ignores a deleted default template, also after a language was chosen", async () => {
+  const { user, job } = await openBriefWith(null, { briefTemplate: "gone" });
+  await user.selectOptions(screen.getByRole("combobox", { name: "Language" }), "de");
+  await expectSentAsShown("Meeting protocol", "Generate brief");
+  expect(api.generateBrief).toHaveBeenCalledWith(job.id, "protocol", "de");
+});
+
+it("keeps a chosen template when the language is chosen before the templates have loaded", async () => {
+  pickBriefTemplate("slow-templates", "short-summary");
+  const list = deferred<{ templates: typeof twoTemplates }>();
+  vi.mocked(api.listBriefTemplates).mockReturnValue(list.promise);
+  await openBriefTab(null, { id: "slow-templates" });
+  const user = userEvent.setup();
+  await user.click(await screen.findByRole("button", { name: "Brief" }));
+  await user.selectOptions(await screen.findByRole("combobox", { name: "Language" }), "de");
+  list.resolve({ templates: twoTemplates });
+  await screen.findByRole("option", { name: "Short summary" });
+  await expectSentAsShown("Short summary", "Generate brief");
+});
+
+it("asks for another template when the brief's own was deleted", async () => {
+  const { user, template, job } = await openBriefWith({ ...sectionsBrief(), template: { id: "gone", name: "Retro" } });
+  expect(template().selectedOptions[0].textContent).toBe("Retro (deleted)");
+  expect(screen.getByText("The template “Retro” was deleted. Choose another one to rewrite this brief.")).toBeTruthy();
+  expect(screen.getByRole("button", { name: "Regenerate" })).toHaveProperty("disabled", true);
+  expect(screen.getByRole("combobox", { name: "Language" })).toHaveProperty("disabled", true);
+  vi.mocked(api.generateBrief).mockResolvedValue(makeBrief("New summary"));
+  await user.selectOptions(template(), "protocol");
+  expect(api.generateBrief).toHaveBeenCalledWith(job.id, "protocol", "auto");
+  await screen.findByText("New summary");
+  expect(screen.queryByText(/was deleted/)).toBeNull();
+  expect(screen.getByRole("button", { name: "Regenerate" })).toHaveProperty("disabled", false);
+});

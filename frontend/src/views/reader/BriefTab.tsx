@@ -150,21 +150,26 @@ export function BriefTab({ job, onRefresh, speakerSlots, model, defaultTemplate,
     setNoMatches(Boolean(needle) && !found);
   }, [query, brief]);
 
-  // Before the first brief an unknown (for example deleted) saved template falls back to the protocol.
-  const known = (id: string) => templates.some((t) => t.id === id);
+  // What the selector shows is what is sent, so a chosen or default template that is not
+  // offered (deleted, or the list has not loaded) does not count. Only the brief's own stays.
+  const options: { id: string; name: string }[] = templates.length ? [...templates] : [{ id: "protocol", name: "Meeting protocol" }];
+  const offered = (id?: string) => options.some((t) => t.id === id) ? id : undefined;
+  const own = brief ? brief.template?.id ?? "protocol" : undefined;
   const current: Choice = {
-    template: choice?.template ?? (brief ? brief.template?.id ?? "protocol" : known(defaultTemplate) ? defaultTemplate : "protocol"),
+    template: offered(choice?.template) ?? own ?? offered(defaultTemplate) ?? "protocol",
     language: choice?.language ?? brief?.language ?? "auto",
   };
-  const options: { id: string; name: string }[] = templates.length ? [...templates] : [{ id: "protocol", name: "Meeting protocol" }];
-  if (!options.some((t) => t.id === current.template) && brief?.template?.id === current.template) {
-    options.push({ id: current.template, name: `${brief.template.name}${templates.length ? " (deleted)" : ""}` });
+  /** The brief's own template no longer exists, so it cannot be used again. */
+  const deleted = templates.length > 0 && !offered(current.template);
+  const retry = failure && offered(failure.choice.template) ? failure.choice : current;
+  if (brief?.template && !offered(current.template)) {
+    options.push({ id: current.template, name: `${brief.template.name}${deleted ? " (deleted)" : ""}` });
   }
 
   function choose(change: Partial<Choice>) {
     if (change.template) onTemplate?.(change.template);
-    const next = { ...current, ...change };
-    if (brief) { write(next); return; }
+    if (brief) { write({ ...current, ...change }); return; }
+    const next = { ...choice, ...change };
     chosen.set(jobId, next);
     setChoice(next);
   }
@@ -294,7 +299,7 @@ export function BriefTab({ job, onRefresh, speakerSlots, model, defaultTemplate,
             </label>
             <label className="bf-field">
               <span>Language</span>
-              <select value={current.language} disabled={generating} onChange={(e) => choose({ language: e.target.value })}>
+              <select value={current.language} disabled={generating || deleted} onChange={(e) => choose({ language: e.target.value })}>
                 <option value="auto">Same as the transcript</option>
                 <option value="en">English</option>
                 <option value="de">German</option>
@@ -303,18 +308,21 @@ export function BriefTab({ job, onRefresh, speakerSlots, model, defaultTemplate,
             <div className="bf-controls__end">
               <button className="bf-link" type="button" onClick={onManage}>Manage templates</button>
               {brief && (
-                <button className="btn ghost sm bf-regen" type="button" disabled={generating} onClick={() => write(current)}>
+                <button className="btn ghost sm bf-regen" type="button" disabled={generating || deleted} onClick={() => write(current)}>
                   <svg aria-hidden="true" width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round"><path d="M20 11a8 8 0 1 0-2.3 5.7" /><path d="M20 4v7h-7" /></svg>
                   Regenerate
                 </button>
               )}
             </div>
           </div>
+          {deleted && !generating && (
+            <div className="note info" role="status">The template “{brief?.template?.name}” was deleted. Choose another one to rewrite this brief.</div>
+          )}
           {failure && (
             <Alert tone="error" title="Couldn’t write the brief" actions={
               <>
                 {onOpenModels && <button className="fb-btn" type="button" onClick={onOpenModels}>Open Models</button>}
-                <button className="fb-btn is-primary" type="button" disabled={generating} onClick={() => write(failure.choice)}>Try again</button>
+                <button className="fb-btn is-primary" type="button" disabled={generating || (deleted && retry === current)} onClick={() => write(retry)}>Try again</button>
               </>
             }>
               {failure.why}

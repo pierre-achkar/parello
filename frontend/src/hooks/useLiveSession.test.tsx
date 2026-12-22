@@ -766,6 +766,44 @@ it("stays paused through a short connection loss and continues the numbering", a
   expect(audioHeaders(resumed).map((h) => [h.sequence, h.timestamp_s])).toEqual([[1, 1]]);
 });
 
+it("survives a second short connection loss in the same pause", async () => {
+  const { result, socket, onInterrupted } = await recordForPause();
+  frame(0); await ack(socket);
+  act(() => result.current.pause());
+  const reconnect = async (epoch: string) => {
+    await act(async () => { FakeWebSocket.instances.at(-1)!.drop(); await vi.advanceTimersByTimeAsync(500); });
+    const next = FakeWebSocket.instances.at(-1)!;
+    await act(async () => next.open());
+    await act(async () => next.receive({ ...captureReady(), source_ids: ["microphone"], resumed: true, capture_epoch: epoch, next_sequences: { microphone: 1 } }));
+    return next;
+  };
+  const second = await reconnect("epoch-2");
+  expect(result.current.live.notice).toBeNull();
+  await act(async () => second.receive({ type: "error", message: "The live model stopped." }));
+  expect(result.current.live).toMatchObject({ active: true, notice: "The live model stopped. Saved audio is preserved." });
+
+  for (let sequence = 1; sequence <= 60; sequence++) frame(sequence);
+  const third = await reconnect("epoch-3");
+  expect(result.current.live).toMatchObject({ active: true, ready: true, notice: null });
+  expect(result.current.live.pausedAt).not.toBeNull();
+  expect(onInterrupted).not.toHaveBeenCalled();
+  act(() => result.current.resume());
+  frame(61); frame(62);
+  expect(audioHeaders(third).map((h) => h.sequence)).toEqual([1, 2]);
+});
+
+it("clears the reconnect notice once the waiting audio is saved, also during a pause", async () => {
+  const { result, socket } = await recordForPause();
+  frame(0); act(() => result.current.pause());
+  await act(async () => { socket.drop(); await vi.advanceTimersByTimeAsync(500); });
+  const resumed = FakeWebSocket.instances[1];
+  await act(async () => resumed.open());
+  await act(async () => resumed.receive({ ...captureReady(), source_ids: ["microphone"], resumed: true }));
+  expect(result.current.live.notice).toMatch(/reconnected/i);
+  await ack(resumed);
+  expect(result.current.live.notice).toBeNull();
+});
+
 it("shows today's error when the connection stays lost during a pause", async () => {
   const { result, socket, onInterrupted } = await recordForPause();
   frame(0); act(() => result.current.pause());

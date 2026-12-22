@@ -32,6 +32,7 @@
   .navitem:disabled { opacity: .4; cursor: not-allowed; }
   .sidebar-footer { margin-top: auto; padding-top: 10px; border-top: 1px solid var(--line); }
   .recording-dot { width: 7px; height: 7px; margin-left: auto; border-radius: 50%; background: var(--rec); }
+  .recording-dot.is-paused { background: var(--muted-2); }
   /* Was main#main before the React port; the shell renders one <main>. */
   .shell > main { flex: 1; min-width: 0; min-height: 100vh; overflow: auto; background: var(--flow-window); }
   @media (max-width: 780px) {

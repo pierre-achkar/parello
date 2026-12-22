@@ -114,6 +114,14 @@ final class FlowBarPresentationTests: XCTestCase {
         XCTAssertFalse(MeetingBarState.isValidReport(report.merging(["other": true]) { $1 }))
     }
 
+    func testOnlyARunningRecordingCanBePaused() {
+        XCTAssertTrue(MeetingBarState.recording(startedAt: Date()).showsPaused(true))
+        XCTAssertFalse(MeetingBarState.recording(startedAt: Date()).showsPaused(false))
+        for state in [MeetingBarState.idle, .starting, .stopping, .failed("Stopped", retryable: false)] {
+            XCTAssertFalse(state.showsPaused(true))
+        }
+    }
+
     func testWorkspaceMeetingReportsParseAndRejectUnknownStates() {
         let now = Date(timeIntervalSince1970: 2_000)
         XCTAssertEqual(MeetingBarState.fromReport(state: "idle", startedAtMilliseconds: nil, message: nil), .idle)

@@ -278,7 +278,7 @@ export default function App() {
         />
       ) : (
         <div className="shell">
-          <Sidebar view={sidebarView} recording={live.active} onNavigate={setView} />
+          <Sidebar view={sidebarView} recording={live.active} paused={live.pausedAt !== null} onNavigate={setView} />
           <main>
             <InterruptedRecordings refreshToken={recoveryRefresh} onRecovered={onLiveJob} />
             {live.active && pageRoute.view !== "meetings" && (

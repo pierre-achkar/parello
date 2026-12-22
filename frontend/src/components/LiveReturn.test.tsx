@@ -21,3 +21,8 @@ it("shows the live recording duration and returns to Meetings", async () => {
   screen.getByRole("button", { name: "Recording 0:42 · Return" }).click();
   expect(onReturn).toHaveBeenCalledOnce();
 });
+
+it("does not look like a running recording while paused", () => {
+  render(<LiveReturn live={{ startedAt: 80_000, pausedAt: 92_000 } as LiveState} onReturn={vi.fn()} />);
+  expect(screen.getByRole("button", { name: "Paused 0:12 · Return" }).className).toContain("is-paused");
+});

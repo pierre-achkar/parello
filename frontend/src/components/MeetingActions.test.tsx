@@ -78,6 +78,15 @@ it("names a file it cannot transcribe until the next valid one", async () => {
   expect(screen.queryByRole("alert")).toBeNull();
 });
 
+it("hides a rejected file while recording", () => {
+  const { rerender } = render(<MeetingActions {...props} />);
+  pick("Q4 plan.pages");
+  rerender(<MeetingActions {...props} recording />);
+  expect(zone().textContent).toBe("Stop the recording to add a file");
+  expect(zone().className).not.toContain("is-invalid");
+  expect(screen.queryByRole("alert")).toBeNull();
+});
+
 it("uploads the good files when one of several is bad", async () => {
   render(<MeetingActions {...props} />);
   fireEvent.drop(zone(), { dataTransfer: { files: [file("a.wav"), file("notes.pages"), file("b.m4a")] } });

@@ -397,7 +397,7 @@ public final class DictationController {
         // While the bar waits for a start it asked for, an idle report is the page's old state.
         if next == .idle, meetingState == .starting { return }
         if case .recording = next { meetingQuiet = quiet } else { meetingQuiet = nil }
-        if case .recording = next { meetingPaused = paused } else { meetingPaused = false }
+        meetingPaused = next.showsPaused(paused)
         // A report without a start time must not restart a running timer.
         if case .recording = next, case .recording = meetingState, startedAtMilliseconds == nil { return }
         meetingStartTimeout?.cancel()

@@ -17,6 +17,12 @@ public enum MeetingBarState: Equatable, Sendable {
         }
     }
 
+    /// Whether the reported pause counts: only a running recording can be paused.
+    public func showsPaused(_ reported: Bool) -> Bool {
+        if case .recording = self { return reported }
+        return false
+    }
+
     /// Checks the keys and value types of a `meeting.state` bridge message.
     public static func isValidReport(_ body: [String: Any]) -> Bool {
         let quiet = body["quiet"] as? [String: Any]

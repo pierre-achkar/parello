@@ -31,3 +31,10 @@ it("marks Transcribe as recording while another view is open", () => {
 
   expect(screen.getByRole("img", { name: "Recording" })).toBeTruthy();
 });
+
+it("says that the recording is paused", () => {
+  render(<Sidebar view="home" recording paused onNavigate={vi.fn()} />);
+
+  expect(screen.queryByRole("img", { name: "Recording" })).toBeNull();
+  expect(screen.getByRole("img", { name: "Recording paused" }).className).toContain("is-paused");
+});

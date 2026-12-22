@@ -335,6 +335,8 @@
     background: var(--white); color: var(--ink); font: 600 12px/18px var(--font); font-variant-numeric: tabular-nums;
     cursor: pointer; box-shadow: var(--shadow-xs); }
   .live-return > span:first-child { width: 7px; height: 7px; border-radius: 50%; background: var(--rec); }
+  .live-return.is-paused { border-color: var(--line); }
+  .live-return.is-paused > span:first-child { background: var(--muted-2); }
   .live-return__separator { color: var(--muted); }
 
 

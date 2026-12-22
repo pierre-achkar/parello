@@ -17,10 +17,11 @@ export function LiveReturn({ live, onReturn }: Props) {
   }, []);
 
   const elapsed = elapsedSeconds(live, now);
+  const paused = live.pausedAt !== null;
 
   return (
-    <button className="live-return" type="button" onClick={onReturn}>
-      <span aria-hidden="true" />{live.pausedAt === null ? "Recording" : "Paused"} {fmtDur(elapsed) || "0:00"}
+    <button className={`live-return${paused ? " is-paused" : ""}`} type="button" onClick={onReturn}>
+      <span aria-hidden="true" />{paused ? "Paused" : "Recording"} {fmtDur(elapsed) || "0:00"}
       <span className="live-return__separator">·</span> Return
     </button>
   );

@@ -17,10 +17,11 @@ const TOOLS: [View, string, typeof MicIcon][] = [
 interface Props {
   view: View;
   recording?: boolean;
+  paused?: boolean;
   onNavigate: (view: View) => void;
 }
 
-export function Sidebar({ view, recording = false, onNavigate }: Props) {
+export function Sidebar({ view, recording = false, paused = false, onNavigate }: Props) {
   const active = view === "reader" ? "meetings" : view;
 
   const item = ([key, label, Icon]: [View, string, typeof MicIcon]) => (
@@ -33,7 +34,9 @@ export function Sidebar({ view, recording = false, onNavigate }: Props) {
     >
       <Icon />
       {label}
-      {key === "meetings" && recording && <span className="recording-dot" role="img" aria-label="Recording" />}
+      {key === "meetings" && recording && (
+        <span className={`recording-dot${paused ? " is-paused" : ""}`} role="img" aria-label={paused ? "Recording paused" : "Recording"} />
+      )}
     </button>
   );
 

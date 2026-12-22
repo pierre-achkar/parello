@@ -34,6 +34,7 @@ export function JobRow({ job, versions = 1, onOpen, onRemove, onRename, onCancel
   const [saving, setSaving] = useState(false);
   const [action, setAction] = useState<"cancel" | "retry" | null>(null);
   const [error, setError] = useState<string | null>(null);
+  const row = useRef<HTMLDivElement>(null);
   const renameButton = useRef<HTMLButtonElement>(null);
 
   const name = jobDisplayTitle(job);
@@ -45,8 +46,11 @@ export function JobRow({ job, versions = 1, onOpen, onRemove, onRename, onCancel
   const failed = !active && job.status !== "done";
 
   function closeRename() {
+    // Saving takes a moment; the user may be typing somewhere else by now.
+    const focused = document.activeElement;
+    const restore = !focused || focused === document.body || row.current?.contains(focused);
     flushSync(() => { setDraft(null); setError(null); setSaving(false); });
-    renameButton.current?.focus();
+    if (restore) renameButton.current?.focus();
   }
 
   async function saveName() {
@@ -81,7 +85,7 @@ export function JobRow({ job, versions = 1, onOpen, onRemove, onRename, onCancel
 
   if (draft !== null) {
     return (
-      <div className="trow">
+      <div className="trow" ref={row}>
         <div className="trow-open">
           <span aria-hidden="true" className={`dot ${job.status}`} />
           <input className="ed-input" aria-label="Recording name" style={{ maxWidth: 420 }} autoFocus maxLength={120}

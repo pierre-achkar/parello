@@ -60,6 +60,22 @@ it("saves a new name with Enter, keeps it with Escape, and gives the focus back"
   await waitFor(() => expect(document.activeElement).toBe(rename()));
 });
 
+it("leaves the focus alone when a name is saved after the user moved on", async () => {
+  const user = userEvent.setup();
+  let finish!: () => void;
+  const onRename = vi.fn(() => new Promise<void>((resolve) => { finish = resolve; }));
+  render(<><JobRow job={job({ status: "done" })} onOpen={vi.fn()} onRemove={vi.fn()} onRename={onRename}
+    onCancel={vi.fn()} onRetry={vi.fn()} /><input aria-label="Other row" /></>);
+  await user.click(screen.getByRole("button", { name: "Rename Product sync" }));
+  await user.type(screen.getByRole("textbox", { name: "Recording name" }), " two{Enter}");
+  const other = screen.getByRole("textbox", { name: "Other row" });
+  await user.type(other, "still ty");
+  finish();
+  await waitFor(() => expect(screen.queryByRole("textbox", { name: "Recording name" })).toBeNull());
+  await user.keyboard("ping");
+  expect((other as HTMLInputElement).value).toBe("still typing");
+});
+
 it("offers retry when a failed meeting can be retried", async () => {
   const user = userEvent.setup();
   const onRetry = vi.fn(async () => {});

@@ -56,6 +56,8 @@ export function MeetingActions({
   const captureSources = SOURCE_OPTIONS[source];
   const shownSource = !recording || !recordingSources.length ? source
     : recordingSources.length > 1 ? "both" : recordingSources[0];
+  // Not next to "Stop the recording to add a file".
+  const rejected = recording ? [] : badFiles;
   const micBlocked = microphoneDenied && captureSources.includes("microphone");
 
   const recent = settings?.recent_languages ?? [];
@@ -85,17 +87,17 @@ export function MeetingActions({
     setUploadNotice(null);
     const extensions = caps?.audio_extensions ?? [];
     const accepted: File[] = [];
-    const rejected: string[] = [];
+    const unusable: string[] = [];
     const errors: string[] = [];
     for (const file of Array.from(list)) {
       const extension = "." + file.name.split(".").pop()?.toLowerCase();
       if (extensions.length && !extensions.includes(extension)) {
-        rejected.push(file.name);
+        unusable.push(file.name);
       } else {
         accepted.push(file);
       }
     }
-    setBadFiles(rejected);
+    setBadFiles(unusable);
     if (!accepted.length) return;
 
     const transcriptionOnly = settings?.mode !== "transcribe" && caps?.diarization_available === false;
@@ -168,16 +170,16 @@ export function MeetingActions({
           </div>
           {/* aria-disabled, not disabled: a disabled button gets no drag events, and the web view would open the dropped file. */}
           <button type="button" aria-disabled={uploadBlocked} {...dropHandlers}
-                  className={`tnew__drop${badFiles.length ? " is-invalid" : ""}${dragging ? " is-dragging" : ""}${uploadBlocked ? " is-disabled" : ""}`}
+                  className={`tnew__drop${rejected.length ? " is-invalid" : ""}${dragging ? " is-dragging" : ""}${uploadBlocked ? " is-disabled" : ""}`}
                   onClick={() => { if (!uploadBlocked) picker.current?.click(); }}>
             <svg aria-hidden="true" width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.8" strokeLinecap="round" strokeLinejoin="round"><path d="M12 16V4" /><path d="m7 9 5-5 5 5" /><path d="M5 20h14" /></svg>
             <span>
               {recording ? "Stop the recording to add a file"
-                : badFiles.length ? `“${badFiles[0]}”${badFiles.length > 1 ? ` and ${badFiles.length - 1} more` : ""} can’t be transcribed. Click to try another file`
+                : rejected.length ? `“${rejected[0]}”${rejected.length > 1 ? ` and ${rejected.length - 1} more` : ""} can’t be transcribed. Click to try another file`
                   : "Click to upload or drop a file here"}
             </span>
           </button>
-          {badFiles.length > 0 && (
+          {rejected.length > 0 && (
             <div className="field-msg" role="alert" style={{ marginTop: -4 }}>
               <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" aria-hidden="true"><circle cx="12" cy="12" r="9" /><path d="M12 7.5v5.5" /><path d="M12 16.5v.01" /></svg>
               <span>Use an audio or video file, for example m4a, mp3, wav, mp4 or mov.</span>

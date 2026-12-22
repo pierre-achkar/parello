@@ -14,6 +14,7 @@ import type { InFlightFrame, LiveSegment, PendingFrame } from "./liveProtocol";
 import { PauseGate } from "./pauseGate";
 
 const TARGET_RATE = 16000;
+const RECONNECTED = "Reconnected. Catching up from saved audio…";
 const SEND_SAMPLES = 16000; // 1 s at 16 kHz
 
 export interface LiveState {
@@ -156,6 +157,15 @@ export function useLiveSession(onJob: (job: Job) => void, onInterrupted?: () => 
     const inFlightSamplesTotal = () => Object.values(inFlight).reduce(
       (sum, frames) => sum + [...frames.values()].reduce((subtotal, frame) => subtotal + frame.samples.length, 0), 0,
     );
+
+    /** The connection works again: the next loss gets its own 30 s. */
+    const reconnected = () => {
+      if (!reconnecting) return;
+      reconnecting = false;
+      reconnectAttempts = 0;
+      reconnectStartedAt = 0;
+      setState((current) => current.notice === RECONNECTED ? { ...current, notice: null } : current);
+    };
 
     const setSourceLevel = (source: string, level: number, frame = false) => {
       setState((current) => ({
@@ -424,16 +434,20 @@ export function useLiveSession(onJob: (job: Job) => void, onInterrupted?: () => 
           const canCapture = !(stopping && captureStopped);
           ready.current = canCapture;
           captureStartedAt ||= Date.now();
+          // Read now: `reconnecting` can change before React runs the update.
+          const notice = reconnecting ? RECONNECTED
+            : failedSources.size ? "Continuing without previously failed audio sources."
+              : "Saving audio locally; live transcription will catch up when local processing is available…";
           setState((s) => ({
             ...s, ready: canCapture, saved: true, startedAt: s.startedAt || Date.now(),
             sourceLabels: Object.fromEntries(selectedSources.map((source) => [
               source,
               `${source === "system" ? "System audio" : "Microphone"}${failedSources.has(source) ? " (stopped)" : ""}`,
             ])),
-            notice: reconnecting ? "Reconnected. Catching up from saved audio…"
-              : failedSources.size ? "Continuing without previously failed audio sources."
-                : "Saving audio locally; live transcription will catch up when local processing is available…",
+            notice,
           }));
+          // While paused no audio is sent, so no ack would say that the connection is back. A Stop keeps its one limit.
+          if (msg.resumed && !stopping && !inFlightTotal() && !pendingTotal() && !Object.keys(sourceFailures).length) reconnected();
           if (stopping && captureStopped) {
             flush();
           } else if (!activeCaptureSources.length) {
@@ -458,7 +472,7 @@ export function useLiveSession(onJob: (job: Job) => void, onInterrupted?: () => 
         } else if (msg.type === "ready") {
           setState((s) => ({
             ...s, transcriptionReady: true,
-            notice: reconnecting ? "Reconnected. Catching up from saved audio…" : null,
+            notice: reconnecting ? RECONNECTED : null,
             modelTag: `${msg.backend} · ${(msg.model || "").split("/").pop()}`,
           }));
         } else if (msg.type === "partial") {
@@ -478,22 +492,14 @@ export function useLiveSession(onJob: (job: Job) => void, onInterrupted?: () => 
         } else if (msg.type === "ack") {
           if (captureEpoch && msg.capture_epoch !== captureEpoch) return;
           inFlight[msg.source_id]?.delete(msg.sequence);
-          if (reconnecting) {
-            reconnecting = false;
-            reconnectAttempts = 0;
-            reconnectStartedAt = 0;
-          }
+          reconnected();
           flush();
           finishStop();
         } else if (msg.type === "source_failure_ack") {
           if (captureEpoch && msg.capture_epoch !== captureEpoch) return;
           delete sourceFailures[msg.source_id];
           inFlightSourceFailures.delete(msg.source_id);
-          if (reconnecting) {
-            reconnecting = false;
-            reconnectAttempts = 0;
-            reconnectStartedAt = 0;
-          }
+          reconnected();
           flush();
           finishStop();
         } else if (msg.type === "busy") {

@@ -26,6 +26,10 @@ public final class DictationController {
     public private(set) var meetingQuiet: MeetingQuietWarning? {
         didSet { if oldValue != meetingQuiet { onMeetingStateChange?(meetingState) } }
     }
+    /// The workspace records but saves nothing right now.
+    public private(set) var meetingPaused = false {
+        didSet { if oldValue != meetingPaused { onMeetingStateChange?(meetingState) } }
+    }
     private var meetingReminderTask: Task<Void, Never>?
     /// Settings › Meetings "Suggest recording when a call starts". On until the workspace says otherwise.
     public private(set) var meetingSuggestionEnabled = true
@@ -381,7 +385,7 @@ public final class DictationController {
     public func workspaceReportedMeeting(
         state: String, startedAtMilliseconds: Double?, message: String?,
         reminder: Bool? = nil, indicator: Bool? = nil, suggestion: Bool? = nil,
-        quiet: MeetingQuietWarning? = nil
+        quiet: MeetingQuietWarning? = nil, paused: Bool = false
     ) throws {
         guard let next = MeetingBarState.fromReport(
             state: state, startedAtMilliseconds: startedAtMilliseconds, message: message
@@ -393,6 +397,7 @@ public final class DictationController {
         // While the bar waits for a start it asked for, an idle report is the page's old state.
         if next == .idle, meetingState == .starting { return }
         if case .recording = next { meetingQuiet = quiet } else { meetingQuiet = nil }
+        if case .recording = next { meetingPaused = paused } else { meetingPaused = false }
         // A report without a start time must not restart a running timer.
         if case .recording = next, case .recording = meetingState, startedAtMilliseconds == nil { return }
         meetingStartTimeout?.cancel()

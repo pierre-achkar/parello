@@ -50,16 +50,16 @@ export function useFlowBarMeeting({ live, reminder, indicator, suggestion, start
   }, []);
 
   useEffect(() => {
-    const { active, stopping, startedAt, notice } = live;
+    const { active, stopping, startedAt, pausedAt, notice } = live;
     if (active) {
-      report(stopping ? { state: "stopping" } : { state: "recording", startedAt: startedAt || undefined, reminder, indicator, suggestion, quiet: quiet ? { stopsAt: quiet.stopsAt ?? undefined } : undefined });
+      report(stopping ? { state: "stopping" } : { state: "recording", startedAt: startedAt || undefined, reminder, indicator, suggestion, paused: pausedAt !== null, quiet: quiet ? { stopsAt: quiet.stopsAt ?? undefined } : undefined });
     } else if (notice) {
       report({ state: "error", message: notice });
     } else if (wasActive.current) {
       report({ state: "idle" });
     }
     wasActive.current = active;
-  }, [live.active, live.stopping, live.startedAt, live.notice, reminder, indicator, suggestion, quiet]); // eslint-disable-line react-hooks/exhaustive-deps
+  }, [live.active, live.stopping, live.startedAt, live.pausedAt, live.notice, reminder, indicator, suggestion, quiet]); // eslint-disable-line react-hooks/exhaustive-deps
   // The flag must reach the app at startup, not only when a recording changes state.
   useEffect(() => {
     if (!handlers.current.live.active && !handlers.current.live.notice) report({ state: "idle", suggestion });

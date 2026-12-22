@@ -140,6 +140,7 @@ final class FlowBarPanel {
             audioLevel: audioLevel,
             recordingReminder: showsReminder,
             recordingQuiet: showsQuiet ? controller.meetingQuiet : nil,
+            recordingPaused: controller.meetingPaused,
             actions: actions()
         )
     }

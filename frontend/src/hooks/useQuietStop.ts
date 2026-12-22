@@ -1,7 +1,7 @@
 /** Warn, and optionally stop, when a live recording has had no speech on any source for 2 minutes.
  *
  *  Observes the `LiveState` of `useLiveSession`; stopping goes through the same `stop` as the Stop button.
- *  Capture loss, notices and transcription lag are interruptions, not silence, so they hold the clock.
+ *  A pause, capture loss, notices and transcription lag are interruptions, not silence, so they hold the clock.
  */
 
 import { useCallback, useEffect, useRef, useState } from "react";
@@ -91,7 +91,7 @@ export function useQuietStop(live: LiveState, mode: QuietMode, onStop: () => voi
     const c = clock.current = new QuietClock(Date.now(), mode);
     const id = window.setInterval(() => {
       const { live: l, onStop: stop } = latest.current;
-      const interrupted = l.notice !== null || (l.lagSeconds ?? 0) > LAG_PAUSE_SECONDS;
+      const interrupted = l.pausedAt !== null || l.notice !== null || (l.lagSeconds ?? 0) > LAG_PAUSE_SECONDS;
       const result = c.tick(Date.now(), interrupted);
       // Keep the same object while nothing changed, so the 1 s tick does not re-render.
       setWarning((prev) => (prev?.stopsAt ?? -1) === (result.warning?.stopsAt ?? -1) && !prev === !result.warning

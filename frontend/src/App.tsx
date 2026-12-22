@@ -282,7 +282,7 @@ export default function App() {
           <main>
             <InterruptedRecordings refreshToken={recoveryRefresh} onRecovered={onLiveJob} />
             {live.active && pageRoute.view !== "meetings" && (
-              <LiveReturn startedAt={live.startedAt} onReturn={() => setView("meetings")} />
+              <LiveReturn live={live} onReturn={() => setView("meetings")} />
             )}
 
             {pageRoute.view === "home" && (

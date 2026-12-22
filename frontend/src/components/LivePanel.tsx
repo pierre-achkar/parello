@@ -8,7 +8,7 @@ import { useEffect, useLayoutEffect, useMemo, useRef, useState } from "react";
 
 import { ClockIcon, CopyIcon } from "../icons";
 import { fmtDur } from "../format";
-import type { LiveState } from "../hooks/useLiveSession";
+import { elapsedSeconds, type LiveState } from "../hooks/useLiveSession";
 import type { QuietWarning } from "../hooks/useQuietStop";
 import type { LiveSegment } from "../types";
 
@@ -143,7 +143,7 @@ export function LivePanel({ live, speakerish, onStop, variant = "floating", remi
     }
   }, [windowRange.start, windowRange.end, live.segmentRevision, bubbles.length]);
 
-  const elapsed = live.startedAt ? Math.floor((now - live.startedAt) / 1000) : 0;
+  const elapsed = elapsedSeconds(live, now);
 
   const copy = () => {
     const text = live.segments.map((segment) => segment.text).join("").trim()

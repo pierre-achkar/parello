@@ -48,7 +48,8 @@ private final class DesktopApplicationDelegate: NSObject, NSApplicationDelegate 
         meetingStatusItem = statusItem
         dictationController.onMeetingStateChange = { [weak self, weak flowBar] state in
             flowBar?.renderMeeting(state)
-            statusItem.update(meeting: state, enabled: self?.dictationController.recordingIndicatorEnabled ?? true)
+            statusItem.update(meeting: state, enabled: self?.dictationController.recordingIndicatorEnabled ?? true,
+                              paused: self?.dictationController.meetingPaused ?? false)
         }
         dictationController.onMeetingCommand = { [weak self] command in
             self?.workspaceWindow?.dispatchMeetingCommand(command) ?? false

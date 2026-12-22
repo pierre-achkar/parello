@@ -34,6 +34,7 @@ struct FlowBarView: View {
     let audioLevel: Float
     var recordingReminder = false
     var recordingQuiet: MeetingQuietWarning?
+    var recordingPaused = false
     let actions: FlowBarActions
 
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
@@ -276,10 +277,10 @@ struct FlowBarView: View {
                 smallButton(symbol: "arrow.uturn.down", label: "Paste last dictation here", action: actions.paste)
             }
         case .recording(let startedAt):
-            Circle().fill(recordingQuiet == nil ? FlowBarPalette.record : FlowBarPalette.warning)
+            Circle().fill(recordingQuiet == nil && !recordingPaused ? FlowBarPalette.record : FlowBarPalette.warning)
                 .frame(width: 10, height: 10).accessibilityHidden(true)
             TimelineView(.periodic(from: .now, by: 1)) { context in
-                let elapsed = FlowBarPresentation.elapsedLabel(since: startedAt, now: context.date)
+                let elapsed = FlowBarPresentation.recordingLabel(since: startedAt, now: context.date, paused: recordingPaused)
                 Button(action: actions.openLiveMeeting) {
                     Text(elapsed)
                         .font(.system(size: 13, weight: .medium).monospacedDigit())
@@ -288,7 +289,7 @@ struct FlowBarView: View {
                         .contentShape(Rectangle())
                 }
                 .buttonStyle(.plain)
-                .accessibilityLabel("Recording \(elapsed). Open the live transcript.")
+                .accessibilityLabel(RecordingIndicator.openLabel(elapsed: elapsed, paused: recordingPaused))
                 .help("Open the live transcript")
             }
             smallButton(label: "Stop recording", action: actions.stopMeeting) {

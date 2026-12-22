@@ -137,6 +137,8 @@ export type FlowBarEdge = "bottom" | "top" | "left" | "right";
 export type NativeMeetingState =
   | { state: "idle" | "stopping"; suggestion?: boolean }
   | { state: "recording"; startedAt?: number; reminder?: boolean; indicator?: boolean; suggestion?: boolean;
+      /** Nothing is being saved right now. */
+      paused?: boolean;
       /** No speech for 2 minutes; `stopsAt` is the epoch ms deadline, absent when only asking. */
       quiet?: { stopsAt?: number } }
   | { state: "error"; message: string };

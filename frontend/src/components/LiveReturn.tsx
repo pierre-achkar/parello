@@ -1,13 +1,14 @@
 import { useEffect, useState } from "react";
 
 import { fmtDur } from "../format";
+import { elapsedSeconds, type LiveState } from "../hooks/useLiveSession";
 
 interface Props {
-  startedAt: number;
+  live: LiveState;
   onReturn: () => void;
 }
 
-export function LiveReturn({ startedAt, onReturn }: Props) {
+export function LiveReturn({ live, onReturn }: Props) {
   const [now, setNow] = useState(Date.now());
 
   useEffect(() => {
@@ -15,7 +16,7 @@ export function LiveReturn({ startedAt, onReturn }: Props) {
     return () => window.clearInterval(id);
   }, []);
 
-  const elapsed = startedAt ? Math.floor((now - startedAt) / 1000) : 0;
+  const elapsed = elapsedSeconds(live, now);
 
   return (
     <button className="live-return" type="button" onClick={onReturn}>

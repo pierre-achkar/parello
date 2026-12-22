@@ -9,7 +9,7 @@ import { nativeBridge } from "../dictation/nativeBridge";
 import { useFlowBarMeeting } from "./useFlowBarMeeting";
 import type { LiveState } from "./useLiveSession";
 
-const IDLE = { active: false, stopping: false, startedAt: 0, notice: null } as LiveState;
+const IDLE = { active: false, stopping: false, startedAt: 0, pausedAt: null, notice: null } as LiveState;
 const report = vi.mocked(nativeBridge.reportMeetingState);
 
 const command = (action: string) => act(() => {
@@ -72,14 +72,30 @@ it("mirrors recording, stopping and idle, and surfaces an interruption", () => {
   expect(report).toHaveBeenCalledWith({ state: "idle", suggestion: true });
 
   rerender({ live: { ...IDLE, active: true, startedAt: 1234 } });
-  expect(report).toHaveBeenLastCalledWith({ state: "recording", startedAt: 1234, reminder: true, indicator: true, suggestion: true });
+  expect(report).toHaveBeenLastCalledWith({ state: "recording", startedAt: 1234, reminder: true, indicator: true, suggestion: true, paused: false });
   rerender({ live: { ...IDLE, active: true, startedAt: 1234, stopping: true } });
   expect(report).toHaveBeenLastCalledWith({ state: "stopping" });
   rerender({ live: IDLE });
   expect(report).toHaveBeenLastCalledWith({ state: "idle" });
 
   rerender({ live: { ...IDLE, active: true } });
-  expect(report).toHaveBeenLastCalledWith({ state: "recording", startedAt: undefined, reminder: true, indicator: true, suggestion: true });
+  expect(report).toHaveBeenLastCalledWith({ state: "recording", startedAt: undefined, reminder: true, indicator: true, suggestion: true, paused: false });
   rerender({ live: { ...IDLE, notice: "Saved audio is preserved." } });
   expect(report).toHaveBeenLastCalledWith({ state: "error", message: "Saved audio is preserved." });
+});
+
+it("tells the app about a pause and about continuing with the shifted start", () => {
+  const live = { ...IDLE, active: true, startedAt: 1000 };
+  const { rerender } = mount(live);
+  rerender({ live: { ...live, pausedAt: 5000 } });
+  expect(report).toHaveBeenLastCalledWith(expect.objectContaining({ state: "recording", startedAt: 1000, paused: true }));
+  rerender({ live: { ...live, startedAt: 3000 } });
+  expect(report).toHaveBeenLastCalledWith(expect.objectContaining({ state: "recording", startedAt: 3000, paused: false }));
+});
+
+it("keeps the recording running when an app shell refuses the report", async () => {
+  report.mockRejectedValueOnce(new Error("Invalid request"));
+  const { onStop } = mount({ ...IDLE, active: true, startedAt: 1, pausedAt: 5 });
+  await act(async () => { await Promise.resolve(); });
+  expect(onStop).not.toHaveBeenCalled();
 });

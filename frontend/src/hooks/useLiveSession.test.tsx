@@ -10,7 +10,7 @@ vi.mock("../dictation/nativeBridge", () => ({
 }));
 
 import { nativeBridge } from "../dictation/nativeBridge";
-import { useLiveSession } from "./useLiveSession";
+import { elapsedSeconds, useLiveSession, type LiveState } from "./useLiveSession";
 
 afterEach(() => {
   cleanup();
@@ -608,4 +608,207 @@ it("retries a source failure after reconnect until the journal acknowledges it",
   expect(reconnected.sent.map((item) => JSON.parse(item)).filter((item) => item.type === "source_failure"))
     .toHaveLength(0);
   await act(async () => reconnected.receive({ type: "job", id: "job-1" }));
+});
+
+/** Starts a recording at 0 ms with a clock the test moves, ready to receive 1 s native frames. */
+async function recordForPause(sources: ("microphone" | "system")[] = ["microphone"]) {
+  vi.useFakeTimers();
+  vi.setSystemTime(1_000_000);
+  vi.stubGlobal("WebSocket", FakeWebSocket as unknown as typeof WebSocket);
+  const onInterrupted = vi.fn();
+  const { result } = renderHook(() => useLiveSession(vi.fn(), onInterrupted));
+  await act(async () => result.current.start({ sources, deviceID: null, language: "en" }));
+  const socket = FakeWebSocket.instances[0];
+  await act(async () => socket.open());
+  await act(async () => socket.receive({ ...captureReady(), source_ids: sources }));
+  return { result, socket, onInterrupted };
+}
+
+const PCM_SECOND = btoa(String.fromCharCode(...new Uint8Array(new Float32Array(4_000).fill(0.5).buffer)).repeat(4));
+
+const at = (seconds: number) => vi.setSystemTime(1_000_000 + seconds * 1000);
+
+function meetingEvent(detail: Record<string, unknown>) {
+  act(() => { window.dispatchEvent(new CustomEvent("parello:meeting-event", { detail })); });
+}
+
+/** A native 1 s frame, delivered when its last sample has been captured. */
+function frame(sequence: number, source_id = "microphone", offset = 0) {
+  at(sequence + 1 + offset);
+  meetingEvent({ type: "frame", source_id, sequence, timestamp_s: sequence + offset, level: 0.4, pcm_base64: PCM_SECOND });
+}
+
+function audioHeaders(socket: FakeWebSocket) {
+  return socket.sent.map((item) => JSON.parse(item)).filter((item) => item.type === "audio");
+}
+
+async function ack(socket: FakeWebSocket) {
+  for (const { source_id, sequence } of audioHeaders(socket)) {
+    await act(async () => socket.receive({ type: "ack", source_id, sequence, capture_epoch: "test-epoch" }));
+  }
+}
+
+const sentOf = (socket: FakeWebSocket, type: string) =>
+  socket.sent.map((item) => JSON.parse(item)).filter((item) => item.type === type);
+
+it("saves nothing while paused and numbers the audio without a hole", async () => {
+  const { result, socket } = await recordForPause();
+  frame(0); act(() => result.current.pause());
+  frame(5); frame(6);
+  expect(result.current.live.pausedAt).not.toBeNull();
+  expect(audioHeaders(socket).map((h) => h.sequence)).toEqual([0]);
+  act(() => result.current.resume());
+  expect(result.current.live.pausedAt).toBeNull();
+});
+
+it("cuts two pauses out of both sources and keeps them in step", async () => {
+  const { result, socket } = await recordForPause(["microphone", "system"]);
+  const both = async (sequence: number) => {
+    frame(sequence); frame(sequence, "system", 0.25);
+    await ack(socket);
+  };
+  await both(0);
+  at(1.5); act(() => result.current.pause());
+  await both(1); await both(2);
+  at(3.75); act(() => result.current.resume());
+  await both(3);
+  at(4.5); act(() => result.current.pause());
+  await both(4);
+  at(5.5); act(() => result.current.resume());
+  await both(5); await both(6);
+
+  for (const [source, first] of [["microphone", 0], ["system", 0.25]] as const) {
+    const headers = audioHeaders(socket).filter((h) => h.source_id === source);
+    expect(headers.map((h) => h.sequence)).toEqual(headers.map((_, index) => index));
+    expect(headers[0].timestamp_s).toBe(first);
+    headers.slice(1).forEach((h, index) => expect(h.timestamp_s).toBeGreaterThan(headers[index].timestamp_s));
+    // Both sources end where 7 s (7.25 s) of capture minus 3.25 s of pause ends.
+    expect(headers.at(-1).timestamp_s).toBeCloseTo(6 + first - 3.25, 3);
+  }
+});
+
+it("keeps frames that were waiting or arrive late when Pause is pressed", async () => {
+  const { result, socket } = await recordForPause();
+  frame(0); frame(1); frame(2); frame(3); // two in flight, two waiting
+  at(4.5); act(() => result.current.pause());
+  frame(4); // holds 4.0–4.5, said before the press
+  await ack(socket); await ack(socket); await ack(socket);
+  expect(audioHeaders(socket).map((h) => [h.sequence, h.timestamp_s])).toEqual([[0, 0], [1, 1], [2, 2], [3, 3], [4, 4]]);
+});
+
+it("stops from a pause with a count that matches the saved audio, also when paused before the first frame", async () => {
+  const { result, socket } = await recordForPause();
+  at(0.5); act(() => result.current.pause());
+  frame(0); frame(1);
+  await ack(socket);
+  await act(async () => { result.current.stop(); });
+  act(() => result.current.resume()); // too late: stopping
+  expect(result.current.live.pausedAt).not.toBeNull();
+  expect(audioHeaders(socket)).toHaveLength(1);
+  expect(sentOf(socket, "stop")[0].last_sequences).toEqual({ microphone: 1 });
+});
+
+it("saves the last words when Stop follows Resume at once", async () => {
+  let finishStop!: () => void;
+  const { result, socket } = await recordForPause();
+  vi.mocked(nativeBridge.stopMeetingCapture).mockImplementationOnce(() => new Promise((resolve) => { finishStop = () => resolve({ stopped: true }); }));
+  frame(0); act(() => result.current.pause());
+  frame(1);
+  at(2.5); act(() => { result.current.resume(); });
+  await act(async () => { result.current.stop(); });
+  frame(2); // the tail the native capture sends while stopping
+  await ack(socket);
+  await act(async () => finishStop());
+  expect(audioHeaders(socket).map((h) => h.sequence)).toEqual([0, 1]);
+  expect(audioHeaders(socket)[1].timestamp_s).toBeCloseTo(1, 3);
+  expect(sentOf(socket, "stop")[0].last_sequences).toEqual({ microphone: 2 });
+});
+
+it("shows no level while paused and keeps the silence detector out of it", async () => {
+  const { result } = await recordForPause();
+  frame(0);
+  expect(result.current.live.frameLevels.microphone).toBe(0.4);
+  act(() => result.current.pause());
+  const before = result.current.live.frameLevels;
+  meetingEvent({ type: "meter", source_id: "microphone", level: 0.9 });
+  frame(1);
+  expect(result.current.live.levels.microphone).toBe(0);
+  expect(result.current.live.frameLevels).toBe(before);
+});
+
+it("reports a microphone unplugged or a Mac woken from sleep during a pause at the moment of the pause", async () => {
+  const { result, socket } = await recordForPause();
+  frame(0); await ack(socket);
+  at(1.5); act(() => result.current.pause());
+  frame(1); await ack(socket);
+  at(4000);
+  meetingEvent({ type: "source_error", source_id: "microphone", message: "Capture stopped when the Mac woke from sleep.", timestamp_s: 60 });
+  await act(async () => { await Promise.resolve(); });
+  expect(sentOf(socket, "source_failure")[0].timestamp_s).toBeCloseTo(1.5, 3);
+  expect(result.current.live.notice).toMatch(/woke from sleep.*stopping recording/i);
+  await act(async () => socket.receive({ type: "source_failure_ack", source_id: "microphone", capture_epoch: "test-epoch" }));
+  expect(sentOf(socket, "stop")[0].last_sequences).toEqual({ microphone: 2 });
+});
+
+it("stays paused through a short connection loss and continues the numbering", async () => {
+  const { result, socket } = await recordForPause();
+  frame(0); await ack(socket);
+  act(() => result.current.pause());
+  await act(async () => { socket.drop(); await vi.advanceTimersByTimeAsync(500); });
+  expect(result.current.live.notice).toMatch(/connection lost/i);
+  const resumed = FakeWebSocket.instances[1];
+  await act(async () => resumed.open());
+  await act(async () => resumed.receive({ ...captureReady(), source_ids: ["microphone"], resumed: true, next_sequences: { microphone: 1 } }));
+  expect(result.current.live.pausedAt).not.toBeNull();
+  frame(1);
+  act(() => result.current.resume());
+  frame(2);
+  expect(audioHeaders(resumed).map((h) => [h.sequence, h.timestamp_s])).toEqual([[1, 1]]);
+});
+
+it("shows today's error when the connection stays lost during a pause", async () => {
+  const { result, socket, onInterrupted } = await recordForPause();
+  frame(0); act(() => result.current.pause());
+  await act(async () => {
+    socket.drop();
+    for (let i = 0; i < 40; i++) {
+      await vi.advanceTimersByTimeAsync(1_000);
+      const next = FakeWebSocket.instances.at(-1)!;
+      if (next.readyState === FakeWebSocket.CONNECTING) next.drop();
+    }
+  });
+  expect(result.current.live).toMatchObject({ active: false, pausedAt: null, notice: expect.stringMatching(/saved audio is available to recover/i) });
+  expect(onInterrupted).toHaveBeenCalledOnce();
+});
+
+it("cannot pause before the recording is ready or while it stops, and pausing twice changes nothing", async () => {
+  vi.stubGlobal("WebSocket", FakeWebSocket as unknown as typeof WebSocket);
+  const early = renderHook(() => useLiveSession(vi.fn())).result;
+  act(() => early.current.pause());
+  await act(async () => early.current.start({ sources: ["microphone"], deviceID: null, language: "en" }));
+  act(() => early.current.pause());
+  expect(early.current.live.pausedAt).toBeNull();
+  cleanup();
+  FakeWebSocket.instances = [];
+
+  const { result } = await recordForPause();
+  frame(0); act(() => result.current.pause());
+  const pausedAt = result.current.live.pausedAt;
+  at(3); act(() => result.current.pause());
+  expect(result.current.live.pausedAt).toBe(pausedAt);
+  act(() => result.current.resume());
+  await act(async () => { result.current.stop(); });
+  act(() => result.current.pause());
+  expect(result.current.live.pausedAt).toBeNull();
+});
+
+it("counts only recorded time", async () => {
+  const { result } = await recordForPause();
+  frame(9); act(() => result.current.pause());
+  at(70);
+  expect(elapsedSeconds(result.current.live, Date.now())).toBe(10);
+  act(() => result.current.resume());
+  at(75);
+  expect(elapsedSeconds(result.current.live, Date.now())).toBe(15);
+  expect(elapsedSeconds({ startedAt: 0, pausedAt: null } as LiveState, Date.now())).toBe(0);
 });

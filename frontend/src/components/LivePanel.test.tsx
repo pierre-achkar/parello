@@ -18,7 +18,7 @@ function liveState(segments: LiveSegment[]): LiveState {
   return {
     active: true, ready: true, stopping: false, transcriptionReady: true, saved: true,
     finalized: "", draft: "", segments, segmentRevision: 0, lagSeconds: 0,
-    level: 0, levels: {}, frameLevels: {}, sourceLabels: {}, startedAt: 1, modelTag: "parakeet", notice: null,
+    level: 0, levels: {}, frameLevels: {}, sourceLabels: {}, startedAt: 1, pausedAt: null, modelTag: "parakeet", notice: null,
   };
 }
 

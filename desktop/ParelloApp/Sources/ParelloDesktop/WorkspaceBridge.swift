@@ -314,14 +314,7 @@ final class WorkspaceBridge: NSObject, WKNavigationDelegate, WKUIDelegate, WKDow
                     replyHandler(["ok": true, "value": ["cancelled": true]], nil)
                 }
             case "meeting.state":
-                guard Set(body.keys).isSubset(of: ["type", "state", "startedAt", "message", "reminder", "indicator", "suggestion", "quiet"]),
-                      body["quiet"] == nil || ((body["quiet"] as? [String: Any]).map { Set($0.keys).isSubset(of: ["stopsAt"]) && ($0["stopsAt"] == nil || $0["stopsAt"] is NSNumber) } ?? false),
-                      body["reminder"] == nil || body["reminder"] is Bool,
-                      body["indicator"] == nil || body["indicator"] is Bool,
-                      body["suggestion"] == nil || body["suggestion"] is Bool,
-                      let state = body["state"] as? String,
-                      body["startedAt"] == nil || body["startedAt"] is NSNumber,
-                      body["message"] == nil || (body["message"] as? String)?.count ?? Int.max <= 1000 else {
+                guard MeetingBarState.isValidReport(body), let state = body["state"] as? String else {
                     throw BridgeError.invalidRequest
                 }
                 try controller.workspaceReportedMeeting(
@@ -333,7 +326,8 @@ final class WorkspaceBridge: NSObject, WKNavigationDelegate, WKUIDelegate, WKDow
                     suggestion: body["suggestion"] as? Bool,
                     quiet: (body["quiet"] as? [String: Any]).map {
                         MeetingQuietWarning(stopsAtMilliseconds: ($0["stopsAt"] as? NSNumber)?.doubleValue)
-                    }
+                    },
+                    paused: body["paused"] as? Bool ?? false
                 )
                 replyHandler(["ok": true, "value": ["accepted": true]], nil)
             case "update.check":

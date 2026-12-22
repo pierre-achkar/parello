@@ -17,6 +17,17 @@ public enum MeetingBarState: Equatable, Sendable {
         }
     }
 
+    /// Checks the keys and value types of a `meeting.state` bridge message.
+    public static func isValidReport(_ body: [String: Any]) -> Bool {
+        let quiet = body["quiet"] as? [String: Any]
+        return Set(body.keys).isSubset(of: ["type", "state", "startedAt", "message", "reminder", "indicator", "suggestion", "quiet", "paused"])
+            && (body["quiet"] == nil || (quiet.map { Set($0.keys).isSubset(of: ["stopsAt"]) && ($0["stopsAt"] == nil || $0["stopsAt"] is NSNumber) } ?? false))
+            && ["reminder", "indicator", "suggestion", "paused"].allSatisfy { body[$0] == nil || body[$0] is Bool }
+            && body["state"] is String
+            && (body["startedAt"] == nil || body["startedAt"] is NSNumber)
+            && (body["message"] == nil || (body["message"] as? String)?.count ?? Int.max <= 1000)
+    }
+
     /// Parses the workspace's `meeting.state` report. Returns nil for anything unknown.
     public static func fromReport(state: String, startedAtMilliseconds: Double?, message: String?, now: Date = Date()) -> MeetingBarState? {
         switch state {
@@ -47,6 +58,11 @@ public enum RecordingIndicator {
 
     public static func accessibilityLabel(elapsed: String) -> String {
         "Parello is recording, \(elapsed)"
+    }
+
+    /// The Flow Bar time that opens the live transcript.
+    public static func openLabel(elapsed: String, paused: Bool) -> String {
+        "Recording \(paused ? "paused" : elapsed). Open the live transcript."
     }
 }
 
@@ -157,6 +173,11 @@ public enum FlowBarPresentation {
         default:
             return expanded ? .controls(tip: dictationHint) : .resting
         }
+    }
+
+    /// The running time, or "Paused" so the bar never looks as if it records.
+    public static func recordingLabel(since start: Date, now: Date, paused: Bool) -> String {
+        paused ? "Paused" : elapsedLabel(since: start, now: now)
     }
 
     /// "4:05" or "1:02:03".

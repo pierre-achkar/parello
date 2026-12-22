@@ -12,7 +12,7 @@ it("replaces the meeting list with the live reader while a recording is active",
     active: true, ready: true, stopping: false, transcriptionReady: true, saved: true,
     finalized: "", draft: "", segments: [{ id: "live-1", start: 0, end: 1,
       text: "Saved words.", state: "committed" }], segmentRevision: 1, lagSeconds: 0,
-    level: 0, levels: {}, frameLevels: {}, sourceLabels: {}, startedAt: Date.now() - 5000,
+    level: 0, levels: {}, frameLevels: {}, sourceLabels: {}, pausedAt: null, startedAt: Date.now() - 5000,
     modelTag: "model", notice: null,
   };
   const view = render(<Meetings

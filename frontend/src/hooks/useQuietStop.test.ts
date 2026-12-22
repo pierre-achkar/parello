@@ -1,6 +1,10 @@
-import { describe, expect, it } from "vitest";
+import { act, cleanup, renderHook } from "@testing-library/react";
+import { afterEach, describe, expect, it, vi } from "vitest";
 
-import { COUNTDOWN_MS, LEVEL_STALE_MS, QUIET_MS, QuietClock } from "./useQuietStop";
+import type { LiveState } from "./useLiveSession";
+import { COUNTDOWN_MS, LEVEL_STALE_MS, QUIET_MS, QuietClock, useQuietStop } from "./useQuietStop";
+
+afterEach(() => { cleanup(); vi.useRealTimers(); });
 
 /** Drives a clock in 1 s steps, feeding levels like a live session (4 updates a second would not change the result). */
 function run(clock: QuietClock, from: number, to: number, levels: Record<string, number>, text = 0) {
@@ -112,4 +116,26 @@ describe("QuietClock", () => {
     expect(after.warning).toBeNull();
     expect(after.stops).toBe(0);
   });
+});
+
+it("never warns or stops during a pause, and starts a new quiet period after it", () => {
+  vi.useFakeTimers();
+  const onStop = vi.fn();
+  const recording = { active: true, ready: true, stopping: false, notice: null, lagSeconds: 0, finalized: "", draft: "", pausedAt: null } as unknown as LiveState;
+  let quiet = { microphone: 0 };
+  const view = renderHook((live: LiveState) => useQuietStop(live, "stop", onStop), { initialProps: { ...recording, pausedAt: 1, frameLevels: quiet } as LiveState });
+  const pass = (seconds: number, pausedAt: number | null) => {
+    for (let i = 0; i < seconds; i++) {
+      quiet = { microphone: 0 };
+      view.rerender({ ...recording, pausedAt, frameLevels: quiet });
+      act(() => { vi.advanceTimersByTime(1000); });
+      if (pausedAt) expect(view.result.current.warning).toBeNull();
+    }
+  };
+  pass(600, 1);
+  expect(onStop).not.toHaveBeenCalled();
+  pass(QUIET_MS / 1000 - 5, null);
+  expect(view.result.current.warning).toBeNull();
+  pass(10, null);
+  expect(view.result.current.warning).not.toBeNull();
 });

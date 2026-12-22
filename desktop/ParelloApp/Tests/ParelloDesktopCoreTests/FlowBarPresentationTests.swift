@@ -93,6 +93,27 @@ final class FlowBarPresentationTests: XCTestCase {
         XCTAssertEqual(FlowBarPresentation.elapsedLabel(since: start, now: start.addingTimeInterval(-5)), "0:00")
     }
 
+    func testAPausedRecordingSaysSoInsteadOfCounting() {
+        let start = Date(timeIntervalSince1970: 0), now = Date(timeIntervalSince1970: 65)
+        XCTAssertEqual(FlowBarPresentation.recordingLabel(since: start, now: now, paused: true), "Paused")
+        XCTAssertEqual(FlowBarPresentation.recordingLabel(since: start, now: now, paused: false),
+                       FlowBarPresentation.elapsedLabel(since: start, now: now))
+    }
+
+    func testAPausedRecordingIsReadAsPaused() {
+        XCTAssertEqual(RecordingIndicator.openLabel(elapsed: "1:05", paused: true), "Recording paused. Open the live transcript.")
+        XCTAssertEqual(RecordingIndicator.openLabel(elapsed: "1:05", paused: false), "Recording 1:05. Open the live transcript.")
+    }
+
+    func testTheMeetingReportAcceptsPausedOnlyAsABoolAndNothingUnknown() {
+        let report: [String: Any] = ["type": "meeting.state", "state": "recording", "startedAt": NSNumber(value: 5)]
+        XCTAssertTrue(MeetingBarState.isValidReport(report))
+        XCTAssertTrue(MeetingBarState.isValidReport(report.merging(["paused": true]) { $1 }))
+        XCTAssertTrue(MeetingBarState.isValidReport(report.merging(["paused": false, "quiet": [String: Any]()]) { $1 }))
+        XCTAssertFalse(MeetingBarState.isValidReport(report.merging(["paused": "yes"]) { $1 }))
+        XCTAssertFalse(MeetingBarState.isValidReport(report.merging(["other": true]) { $1 }))
+    }
+
     func testWorkspaceMeetingReportsParseAndRejectUnknownStates() {
         let now = Date(timeIntervalSince1970: 2_000)
         XCTAssertEqual(MeetingBarState.fromReport(state: "idle", startedAtMilliseconds: nil, message: nil), .idle)

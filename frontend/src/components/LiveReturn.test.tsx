@@ -1,6 +1,7 @@
 import { act, cleanup, render, screen } from "@testing-library/react";
 import { afterEach, expect, it, vi } from "vitest";
 
+import type { LiveState } from "../hooks/useLiveSession";
 import { LiveReturn } from "./LiveReturn";
 
 afterEach(() => {
@@ -12,7 +13,7 @@ it("shows the live recording duration and returns to Meetings", async () => {
   vi.useFakeTimers();
   vi.setSystemTime(100_000);
   const onReturn = vi.fn();
-  render(<LiveReturn startedAt={80_000} onReturn={onReturn} />);
+  render(<LiveReturn live={{ startedAt: 80_000, pausedAt: null } as LiveState} onReturn={onReturn} />);
 
   expect(screen.getByRole("button", { name: "Recording 0:20 · Return" })).toBeTruthy();
   await act(async () => { await vi.advanceTimersByTimeAsync(22_000); });

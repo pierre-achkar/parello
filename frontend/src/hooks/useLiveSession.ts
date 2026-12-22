@@ -11,6 +11,7 @@ import { nativeBridge } from "../dictation/nativeBridge";
 import type { Job, LiveMessage, MeetingAudioSource } from "../types";
 import { applyLiveSegmentDelta, replayUnacknowledgedFrames } from "./liveProtocol";
 import type { InFlightFrame, LiveSegment, PendingFrame } from "./liveProtocol";
+import { PauseGate } from "./pauseGate";
 
 const TARGET_RATE = 16000;
 const SEND_SAMPLES = 16000; // 1 s at 16 kHz
@@ -32,7 +33,10 @@ export interface LiveState {
    *  reads a quiet room far above its RMS, so silence detection must use these. */
   frameLevels: Record<string, number>;
   sourceLabels: Record<string, string>;
+  /** Moves forward by the length of each pause, so `now - startedAt` is recorded time. */
   startedAt: number;
+  /** When the current pause began, or null while recording. */
+  pausedAt: number | null;
   modelTag: string;
   notice: string | null;
 }
@@ -40,8 +44,12 @@ export interface LiveState {
 const IDLE: LiveState = {
   active: false, ready: false, stopping: false, transcriptionReady: false, saved: false, finalized: "", draft: "",
   segments: [], segmentRevision: 0, lagSeconds: null,
-  level: 0, levels: {}, frameLevels: {}, sourceLabels: {}, startedAt: 0, modelTag: "", notice: null,
+  level: 0, levels: {}, frameLevels: {}, sourceLabels: {}, startedAt: 0, pausedAt: null, modelTag: "", notice: null,
 };
+
+/** Recorded seconds; the time spent paused does not count. */
+export const elapsedSeconds = (live: LiveState, now: number) =>
+  live.startedAt ? Math.max(0, Math.floor(((live.pausedAt ?? now) - live.startedAt) / 1000)) : 0;
 
 function explainBusyMessage(message: string): string {
   const owner = message.match(/^Local inference is busy \((live|file|transcribe|dictation|brief|diarize)\)\.?$/i)?.[1]?.toLowerCase();
@@ -71,6 +79,7 @@ export function useLiveSession(onJob: (job: Job) => void, onInterrupted?: () => 
 
   const ws = useRef<WebSocket | null>(null);
   const stopRequest = useRef<(() => void) | null>(null);
+  const pauseRequest = useRef<{ pause: () => void; resume: () => void } | null>(null);
   const ready = useRef(false);
   const finished = useRef(false);
   const interruptionNotified = useRef(false);
@@ -92,6 +101,7 @@ export function useLiveSession(onJob: (job: Job) => void, onInterrupted?: () => 
     segmentsBuffer.current = [];
     ready.current = false;
     stopRequest.current = null;
+    pauseRequest.current = null;
     if (meetingEventListener.current) {
       window.removeEventListener("parello:meeting-event", meetingEventListener.current);
       meetingEventListener.current = null;
@@ -135,6 +145,7 @@ export function useLiveSession(onJob: (job: Job) => void, onInterrupted?: () => 
     let reconnectStartedAt = 0;
     let reconnectAttempts = 0;
     let reconnecting = false;
+    const gate = new PauseGate();
     const sourceFailures: Record<string, { timestamp_s: number; message: string }> = {};
     const inFlightSourceFailures = new Set<string>();
     const failedSources = new Set<string>();
@@ -213,9 +224,9 @@ export function useLiveSession(onJob: (job: Job) => void, onInterrupted?: () => 
     const queueSourceFailure = (source: string, message: string, timestamp?: number) => {
       if (captureStopped || stopSent || finished.current
           || !selectedSources.includes(source as MeetingAudioSource) || failedSources.has(source)) return;
-      const elapsed = typeof timestamp === "number" && Number.isFinite(timestamp)
+      const elapsed = gate.at(typeof timestamp === "number" && Number.isFinite(timestamp)
         ? Math.max(0, timestamp)
-        : Math.max(0, (Date.now() - captureStartedAt) / 1000);
+        : Math.max(0, (Date.now() - captureStartedAt) / 1000));
       failedSources.add(source);
       sourceFailures[source] = { timestamp_s: elapsed, message: message.slice(0, 512) };
       const sourceLabel = source === "system" ? "System audio" : "Microphone";
@@ -273,7 +284,7 @@ export function useLiveSession(onJob: (job: Job) => void, onInterrupted?: () => 
       const detail = (event as CustomEvent<Record<string, unknown>>).detail;
       if (!detail || typeof detail !== "object") return;
       if (detail.type === "meter" && typeof detail.source_id === "string" && typeof detail.level === "number") {
-        setSourceLevel(detail.source_id, detail.level);
+        setSourceLevel(detail.source_id, gate.paused ? 0 : detail.level);
       } else if (detail.type === "source_error" && typeof detail.source_id === "string" && typeof detail.message === "string") {
         queueSourceFailure(detail.source_id, detail.message,
           typeof detail.timestamp_s === "number" ? detail.timestamp_s : undefined);
@@ -287,8 +298,9 @@ export function useLiveSession(onJob: (job: Job) => void, onInterrupted?: () => 
           for (let index = 0; index < binary.length; index++) view.setUint8(index, binary.charCodeAt(index));
           const samples = new Float32Array(binary.length / 4);
           for (let index = 0; index < samples.length; index++) samples[index] = view.getFloat32(index * 4, true);
-          if (typeof detail.level === "number") setSourceLevel(detail.source_id, detail.level, true);
-          enqueue(detail.source_id, { samples, sequence: detail.sequence, timestamp: detail.timestamp_s });
+          const kept = gate.frame(detail.source_id, detail.sequence, detail.timestamp_s, samples, Date.now());
+          if (typeof detail.level === "number") setSourceLevel(detail.source_id, gate.paused ? 0 : detail.level, !gate.paused);
+          if (kept) enqueue(detail.source_id, kept);
         } catch (error) {
           setState((current) => ({ ...current, notice: `Native audio frame was invalid: ${(error as Error).message}` }));
           void requestStop();
@@ -428,7 +440,10 @@ export function useLiveSession(onJob: (job: Job) => void, onInterrupted?: () => 
             if (!stopping) void requestStop();
             flush();
           } else {
-            if (!nativeStartPromise) nativeStartPromise = nativeBridge.startMeetingCapture(activeCaptureSources, options.deviceID);
+            if (!nativeStartPromise) {
+              gate.start(Date.now());
+              nativeStartPromise = nativeBridge.startMeetingCapture(activeCaptureSources, options.deviceID);
+            }
             if (nativeCaptureActive.current) flush();
             else void nativeStartPromise.then(() => {
               nativeCaptureActive.current = true;
@@ -542,11 +557,28 @@ export function useLiveSession(onJob: (job: Job) => void, onInterrupted?: () => 
     connectSocket();
 
     stopRequest.current = () => { void requestStop(); };
+    pauseRequest.current = {
+      pause: () => {
+        if (!ready.current || stopping || gate.paused) return;
+        const now = Date.now();
+        gate.pause(now);
+        setState((s) => ({ ...s, pausedAt: now, level: 0, levels: {} }));
+      },
+      resume: () => {
+        if (!ready.current || stopping || !gate.paused) return;
+        const now = Date.now();
+        gate.resume(now);
+        setState((s) => ({ ...s, startedAt: s.startedAt + (now - (s.pausedAt ?? now)), pausedAt: null }));
+      },
+    };
   }, [onInterrupted, onJob, teardown]);
 
   const stop = useCallback(() => {
     stopRequest.current?.();
   }, []);
 
-  return { live: state, start, stop };
+  const pause = useCallback(() => { pauseRequest.current?.pause(); }, []);
+  const resume = useCallback(() => { pauseRequest.current?.resume(); }, []);
+
+  return { live: state, start, stop, pause, resume };
 }

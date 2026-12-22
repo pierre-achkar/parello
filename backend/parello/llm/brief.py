@@ -130,10 +130,16 @@ _TASK_HINT = ("Each entry is an object with task, owner and due. "
 _LLM_LIST_FIELDS = ("summary", "next_steps", "references", "absent")
 
 
+def _text(value: Any) -> Optional[str]:
+    """Stripped text, or None for blank. Small models also write the word "null" where null was asked for."""
+    text = value.strip() if isinstance(value, str) else ""
+    return text if text and text.casefold() != "null" else None
+
+
 def _clean_str_list(value: Any) -> list[str]:
     if not isinstance(value, list):
         return []
-    return [v.strip() for v in value if isinstance(v, str) and v.strip()]
+    return [text for v in value if (text := _text(v))]
 
 
 def _clean_owner(value: Any, known: list[str]) -> Optional[str]:
@@ -141,9 +147,9 @@ def _clean_owner(value: Any, known: list[str]) -> Optional[str]:
     quality spike validated by hand. Unknown names are dropped rather than
     surfaced, so a brief never asserts a task belongs to someone who was
     never in the room."""
-    if not isinstance(value, str) or not value.strip():
+    value = _text(value)
+    if value is None:
         return None
-    value = value.strip()
     if not known:            # no diarization ran; nothing to check against
         return value
     return value if value in known else None
@@ -181,7 +187,7 @@ def _clean_decisions(raw: Any, known: list[str]) -> list[dict]:
         out.append({
             "id": f"D{i}",
             "decision": decision.strip(),
-            "rationale": (item.get("rationale") or "").strip() if isinstance(item.get("rationale"), str) else "",
+            "rationale": _text(item.get("rationale")) or "",
             "status": status if status in ("Final", "Tentative") else "Final",
         })
     return out
@@ -197,12 +203,11 @@ def _clean_actions(raw: Any, known: list[str]) -> list[dict]:
         action = item.get("action")
         if not isinstance(action, str) or not action.strip():
             continue
-        due = item.get("due_date")
         out.append({
             "id": f"A{i}",
             "action": action.strip(),
             "owner": _clean_owner(item.get("owner"), known),
-            "due_date": due.strip() if isinstance(due, str) and due.strip() else None,
+            "due_date": _text(item.get("due_date")),
             "status": "Open",
         })
     return out
@@ -218,12 +223,11 @@ def _clean_risks(raw: Any, known: list[str]) -> list[dict]:
         question = item.get("question")
         if not isinstance(question, str) or not question.strip():
             continue
-        follow_up = item.get("follow_up")
         out.append({
             "id": f"Q{i}",
             "question": question.strip(),
             "owner": _clean_owner(item.get("owner"), known),
-            "follow_up": follow_up.strip() if isinstance(follow_up, str) and follow_up.strip() else None,
+            "follow_up": _text(item.get("follow_up")),
         })
     return out
 
@@ -231,11 +235,9 @@ def _clean_risks(raw: Any, known: list[str]) -> list[dict]:
 def _clean_next_meeting(raw: Any) -> dict:
     if not isinstance(raw, dict):
         raw = {}
-    date = raw.get("date")
-    purpose = raw.get("purpose")
     return {
-        "date": date.strip() if isinstance(date, str) and date.strip() else None,
-        "purpose": purpose.strip() if isinstance(purpose, str) and purpose.strip() else None,
+        "date": _text(raw.get("date")),
+        "purpose": _text(raw.get("purpose")),
         "expected_inputs": _clean_str_list(raw.get("expected_inputs")),
     }
 
@@ -245,11 +247,9 @@ def _coerce_model_fields(raw: dict, known_speakers: list[str]) -> dict:
     missing, the wrong type, or nonsense collapses to its empty form --
     never an exception, since a malformed response from a 4B local model is
     an expected outcome, not a bug."""
-    location = raw.get("location")
-    purpose = raw.get("purpose")
     return {
-        "location": location.strip() if isinstance(location, str) and location.strip() else None,
-        "purpose": purpose.strip() if isinstance(purpose, str) and purpose.strip() else None,
+        "location": _text(raw.get("location")),
+        "purpose": _text(raw.get("purpose")),
         "absent": _clean_str_list(raw.get("absent")),
         "summary": _clean_str_list(raw.get("summary")),
         "topics": _clean_topics(raw.get("topics")),
@@ -307,9 +307,8 @@ def _clean_tasks(value: Any, known: list[str]) -> list[dict]:
         raw = item if isinstance(item, dict) else {"task": item}
         text = raw.get("task")
         if isinstance(text, str) and text.strip():
-            due = raw.get("due")
             tasks.append({"text": text.strip(), "owner": _clean_owner(raw.get("owner"), known),
-                          "due": due.strip() if isinstance(due, str) and due.strip() else None})
+                          "due": _text(raw.get("due"))})
     return tasks
 
 

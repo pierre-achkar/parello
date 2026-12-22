@@ -237,3 +237,25 @@ def test_only_task_templates_are_told_about_objects(monkeypatch):
     assert "the value a list of strings:\n" in plain.system
     assert "objects" not in plain.system
     assert "the value a list of strings unless the section asks for objects:\n" in tasked.system
+
+
+@pytest.mark.parametrize("null", ["null", " NULL ", " ", None])
+def test_the_word_null_counts_as_empty_in_protocol_briefs(null):
+    raw = {"location": null, "purpose": null, "absent": [null],
+           "decisions": [{"decision": "Go.", "rationale": null, "status": "Final"}],
+           "actions": [{"action": "Send the plan", "owner": null, "due_date": null}],
+           "risks": [{"question": "Who pays?", "owner": null, "follow_up": null}],
+           "next_meeting": {"date": null, "purpose": null, "expected_inputs": []}}
+    no_names = brief.build_context("meeting.wav", 0, [])
+    record = brief.generate(Fake(json.dumps(raw)), "hi", no_names)
+    assert (record["meeting"]["location"], record["meeting"]["purpose"], record["meeting"]["absent"]) == (None, None, [])
+    assert record["decisions"][0]["rationale"] == ""
+    assert (record["actions"][0]["owner"], record["actions"][0]["due_date"]) == (None, None)
+    assert (record["risks"][0]["owner"], record["risks"][0]["follow_up"]) == (None, None)
+    assert record["next_meeting"] == {"date": None, "purpose": None, "expected_inputs": []}
+
+
+def test_text_that_only_contains_null_is_kept():
+    raw = {"actions": [{"action": "Fix it", "owner": "Null Island", "due_date": "Friday"}]}
+    record = brief.generate(Fake(json.dumps(raw)), "hi", brief.build_context("meeting.wav", 0, []))
+    assert (record["actions"][0]["owner"], record["actions"][0]["due_date"]) == ("Null Island", "Friday")

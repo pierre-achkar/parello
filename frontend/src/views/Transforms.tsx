@@ -5,6 +5,7 @@ import { Alert } from "../components/ui/Alert";
 import { ConfirmModal } from "../components/ui/ConfirmModal";
 import { Switch } from "../components/ui/Switch";
 import { toast } from "../components/ui/Toast";
+import { useRecheck } from "../hooks/useRecheck";
 import type { DictationPreferences } from "../dictation/types";
 import type { DictationCapabilities, Transform } from "../types";
 
@@ -183,6 +184,8 @@ export function Transforms({
   }
 
   const cleanup = capabilities?.cleanup;
+  const offline = cleanup?.runtime === "unreachable";
+  useRecheck(cleanup?.status === "unavailable", onRetryCapabilities);
 
   return (
     <div className="list-page">
@@ -312,7 +315,9 @@ export function Transforms({
                     <p className="list-caption" id="transform-prompt-help">
                       {builtin
                         ? "Built-in instructions can’t be edited. Duplicate this rewrite to make your own version."
-                        : "Parello sends these instructions to your local model with each dictation."}
+                        : preferences?.cleanup_enabled === false
+                          ? "Parello sends these instructions to your local model only when you ask for a rewrite."
+                          : "Parello sends these instructions to your local model with each dictation."}
                     </p>
                     <p className="list-caption">{promptLength.toLocaleString("en-US")} / {MAX_PROMPT.toLocaleString("en-US")}</p>
                   </div>
@@ -333,10 +338,18 @@ export function Transforms({
         </div>
       ) : cleanup ? (
         <div className="rw-alert">
-          <Alert tone="warn" title="Cleanup model missing"
-                 actions={<button className="fb-btn is-primary" type="button" onClick={onOpenModels}>Open Models</button>}>
-            {cleanup.error ? `${cleanup.model}. ${cleanup.error}` : `${cleanup.model} isn’t ready.`}
-          </Alert>
+          {offline ? (
+            <Alert tone="warn" title="Ollama isn’t running right now" actions={<>
+              <button className="fb-btn" type="button" onClick={onOpenModels}>Open Models</button>
+              <button className="fb-btn is-primary" type="button" onClick={() => void onRetryCapabilities()}>Test again</button>
+            </>}>Rewrites pause until it is back.</Alert>
+          ) : (
+            <Alert tone="warn" title={cleanup.model_status === "missing" ? "Cleanup model missing" : "Cleanup model can’t be used"}
+                   actions={<button className="fb-btn is-primary" type="button" onClick={onOpenModels}>Open Models</button>}>
+              {cleanup.model_status === "missing" ? `${cleanup.model} isn’t installed in Ollama, so rewrites can’t run.`
+                : `${cleanup.model}. ${cleanup.error || "It isn’t ready."}`}
+            </Alert>
+          )}
         </div>
       ) : capabilitiesError ? (
         <p className="list-caption is-error" role="alert">

@@ -1,7 +1,9 @@
 import { useEffect, useRef, useState } from "react";
 
 import { api } from "../api";
+import { useRecheck } from "../hooks/useRecheck";
 import type { LocalModelCheck, LocalModelInstall } from "../types";
+import { NotEnoughSpace } from "./NotEnoughSpace";
 import { Button } from "./ui/Button";
 import { Modal } from "./ui/Modal";
 
@@ -21,6 +23,13 @@ function summary(r: LocalModelCheck): string {
     : r.installed ? `Already installed in Ollama (${gb(r.size_bytes / GB)} GB)` : `About ${gb(r.size_bytes / GB)} GB download`];
   if (r.need_gb !== null) parts.push(`needs about ${gb(r.need_gb)} GB of memory (estimate)`);
   return `${parts.join(" · ")}.${r.memory_gb !== null ? ` This Mac has ${r.memory_gb} GB.` : ""}`;
+}
+
+/** In the words of the backend's `disk_warning`; an installed model only needs the 2 GB to spare. */
+function spaceNeeded(r: LocalModelCheck): string {
+  const size = (r.size_bytes ?? 0) / GB;
+  const need = r.installed ? "2 GB to spare" : `${gb(size)} GB${(r.free_disk_gb ?? 0) >= size ? " plus 2 GB to spare" : ""}`;
+  return `It needs ${need}, and ${r.free_disk_gb} GB is free on this Mac.`;
 }
 
 interface Props { open: boolean; onClose: () => void; onInstalled: () => void }
@@ -52,6 +61,14 @@ export function AddOllamaModel({ open, onClose, onInstalled }: Props) {
     return () => { stopped = true; window.clearInterval(timer); };
   }, [installing]);
 
+  const full = report?.disk === "insufficient";
+  // The check asks Ollama's website, so it is repeated only once the free space has changed.
+  useRecheck(full && !busy, async () => {
+    if ((await api.getModels()).machine.free_disk_gb === report?.free_disk_gb) return;
+    const next = await api.checkLocalModel(report!.model);
+    setReport((current) => current === report ? next : current);
+  });
+
   function close() {
     if (installing) void api.cancelLocalInstall().catch(() => undefined);
     onClose();
@@ -72,7 +89,7 @@ export function AddOllamaModel({ open, onClose, onInstalled }: Props) {
       <div className="list-editor">
         <label htmlFor="ollama-model-id">Ollama model ID</label>
         <div style={{ display: "flex", gap: 8 }}>
-          <input id="ollama-model-id" style={{ flex: 1 }} data-autofocus value={model} placeholder="model:tag" disabled={installing}
+          <input id="ollama-model-id" type="text" style={{ flex: 1 }} data-autofocus value={model} placeholder="model:tag" disabled={installing}
             onChange={(event) => { setModel(event.currentTarget.value); setReport(null); setInstall(null); setError(""); }} />
           <Button variant="secondary" disabled={busy || installing || !model.trim()}
             onClick={() => void run(async () => {
@@ -84,9 +101,9 @@ export function AddOllamaModel({ open, onClose, onInstalled }: Props) {
           {report.ollama === "not_running" ? <p>{report.message}</p> : <>
             <p>{summary(report)}</p>
             <p>{VERDICT[report.fit]}</p>
-            {report.disk === "insufficient" && <p>Not enough free disk space ({report.free_disk_gb} GB free).</p>}
           </>}
         </div>}
+        {full && <NotEnoughSpace model={report.model}>{spaceNeeded(report)}</NotEnoughSpace>}
         {progress && <p role="status">{progress}</p>}
         {error && <p className="is-error" role="alert">{error}</p>}
         <div className="list-editor-actions">

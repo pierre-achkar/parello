@@ -46,6 +46,7 @@ export function useAppearance() {
     return () => media.removeEventListener?.("change", updateSystemColor);
   }, [mode]);
 
+  /** Resolves to whether the choice was saved. */
   async function updateAppearance(next: AppearanceMode) {
     const previous = mode;
     setMode(next);
@@ -57,10 +58,12 @@ export function useAppearance() {
       const snapshot = await nativeBridge.updateAppearance(next);
       const confirmed = snapshot.appearance_mode;
       if (confirmed && isAppearanceMode(confirmed)) setMode(confirmed);
+      return true;
     } catch {
       setMode(previous);
       applyAppearance(previous);
       setError("Appearance could not be saved. Your previous setting is still active.");
+      return false;
     } finally {
       setSaving(false);
     }

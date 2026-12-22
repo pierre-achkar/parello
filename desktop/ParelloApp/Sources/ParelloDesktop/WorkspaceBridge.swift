@@ -196,11 +196,15 @@ final class WorkspaceBridge: NSObject, WKNavigationDelegate, WKUIDelegate, WKDow
             case "file.reveal", "folder.reveal":
                 let name = body["name"] as? String
                 let revealFolder = type == "folder.reveal"
-                guard let jobID = body["jobID"] as? String,
-                      revealFolder
+                // "folder.reveal" without a job opens the output folder from Settings.
+                let jobID = body["jobID"] as? String
+                let opensOutputFolder = revealFolder && Set(body.keys) == ["type"]
+                guard opensOutputFolder || jobID.map({ jobID in
+                    revealFolder
                         ? Set(body.keys) == ["type", "jobID"] && policy.allowsFolderRevealRequest(jobID: jobID)
                         : Set(body.keys) == ["type", "jobID", "name"]
-                            && name.map({ policy.allowsFileRevealRequest(jobID: jobID, fileName: $0) }) == true else {
+                            && name.map({ policy.allowsFileRevealRequest(jobID: jobID, fileName: $0) }) == true
+                }) == true else {
                     throw BridgeError.invalidRequest
                 }
                 Task { @MainActor [weak self] in
@@ -561,9 +565,10 @@ final class WorkspaceBridge: NSObject, WKNavigationDelegate, WKUIDelegate, WKDow
         }
     }
 
-    private func outputFileURL(jobID: String, name: String?) async throws -> URL {
+    private func outputFileURL(jobID: String?, name: String?) async throws -> URL {
         var components = URLComponents(url: endpoint.baseURL, resolvingAgainstBaseURL: false)
-        components?.path = "/api/jobs/\(jobID)/\(name == nil ? "folder-location" : "file-location")"
+        components?.path = jobID.map { "/api/jobs/\($0)/\(name == nil ? "folder-location" : "file-location")" }
+            ?? "/api/settings/output-folder-location"
         components?.queryItems = name.map { [URLQueryItem(name: "name", value: $0)] }
         guard let url = components?.url else { throw BridgeError.fileUnavailable }
         let request = try endpoint.authorizedRequest(to: url)

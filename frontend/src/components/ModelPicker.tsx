@@ -2,15 +2,20 @@ import { useCallback, useEffect, useRef, useState } from "react";
 
 import { api } from "../api";
 import type { CleanupMode, DictationPreferences } from "../dictation/types";
+import { useRecheck } from "../hooks/useRecheck";
 import { isPreparationBusy, projectPreparation } from "../models/preparationState";
 import type { ModelsOverview } from "../types";
 import { AddOllamaModel } from "./AddOllamaModel";
+import { NotEnoughSpace } from "./NotEnoughSpace";
 import { Button } from "./ui/Button";
+import { toast } from "./ui/Toast";
 
 interface Props {
   onRetryCapabilities: () => Promise<void>;
   onPreferencesChanged?: (preferences: DictationPreferences) => void;
   onSpeechPreparationChanged?: () => void;
+  /** The speech model may not know the language dictation is set to. */
+  languageUnsupported?: boolean;
 }
 
 const ADD = "__add__";
@@ -30,8 +35,10 @@ export function machineSummary(machine: ModelsOverview["machine"]): string {
   ].filter(Boolean).join(" · ");
 }
 
-export function ModelPicker({ onRetryCapabilities, onPreferencesChanged, onSpeechPreparationChanged }: Props) {
+export function ModelPicker({ onRetryCapabilities, onPreferencesChanged, onSpeechPreparationChanged, languageUnsupported }: Props) {
   const [overview, setOverview] = useState<ModelsOverview | null>(null);
+  /** Why the models could not be read; `error` is an action that failed and stays until the next one. */
+  const [statusError, setStatusError] = useState("");
   const [error, setError] = useState("");
   const [saving, setSaving] = useState(false);
   const [testing, setTesting] = useState(false);
@@ -40,19 +47,23 @@ export function ModelPicker({ onRetryCapabilities, onPreferencesChanged, onSpeec
   const refreshCapabilities = useRef(onRetryCapabilities);
   refreshCapabilities.current = onRetryCapabilities;
   const lastTerminal = useRef<string | null>(null);
+  /** Only the newest read counts; one that started before a change would undo it on screen. */
+  const reads = useRef(0);
 
   const load = useCallback(async () => {
+    const read = ++reads.current;
     try {
       const next = await api.getModels();
+      if (read !== reads.current) return;
       setOverview(next);
-      setError("");
+      setStatusError("");
       const op = next.operation;
       if (op.request_id && !isPreparationBusy(op) && lastTerminal.current !== op.request_id) {
         lastTerminal.current = op.request_id;
         void refreshCapabilities.current().catch(() => undefined);
       }
     } catch (reason) {
-      setError(message(reason, "Model status is unavailable."));
+      if (read === reads.current) setStatusError(message(reason, "Model status is unavailable."));
     }
   }, []);
 
@@ -73,7 +84,7 @@ export function ModelPicker({ onRetryCapabilities, onPreferencesChanged, onSpeec
           else await load();
         }
       } catch (reason) {
-        if (!stopped) setError(message(reason, "Model download status is unavailable."));
+        if (!stopped) setStatusError(message(reason, "Model download status is unavailable."));
       } finally {
         pending = false;
       }
@@ -81,7 +92,14 @@ export function ModelPicker({ onRetryCapabilities, onPreferencesChanged, onSpeec
     return () => { stopped = true; window.clearInterval(timer); };
   }, [busy, load]);
 
+  const speechRow = overview?.roles.find((row) => row.role === "dictation");
+  const speech = speechRow?.options.find((option) => option.id === speechRow.effective.model);
+  const local = overview?.roles.find((row) => row.role === "local_ai");
+  const full = !!speech?.disk_warning && !speech.ready && !busy;
+  useRecheck(!saving && !testing && !adding && (full || Boolean(statusError) || (local !== undefined && !local.ready)), load);
+
   async function save(action: () => Promise<void>, fallback: string) {
+    reads.current += 1;
     setError("");
     setSaving(true);
     try {
@@ -93,9 +111,14 @@ export function ModelPicker({ onRetryCapabilities, onPreferencesChanged, onSpeec
     }
   }
 
+  const localName = (local?.options.find((option) => option.id === local.effective.model)?.label ?? local?.effective.model ?? "")
+    .replace(/\s*\(Ollama\)$/, "");
+
   async function changeLocalModel(model: string) {
     await save(async () => {
+      setTestResult("");
       const next = await api.setModel("local_ai", model);
+      reads.current += 1;
       setOverview(next);
       void refreshCapabilities.current().catch(() => undefined);
     }, "The Local AI model could not be saved.");
@@ -103,9 +126,12 @@ export function ModelPicker({ onRetryCapabilities, onPreferencesChanged, onSpeec
 
   async function testLocal() {
     setTesting(true);
-    setTestResult("Testing…");
+    setTestResult("Sending a short test prompt…");
     try {
-      setTestResult((await api.testLocalModel()).message);
+      const result = await api.testLocalModel();
+      const took = `answered in ${(result.elapsed_ms / 1000).toFixed(1)} s`;
+      setTestResult(result.ok ? `Ready in Ollama · ${took}` : result.message);
+      if (result.ok) toast(`${localName} ${took}`);
     } catch (reason) {
       setTestResult(message(reason, "The test could not run."));
     } finally {
@@ -113,24 +139,30 @@ export function ModelPicker({ onRetryCapabilities, onPreferencesChanged, onSpeec
     }
   }
 
+  async function lookAgain() {
+    setTestResult("");
+    setTesting(true);
+    await load();
+    setTesting(false);
+  }
+
   if (!overview || !op) {
-    return error
-      ? <p className="list-caption is-error" role="alert">{error} <button type="button" className="list-btn is-plain" onClick={() => void load()}>Retry model status</button></p>
+    return statusError
+      ? <p className="list-caption is-error" role="alert">{statusError} <button type="button" className="list-btn is-plain" onClick={() => void load()}>Retry model status</button></p>
       : <p className="list-caption" role="status">Checking models…</p>;
   }
 
-  const speechRow = overview.roles.find((row) => row.role === "dictation");
-  const speech = speechRow?.options.find((option) => option.id === speechRow.effective.model);
   const active = busy && op.model === speech?.id;
   const failed = op.status === "failed" && op.model === speech?.id;
   const display = projectPreparation(op);
-  const local = overview.roles.find((row) => row.role === "local_ai");
+  const offline = local?.runtime === "unreachable" && !local.ready;
   const mode = local?.cleanup_mode ?? (local?.cleanup_enabled === false ? "off" : "minimal");
 
   return (
     <section aria-label="Models">
       <p className="list-caption sheet-intro">{machineSummary(overview.machine)}</p>
-      {error && <p className="list-caption is-error" role="alert">{error}</p>}
+      {(error || statusError) && <p className="list-caption is-error" role="alert">{error || statusError}</p>}
+      {full && <NotEnoughSpace model={speech.label}>{speech.disk_warning!}</NotEnoughSpace>}
       <div className="list-group">
         <div className="list-row" style={{ flexWrap: "wrap" }}>
           <div className="list-grow">
@@ -139,8 +171,12 @@ export function ModelPicker({ onRetryCapabilities, onPreferencesChanged, onSpeec
             <div className="list-sub" role="status">
               {!speech?.runtime_available ? "Speech runtime not installed"
                 : speech.ready ? `Ready on this Mac · ${speech.size_label}` : `Not downloaded · ${speech.size_label}`}
-              {speech?.disk_warning ? ` — ${speech.disk_warning}` : ""}
             </div>
+            {languageUnsupported && (
+              <div className="list-sub is-warn" role="status">
+                This model may not support your dictation language. Choose another language on the Dictation screen.
+              </div>
+            )}
           </div>
           {speech?.runtime_available && !speech.ready && !active && (
             <Button variant="secondary" disabled={busy || saving} onClick={() => void save(async () => {
@@ -177,14 +213,14 @@ export function ModelPicker({ onRetryCapabilities, onPreferencesChanged, onSpeec
           </div>
         </div>}
         {local &&<div className="list-row" style={{ flexWrap: "wrap" }}>
-          <div className="list-grow">
-            <label className="list-title" htmlFor="model-local_ai">Local AI model</label>
+          {/* Offline adds a pill, so the controls go on their own line. */}
+          <div className="list-grow" style={offline ? { flexBasis: "100%" } : undefined}>
+            <label className="list-title" htmlFor="model-local_ai">Local AI model{offline && ` · ${localName}`}</label>
             <div className="list-sub">Used for text polishing, Rewrites and briefs. Runs in Ollama on this Mac.</div>
-            <div className="list-sub" role="status">{local.ready ? "Ready in Ollama"
-              : local.runtime === "unreachable" ? "Ollama isn't running. Open Ollama, then check again."
+            <div className="list-sub" role="status">{local.ready ? testResult || "Ready in Ollama"
+              : offline ? "Ollama isn’t running right now."
               : local.model_status === "missing" ? `Not installed in Ollama. In Terminal run: ollama pull ${local.effective.model}`
               : local.status_error || "Managed in Ollama; Parello never downloads it."}</div>
-            {testResult && <div className="list-sub" role="status">{testResult}</div>}
             <div className="list-sub" style={{ display: "flex", alignItems: "center", gap: 8, marginTop: 6 }}>
               <label htmlFor="cleanup-mode">Dictation cleanup</label>
               <select id="cleanup-mode" disabled={saving} value={mode} onChange={(event) => {
@@ -199,6 +235,7 @@ export function ModelPicker({ onRetryCapabilities, onPreferencesChanged, onSpeec
             </div>
             <div className="list-sub">{CLEANUP_HINTS[mode]}</div>
           </div>
+          {offline && <span className="pill pill--warn">Offline</span>}
           {/* Remount on open/close: WebKit keeps "Add model…" selected internally, so a second pick fires no change. */}
           <select key={String(adding)} id="model-local_ai" disabled={saving} value={local.selected?.model ?? ""}
             onChange={(event) => {
@@ -214,7 +251,12 @@ export function ModelPicker({ onRetryCapabilities, onPreferencesChanged, onSpeec
             <option value={ADD}>Add model…</option>
           </select>
           {local.ready
-            ? <Button variant="secondary" disabled={testing} onClick={() => void testLocal()}>Test</Button>
+            ? <Button variant="secondary" disabled={testing} onClick={() => void testLocal()}>
+                {testing && <span className="spin" />}{testing ? "Testing…" : "Test"}
+              </Button>
+            : offline
+            ? <button type="button" className="fb-btn" style={{ color: "var(--flow-accent-text)" }} disabled={testing}
+                onClick={() => void lookAgain()}>{testing ? "Testing…" : "Test again"}</button>
             : <button type="button" className="list-btn is-plain" onClick={() => void load()}>Check Again</button>}
         </div>}
       </div>

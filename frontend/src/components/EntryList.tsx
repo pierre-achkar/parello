@@ -140,8 +140,9 @@ export function EntryList({ kind, entries, copy, onAdd, onUpdate, onDelete, onCh
     return (
       <>
         <div className="list-grow tool-fields" onKeyDown={onEscape}>
-          <input className="ed-input" aria-label={copy.keyLabel} placeholder={copy.keyLabel} type="text" maxLength={80}
-                 autoFocus value={current.key} onChange={(event) => set("key", event.target.value)} onKeyDown={onEnter} />
+          <input className={`ed-input${duplicate ? " is-invalid" : ""}`} aria-invalid={duplicate}
+                 aria-label={copy.keyLabel} placeholder={copy.keyLabel} type="text" maxLength={80} autoFocus
+                 value={current.key} onChange={(event) => set("key", event.target.value)} onKeyDown={onEnter} />
           {insert ? (
             <textarea className="ed-textarea" aria-label={copy.valueLabel} placeholder={copy.valueLabel} rows={2}
                       value={current.value} onChange={(event) => set("value", event.target.value)} onKeyDown={onEnter} />

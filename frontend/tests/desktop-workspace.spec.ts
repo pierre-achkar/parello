@@ -416,6 +416,35 @@ test("dark recovery links use the approved high-contrast accent", async ({ page 
   expect(await retry.evaluate((button) => getComputedStyle(button).color)).toBe("rgb(95, 220, 210)");
 });
 
+test("Settings drops the folder and Accessibility errors once they are fixed elsewhere", async ({ page }) => {
+  await installFixtures(page);
+  await page.addInitScript(() => {
+    const snapshot = {
+      permissions: { microphone: "granted", accessibility: "denied", input_monitoring: "not_required" },
+      shortcuts: { key: "fn", label: "fn", running: true, error: null }, audio_devices: [], selected_audio_device_id: null,
+    };
+    Object.defineProperty(window, "testSnapshot", { value: snapshot });
+    Object.defineProperty(window, "webkit", { configurable: true, value: { messageHandlers: { parello: {
+      postMessage: async () => ({ ok: true, value: structuredClone(snapshot) }),
+    } } } });
+  });
+  let missing = true;
+  await page.route("**/api/settings", (route) => route.fulfill({
+    json: { ...settings, output_folder: "/Volumes/Work/Notes", output_folder_missing: missing } }));
+  await page.goto("/?view=settings");
+  const dialog = page.getByRole("dialog");
+  await expect(dialog.getByRole("alert")).toContainText("/Volumes/Work/Notes was moved or deleted.");
+  missing = false;
+  await expect(dialog.getByRole("alert")).toHaveCount(0, { timeout: 8000 });
+  await expect(dialog.getByText("/Volumes/Work/Notes")).toBeVisible();
+
+  await dialog.getByRole("button", { name: "Permissions", exact: true }).click();
+  await expect(dialog.getByText("Not allowed")).toBeVisible();
+  await page.evaluate(() => { Reflect.get(window, "testSnapshot").permissions.accessibility = "granted"; });
+  await expect(dialog.getByText("Not allowed")).toHaveCount(0, { timeout: 8000 });
+  await expect(dialog.getByText("Allowed · used for guarded text insertion")).toBeVisible();
+});
+
 test("Rewrites opens Settings on Models, and the sidebar still opens General", async ({ page }) => {
   await installFixtures(page);
   await page.goto("/?view=transforms");

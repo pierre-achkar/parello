@@ -1,15 +1,17 @@
 import type { ComponentProps } from "react";
-import { waitFor, cleanup, render, screen, within } from "@testing-library/react";
+import { waitFor, cleanup, fireEvent, render, screen, within } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import { afterEach, expect, it, vi } from "vitest";
 
 import { api } from "../api";
+import { Toasts } from "./ui/Toast";
 import { overview } from "./modelsFixture";
+import { nativeBridge } from "../dictation/nativeBridge";
 import { SettingsModal } from "./SettingsModal";
 import type { DictationPreferences } from "../dictation/types";
 import type { Settings } from "../types";
 
-afterEach(() => cleanup());
+afterEach(() => { cleanup(); vi.restoreAllMocks(); });
 
 const settings: Settings = {
   mode: "transcribe", language: "auto", num_speakers: null, min_speakers: null,
@@ -189,6 +191,7 @@ function renderSheet(props: Partial<ComponentProps<typeof SettingsModal>> = {}) 
         onNativeSnapshotChanged={vi.fn()} onSaveAudioDevice={vi.fn().mockResolvedValue(emptyNativeSnapshot)}
         appearanceMode="system" appearanceError=""
         appearanceSaving={false} onAppearanceChange={vi.fn().mockResolvedValue(undefined)} {...props} />
+      <Toasts />
     </>,
   );
 }
@@ -256,36 +259,43 @@ it("maps granted, not needed and unavailable permission states", async () => {
   expect(row("Input Monitoring").textContent).toContain("Not needed");
 });
 
-it("keeps only appearance, Flow Bar, microphone and output folder in General", () => {
+it("keeps only appearance, Flow Bar, microphone, output folder and the name in General", () => {
   renderSheet({ nativeSnapshot: emptyNativeSnapshot, onSaveFlowBarEdge: vi.fn() });
-  for (const name of ["Output folder", "Appearance", "Flow Bar position", "Microphone"]) {
+  for (const name of ["Output folder", "Appearance", "Flow Bar position", "Microphone", "Your name"]) {
     expect(screen.getByText(name, { selector: ".list-title, label.list-title" })).toBeTruthy();
   }
   for (const gone of ["Dictation language", "Dictation key", "Setup guide"]) expect(screen.queryByText(gone)).toBeNull();
 });
 
-it("saves recording audio retention through the saved settings", async () => {
-  const save = vi.spyOn(api, "saveSettings").mockResolvedValue({ ...settings, audio_retention: "30d" });
+it("asks before recording audio is deleted, and saves only after a yes", async () => {
+  const save = vi.spyOn(api, "updateSettings").mockResolvedValue({ ...settings, audio_retention: "30d" });
   const onSettingsSaved = vi.fn();
-  vi.spyOn(window, "confirm").mockReturnValue(true);
   const user = userEvent.setup();
   renderSheet({ onSettingsSaved });
   await user.click(screen.getByRole("button", { name: "Privacy" }));
   expect(screen.getByText("This affects audio only. Parello keeps the transcript.")).toBeTruthy();
-  await user.selectOptions(screen.getByRole("combobox", { name: "Recording audio" }), "Delete after 30 days");
-  expect(save).toHaveBeenCalledWith({ ...settings, audio_retention: "30d" });
+  const select = document.getElementById("audio-retention") as HTMLSelectElement;
+  await user.selectOptions(select, "Delete after 30 days");
+  const question = screen.getByRole("dialog", { name: "Delete recording audio automatically?" });
+  await user.click(within(question).getByRole("button", { name: "Cancel" }));
+  expect(save).not.toHaveBeenCalled();
+  expect(select.value).toBe("keep");
+  await user.selectOptions(select, "Delete after 30 days");
+  await user.click(screen.getByRole("button", { name: "Delete automatically" }));
+  expect(save).toHaveBeenCalledExactlyOnceWith({ audio_retention: "30d" });
+  expect(screen.queryByRole("dialog", { name: "Delete recording audio automatically?" })).toBeNull();
   expect(onSettingsSaved).toHaveBeenCalledWith({ ...settings, audio_retention: "30d" });
 });
 
 it("saves what happens when a recording goes quiet", async () => {
-  const save = vi.spyOn(api, "saveSettings").mockResolvedValue({ ...settings, quiet_stop: "ask" });
+  const save = vi.spyOn(api, "updateSettings").mockResolvedValue({ ...settings, quiet_stop: "ask" });
   const user = userEvent.setup();
   renderSheet({});
   expect(screen.getByText("After 2 minutes without speech on any audio source.")).toBeTruthy();
   const select = screen.getByRole("combobox", { name: "When a recording goes quiet" }) as HTMLSelectElement;
   expect(select.value).toBe("stop");
   await user.selectOptions(select, "Warn only");
-  expect(save).toHaveBeenCalledWith({ ...settings, quiet_stop: "ask" });
+  expect(save).toHaveBeenCalledWith({ quiet_stop: "ask" });
 });
 
 it("checks for updates on request and saves the daily-check switch", async () => {
@@ -339,4 +349,115 @@ it("saves the privacy and cleanup switches through the existing preference call"
   await user.click(screen.getByRole("button", { name: "Models" }));
   await user.selectOptions(await screen.findByRole("combobox", { name: "Dictation cleanup" }), "off");
   expect(update).toHaveBeenCalledWith({ cleanup_mode: "off" });
+});
+
+it("promises a daily check only when it is on", async () => {
+  vi.spyOn(nativeBridge, "autoUpdate").mockImplementation(async (enabled = false) => ({ configured: true, enabled }));
+  const user = userEvent.setup();
+  renderSheet({ initialSection: "version" });
+  expect(await screen.findByText(/only when you ask/)).toBeTruthy();
+  await user.click(await screen.findByRole("switch", { name: "Check for updates once a day" }));
+  expect(await screen.findByText("Parello checks for updates once a day.")).toBeTruthy();
+});
+
+it("lets the user change the name used in the greeting", async () => {
+  vi.spyOn(api, "updateSettings").mockResolvedValue({ ...settings, display_name: "Ada" });
+  const user = userEvent.setup();
+  renderSheet();
+  await user.type(screen.getByRole("textbox", { name: "Your name" }), "Ada");
+  await user.tab();
+  expect(api.updateSettings).toHaveBeenCalledExactlyOnceWith({ display_name: "Ada" });
+});
+
+it("saves the name once on Enter then blur, and allows an empty one", async () => {
+  const save = vi.spyOn(api, "updateSettings").mockResolvedValue({ ...settings, display_name: "" });
+  const user = userEvent.setup();
+  const onSettingsSaved = vi.fn();
+  renderSheet({ settings: { ...settings, display_name: "Ada" }, onSettingsSaved });
+  const field = screen.getByRole("textbox", { name: "Your name" });
+  await user.click(field);
+  await user.tab();
+  expect(save).not.toHaveBeenCalled(); // nothing was changed
+  await user.clear(field);
+  fireEvent.keyDown(field, { key: "Enter" });
+  fireEvent.blur(field);
+  expect(save).toHaveBeenCalledExactlyOnceWith({ display_name: "" });
+  await waitFor(() => expect(onSettingsSaved).toHaveBeenCalledWith({ ...settings, display_name: "" }));
+});
+
+it("saves a typed name when the sheet is closed from the keyboard", async () => {
+  const save = vi.spyOn(api, "updateSettings").mockResolvedValue({ ...settings, display_name: "Ada" });
+  const user = userEvent.setup();
+  renderSheet();
+  await user.type(screen.getByRole("textbox", { name: "Your name" }), "Ada{Escape}");
+  expect(save).toHaveBeenCalledExactlyOnceWith({ display_name: "Ada" });
+});
+
+it("goes back to the stored value when a setting cannot be saved", async () => {
+  vi.spyOn(api, "updateSettings").mockRejectedValue(new Error("Disk is read-only."));
+  const user = userEvent.setup();
+  renderSheet({ settings: { ...settings, display_name: "Ada" } });
+  const field = screen.getByRole("textbox", { name: "Your name" }) as HTMLInputElement;
+  await user.type(field, " Lovelace{Enter}");
+  expect((await screen.findByRole("alert")).textContent).toContain("Disk is read-only.");
+  expect(field.value).toBe("Ada");
+  const quiet = screen.getByRole("combobox", { name: "When a recording goes quiet" }) as HTMLSelectElement;
+  await user.selectOptions(quiet, "Do nothing");
+  await waitFor(() => expect(screen.getAllByText("Disk is read-only.")).toHaveLength(2));
+  expect(quiet.value).toBe("stop");
+});
+
+it("says when the output folder is gone and offers another", async () => {
+  vi.spyOn(nativeBridge, "chooseOutputFolder").mockResolvedValue({ path: "/Users/ada/Notes" });
+  const save = vi.spyOn(api, "updateSettings").mockResolvedValue({ ...settings, output_folder: "/Users/ada/Notes" });
+  const user = userEvent.setup();
+  const gone = { ...settings, output_folder: "/Users/ada/Gone", output_folder_missing: true };
+  renderSheet({ settings: gone });
+  const alert = screen.getByRole("alert");
+  expect(alert.textContent).toContain("Output folder not found");
+  expect(alert.textContent).toContain("/Users/ada/Gone was moved or deleted.");
+  expect(screen.getByRole("button", { name: "Use default" })).toBeTruthy();
+  await user.click(within(alert).getByRole("button", { name: "Choose folder…" }));
+  expect(save).toHaveBeenCalledWith({ output_folder: "/Users/ada/Notes" });
+  expect(await screen.findByText("New transcripts go to /Users/ada/Notes")).toBeTruthy();
+});
+
+it("marks Accessibility as an error only while it is not allowed", async () => {
+  const open = vi.spyOn(nativeBridge, "openSettings").mockResolvedValue({ opened: true });
+  const user = userEvent.setup();
+  const row = () => screen.getByText("Accessibility").closest(".list-row") as HTMLElement;
+  renderSheet({ initialSection: "permissions", nativeSnapshot: emptyNativeSnapshot });
+  expect(row().querySelector(".pill--error")?.textContent).toBe("Not allowed");
+  expect(row().textContent).toContain("Needed to type dictated text into other apps.");
+  await user.click(within(row()).getByRole("button", { name: "Open System Settings" }));
+  expect(open).toHaveBeenCalledWith("accessibility");
+  cleanup();
+  renderSheet({ initialSection: "permissions", nativeSnapshot: {
+    ...emptyNativeSnapshot, permissions: { ...emptyNativeSnapshot.permissions, accessibility: "granted" } } });
+  expect(row().querySelector(".pill--error")).toBeNull();
+  expect(row().textContent).toContain("Allowed · used for guarded text insertion");
+  expect(within(row()).getByRole("button", { name: "Open System Settings" })).toBeTruthy();
+});
+
+it("warns in Models when the speech model may not know the dictation language", async () => {
+  vi.spyOn(api, "getModels").mockResolvedValue(overview());
+  const stt = { status: "ready", backend: "parakeet", model: "p", cached: true, profile: "fast", language: "ja",
+    language_compatible: false, partials: false, error: null } as const;
+  const cleanupModel = { status: "ready", model: "m", size_bytes: null, context_length: null, error: null,
+    latency_profile: null, memory_profile: null } as const;
+  const warning = /may not support your dictation language/;
+  renderSheet({ initialSection: "models", dictationCapabilities: { stt, cleanup: cleanupModel } });
+  expect(await screen.findByText(warning)).toBeTruthy();
+  cleanup();
+  renderSheet({ initialSection: "models", dictationCapabilities: { stt: { ...stt, language_compatible: true }, cleanup: cleanupModel } });
+  await screen.findByText(/One download for dictation/);
+  expect(screen.queryByText(warning)).toBeNull();
+});
+
+it("says what a microphone refresh found", async () => {
+  vi.spyOn(nativeBridge, "snapshot").mockResolvedValue({ ...emptyNativeSnapshot, audio_devices: [{ id: "a", name: "A" }] });
+  const user = userEvent.setup();
+  renderSheet({ nativeSnapshot: emptyNativeSnapshot });
+  await user.click(screen.getByRole("button", { name: "Refresh microphones" }));
+  expect(await screen.findByText("Found 1 microphone")).toBeTruthy();
 });

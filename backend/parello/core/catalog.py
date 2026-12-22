@@ -107,7 +107,8 @@ def disk_warning(model: dict, machine: dict) -> Optional[str]:
     size, free = model.get("size_bytes"), machine.get("free_disk_gb")
     if not size or free is None or free * GB >= size + DISK_HEADROOM_BYTES:
         return None
-    return f"Only {free} GB free; this model needs about {model['size_label']} plus 2 GB of headroom."
+    spare = f" plus {DISK_HEADROOM_BYTES // GB} GB to spare" if free * GB >= size else ""
+    return f"It needs {model['size_label']}{spare}, and {free} GB is free on this Mac."
 
 
 def recommend(role: str, language: Optional[str], machine: dict) -> dict[str, Any]:

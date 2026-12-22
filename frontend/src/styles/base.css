@@ -173,6 +173,8 @@
   .sheet-main label { margin: 0; }
   .sheet-main label.list-title { font-size: 14px; font-weight: 500; }
   .sheet-main .list-sub { margin-top: 1px; }
+  .sheet-main .alert { margin-bottom: 16px; }
+  .sheet-main .list-caption + .alert { margin-top: 16px; }
   .sheet-main .list-caption.is-warn { color: var(--warn); }
   .sheet-main select, .sheet-main input[type="text"], .sheet-main input[type="number"] {
     width: auto; max-width: 220px; min-height: 30px; padding: 0 9px; border: .5px solid var(--line); border-radius: 7px;

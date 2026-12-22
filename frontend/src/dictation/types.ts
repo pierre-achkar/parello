@@ -178,7 +178,7 @@ export type NativeBridgeAction =
   | { type: "flowbar.position.update"; edge: FlowBarEdge }
   | ({ type: "meeting.state" } & NativeMeetingState)
   | { type: "file.reveal"; jobID: string; name: string }
-  | { type: "folder.reveal"; jobID: string }
+  | { type: "folder.reveal"; jobID?: string }
   | { type: "output-folder.choose" }
   | { type: "update.check" }
   | { type: "update.auto"; enabled?: boolean }

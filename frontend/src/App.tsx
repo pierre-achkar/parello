@@ -18,6 +18,7 @@ import { useFlowBarMeeting } from "./hooks/useFlowBarMeeting";
 import { useLiveSession } from "./hooks/useLiveSession";
 import { useQuietStop } from "./hooks/useQuietStop";
 import { useAppearance } from "./hooks/useAppearance";
+import { useRecheck } from "./hooks/useRecheck";
 import { useRoute } from "./hooks/useRoute";
 import { useLocalAiSetup } from "./hooks/useLocalAiSetup";
 import { useSpeechSetup } from "./hooks/useSpeechSetup";
@@ -78,6 +79,17 @@ export default function App() {
     try { setNativeSnapshot(await nativeBridge.snapshot()); }
     catch { setNativeSnapshot(null); }
   }, []);
+
+  /** Only the flag is taken over, so that a save made in the meantime is not undone. */
+  const refreshOutputFolder = useCallback(async () => {
+    const { output_folder, output_folder_missing } = await api.getSettings();
+    setSettings((current) => current && current.output_folder === output_folder ? { ...current, output_folder_missing } : current);
+  }, []);
+  // Settings shows these two problems; both can be fixed outside Parello.
+  const inSettings = route.view === "settings";
+  useEffect(() => { if (inSettings) void refreshOutputFolder().catch(() => {}); }, [inSettings, refreshOutputFolder]);
+  useRecheck(inSettings && settings?.output_folder_missing === true, refreshOutputFolder);
+  useRecheck(inSettings && nativeSnapshot?.permissions.accessibility === "denied", refreshNativeSnapshot);
 
   // Try Accessibility first; it can also authorize the key listener.
   async function fixDictationKey() {

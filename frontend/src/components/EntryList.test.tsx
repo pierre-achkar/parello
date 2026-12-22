@@ -54,6 +54,7 @@ it("refuses a duplicate whatever the capitals", async () => {
   const { user, onAdd } = setup("term");
   await add(user, "HELIOS");
   expect(screen.getByText("“HELIOS” is already in your vocabulary.")).toBeTruthy();
+  expect(term().getAttribute("aria-invalid")).toBe("true");
   expect(onAdd).not.toHaveBeenCalled();
 });
 

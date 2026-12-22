@@ -267,12 +267,45 @@ it("puts the switch back when it cannot be saved", async () => {
   expect(screen.getByRole("switch")).toHaveProperty("checked", true);
 });
 
-it("warns when the cleanup model cannot be used and leads to Models", async () => {
-  const { user, onOpenModels } = setup();
+const cleanupIs = (patch: Partial<DictationCapabilities["cleanup"]>) =>
+  ({ capabilities: { ...capabilities, cleanup: { ...capabilities.cleanup, ...patch } } });
+
+it("warns when the cleanup model is not installed and leads to Models", async () => {
+  const { user, onOpenModels } = setup(cleanupIs({ runtime: "reachable", model_status: "missing" }));
   expect(await screen.findByText("Cleanup model missing")).toBeTruthy();
-  expect(screen.getByText("qwen3.5:4b. The selected local model is not installed.")).toBeTruthy();
+  expect(screen.getByText("qwen3.5:4b isn’t installed in Ollama, so rewrites can’t run.")).toBeTruthy();
   await user.click(screen.getByRole("button", { name: "Open Models" }));
   expect(onOpenModels).toHaveBeenCalledOnce();
+});
+
+it("does not call the model missing when only Ollama is not running", async () => {
+  const { user, onOpenModels, onRetryCapabilities } = setup(cleanupIs({ runtime: "unreachable", model_status: "unknown", error: "Ollama is not reachable locally." }));
+  expect(await screen.findByText("Ollama isn’t running right now")).toBeTruthy();
+  expect(screen.getByText("Rewrites pause until it is back.")).toBeTruthy();
+  expect(screen.queryByText("Cleanup model missing")).toBeNull();
+  await user.click(screen.getByRole("button", { name: "Open Models" }));
+  expect(onOpenModels).toHaveBeenCalledOnce();
+  await user.click(screen.getByRole("button", { name: "Test again" }));
+  expect(onRetryCapabilities).toHaveBeenCalledOnce();
+  window.dispatchEvent(new Event("focus")); // back from starting Ollama
+  expect(onRetryCapabilities).toHaveBeenCalledTimes(2);
+});
+
+it("gives the reason when an installed model cannot be used", async () => {
+  setup(cleanupIs({ runtime: "reachable", model_status: "unknown", error: "Remote models are not used." }));
+  expect(await screen.findByText("Cleanup model can’t be used")).toBeTruthy();
+  expect(screen.getByText("qwen3.5:4b. Remote models are not used.")).toBeTruthy();
+});
+
+it("says when the instructions are sent to the model", async () => {
+  const { user } = setup();
+  await user.click(await findRow(/Careful edit/));
+  expect(screen.getByText("Parello sends these instructions to your local model with each dictation.")).toBeTruthy();
+  cleanup();
+  const off = setup({ preferences: { ...preferences, cleanup_mode: "off", cleanup_enabled: false } });
+  await off.user.click(await findRow(/Careful edit/));
+  expect(screen.getByText("Parello sends these instructions to your local model only when you ask for a rewrite.")).toBeTruthy();
+  expect(screen.queryByText(/with each dictation/)).toBeNull();
 });
 
 it("names the cleanup model when it is ready", async () => {

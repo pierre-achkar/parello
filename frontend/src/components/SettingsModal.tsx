@@ -1,8 +1,11 @@
-import { useEffect, useState } from "react";
+import { useEffect, useRef, useState } from "react";
 
 import { ModelPicker } from "./ModelPicker";
+import { Alert } from "./ui/Alert";
+import { ConfirmModal } from "./ui/ConfirmModal";
 import { Modal } from "./ui/Modal";
 import { Switch } from "./ui/Switch";
+import { toast } from "./ui/Toast";
 import { api } from "../api";
 import { nativeBridge } from "../dictation/nativeBridge";
 import type { AppearanceMode, DictationPreferences, FlowBarEdge, NativePermissionStatus, NativeWorkspaceSnapshot, AutoUpdateState } from "../dictation/types";
@@ -34,8 +37,8 @@ const RETENTION_OPTIONS: [Settings["audio_retention"], string][] = [
 const QUIET_OPTIONS: [Settings["quiet_stop"], string][] = [
   ["stop", "Warn, then stop"], ["ask", "Warn only"], ["off", "Do nothing"],
 ];
-const RETENTION_WARNING =
-  "Parello will permanently delete recording audio once transcripts are final. Transcripts stay. Continue?";
+const DEFAULT_FOLDER = "~/Documents/Parello";
+const MAX_NAME = 30;
 
 const UPDATES_UNAVAILABLE = "Update checks aren't set up for this build.";
 
@@ -63,12 +66,13 @@ interface Props {
   appearanceMode: AppearanceMode;
   appearanceError: string;
   appearanceSaving: boolean;
-  onAppearanceChange: (mode: AppearanceMode) => Promise<void>;
+  /** Resolves to whether the choice was saved. */
+  onAppearanceChange: (mode: AppearanceMode) => Promise<boolean | void>;
 }
 
 export function SettingsModal({
   open, initialSection, onClose, settings, preferences, preferencesError, onRetryPreferences,
-  capabilitiesError, onRetryCapabilities, onSpeechPreparationChanged,
+  dictationCapabilities, capabilitiesError, onRetryCapabilities, onSpeechPreparationChanged,
   nativeSnapshot, onSettingsSaved, onPreferencesChanged,
   onNativeSnapshotChanged, onSaveAudioDevice, onSaveFlowBarEdge,
   appearanceMode, appearanceError, appearanceSaving, onAppearanceChange,
@@ -85,6 +89,14 @@ export function SettingsModal({
   const [outputFolderError, setOutputFolderError] = useState("");
   const [retentionError, setRetentionError] = useState("");
   const [quietError, setQuietError] = useState("");
+  /** A choice that deletes audio, waiting for a yes. */
+  const [askRetention, setAskRetention] = useState<Settings["audio_retention"] | null>(null);
+  /** What is typed in "Your name"; null shows the stored name. */
+  const [nameDraft, setNameDraft] = useState<string | null>(null);
+  const [nameError, setNameError] = useState("");
+  const sendingName = useRef<string | null>(null);
+  const [refreshing, setRefreshing] = useState(false);
+  const [keyChecked, setKeyChecked] = useState(false);
   // null until the app answers; the answer says whether this build can update at all.
   const [autoUpdate, setAutoUpdate] = useState<AutoUpdateState | null>(null);
   const [updateNote, setUpdateNote] = useState("");
@@ -97,6 +109,8 @@ export function SettingsModal({
   useEffect(() => {
     if (open) setSection(initialSection ?? "general");
   }, [open, initialSection]);
+
+  useEffect(() => setKeyChecked(false), [open, section]);
 
   useEffect(() => {
     if (open && section === "models") onRetryCapabilities();
@@ -121,7 +135,11 @@ export function SettingsModal({
     setOutputFolderError("");
     try {
       const path = reset ? "" : (await nativeBridge.chooseOutputFolder()).path;
-      if (path !== null) onSettingsSaved(await api.updateSettings({ output_folder: path }));
+      if (path !== null) {
+        const saved = await api.updateSettings({ output_folder: path });
+        onSettingsSaved(saved);
+        toast(`New transcripts go to ${saved.output_folder || DEFAULT_FOLDER}`);
+      }
     } catch (reason) {
       setOutputFolderError(reason instanceof Error ? reason.message : "The output folder could not be saved.");
     } finally {
@@ -130,16 +148,50 @@ export function SettingsModal({
   }
 
   async function saveRetention(next: Settings["audio_retention"]) {
-    if (settings.audio_retention === "keep" && next !== "keep" && !window.confirm(RETENTION_WARNING)) return;
+    setAskRetention(null);
     setRetentionError("");
-    try { onSettingsSaved(await api.saveSettings({ ...settings, audio_retention: next })); }
+    try { onSettingsSaved(await api.updateSettings({ audio_retention: next })); }
     catch (reason) { setRetentionError(reason instanceof Error ? reason.message : "Recording audio retention could not be saved."); }
   }
 
   async function saveQuietStop(next: Settings["quiet_stop"]) {
     setQuietError("");
-    try { onSettingsSaved(await api.saveSettings({ ...settings, quiet_stop: next })); }
+    try { onSettingsSaved(await api.updateSettings({ quiet_stop: next })); }
     catch (reason) { setQuietError(reason instanceof Error ? reason.message : "The setting could not be saved."); }
+  }
+
+  /** On Enter, on leaving the field and on closing the sheet; the same name is sent only once. */
+  async function saveName() {
+    if (nameDraft === null) return;
+    const name = nameDraft.trim();
+    if (name === (sendingName.current ?? settings.display_name ?? "")) {
+      if (sendingName.current === null) setNameDraft(null);
+      return;
+    }
+    const settle = () => setNameDraft((draft) => draft?.trim() === name ? null : draft);
+    sendingName.current = name;
+    setNameError("");
+    try {
+      onSettingsSaved(await api.updateSettings({ display_name: name }));
+      settle();
+    } catch (reason) {
+      const why = reason instanceof Error ? reason.message : "Your name could not be saved.";
+      settle();
+      setNameError(why);
+      // The row may be gone by now: another section, or the sheet was closed.
+      if (!document.getElementById("settings-name")) toast(why, true);
+    } finally {
+      if (sendingName.current === name) sendingName.current = null;
+    }
+  }
+
+  function close() {
+    void saveName();
+    onClose();
+  }
+
+  async function changeAppearance(mode: AppearanceMode) {
+    if (await onAppearanceChange(mode) && mode === "system") toast("Parello now follows your macOS appearance");
   }
 
   // The result appears in the app's own update window, not here.
@@ -149,6 +201,7 @@ export function SettingsModal({
   }
 
   async function saveAutoUpdate(enabled: boolean) {
+    setUpdateNote("");
     try { setAutoUpdate(await nativeBridge.autoUpdate(enabled)); }
     catch (reason) { setUpdateNote(`The setting could not be saved: ${reason instanceof Error ? reason.message : "Unknown error."}`); }
   }
@@ -186,8 +239,26 @@ export function SettingsModal({
 
   async function refreshNativeSnapshot() {
     setNativeActionError("");
-    try { onNativeSnapshotChanged(await nativeBridge.snapshot()); }
-    catch (reason) { setNativeActionError(reason instanceof Error ? reason.message : "System status could not be refreshed."); }
+    setRefreshing(true);
+    try {
+      const next = await nativeBridge.snapshot();
+      onNativeSnapshotChanged(next);
+      return next;
+    } catch (reason) {
+      setNativeActionError(reason instanceof Error ? reason.message : "System status could not be refreshed.");
+    } finally {
+      setRefreshing(false);
+    }
+  }
+
+  async function refreshMicrophones() {
+    const found = (await refreshNativeSnapshot())?.audio_devices.length;
+    if (found !== undefined) toast(`Found ${found} microphone${found === 1 ? "" : "s"}`);
+  }
+
+  async function refreshKey() {
+    setKeyChecked(false);
+    if (await refreshNativeSnapshot()) setKeyChecked(true);
   }
 
   async function requestMicrophone() {
@@ -214,10 +285,11 @@ export function SettingsModal({
   const prefsPlaceholder = preferencesError
     ? reloadError(preferencesError, onRetryPreferences, "Retry settings")
     : <p className="list-caption" role="status">Loading dictation settings…</p>;
+  const accessibilityOff = permissions?.accessibility === "denied";
   const sectionTitle = SECTIONS.find(([key]) => key === section)?.[1] ?? "";
 
   return (
-    <Modal open={open} onClose={onClose} title="Settings" size="sheet">
+    <Modal open={open} onClose={close} title="Settings" size="sheet">
       <div className="sheet">
         <nav className="sheet-nav" aria-label="Settings sections">
           <h2>Settings</h2>
@@ -228,17 +300,22 @@ export function SettingsModal({
         <div className="sheet-body">
           <div className="sheet-head">
             <h3>{sectionTitle}</h3>
-            <button type="button" className="list-btn is-primary" onClick={onClose}>Done</button>
+            <button type="button" className="list-btn is-primary" onClick={close}>Done</button>
           </div>
           <div className="sheet-main">
           {section === "general" && (
             <>
               {capabilitiesError && reloadError(capabilitiesError, onRetryCapabilities, "Retry model status")}
+              {settings.output_folder_missing && (
+                <Alert tone="error" title="Output folder not found" actions={
+                  <button className="fb-btn is-primary" type="button" disabled={savingOutputFolder} onClick={() => void saveOutputFolder()}>Choose folder…</button>
+                }>{settings.output_folder} was moved or deleted.</Alert>
+              )}
               <div className="list-group">
                 <div className="list-row">
                     <div className="list-grow">
                       <div className="list-title">Output folder</div>
-                      <div className="list-sub">{settings.output_folder || "~/Documents/Parello"}</div>
+                      <div className="list-sub">{settings.output_folder || DEFAULT_FOLDER}</div>
                       <div className="list-sub">Applies to new transcriptions.</div>
                       {outputFolderError && <p className="list-caption is-error" role="alert">{outputFolderError}</p>}
                     </div>
@@ -255,7 +332,7 @@ export function SettingsModal({
                   <div className="sheet-seg" role="group" aria-labelledby="settings-appearance-label">
                     {APPEARANCES.map(([mode, label]) => (
                       <button key={mode} type="button" aria-pressed={appearanceMode === mode} disabled={appearanceSaving}
-                        onClick={() => void onAppearanceChange(mode)}>{label}</button>
+                        onClick={() => void changeAppearance(mode)}>{label}</button>
                     ))}
                   </div>
                 </div>
@@ -287,7 +364,7 @@ export function SettingsModal({
                   <div className="list-grow">
                     <label className="list-title" htmlFor="settings-audio-device">Microphone</label>
                     <div className="list-sub">
-                      {nativeSnapshot
+                      {refreshing ? "Looking for microphones…" : nativeSnapshot
                         ? `${nativeSnapshot.audio_devices.length} input${nativeSnapshot.audio_devices.length === 1 ? "" : "s"} available.`
                         : "Microphone choices are not available right now."}
                     </div>
@@ -299,7 +376,19 @@ export function SettingsModal({
                       {nativeSnapshot.audio_devices.map((device) => <option key={device.id} value={device.id}>{device.name}</option>)}
                     </select>
                   </>}
-                  <button type="button" className="list-btn is-plain" aria-label="Refresh microphones" onClick={() => void refreshNativeSnapshot()}>Refresh</button>
+                  <button type="button" className="list-btn is-plain" aria-label="Refresh microphones" disabled={refreshing} onClick={() => void refreshMicrophones()}>{refreshing ? "Checking…" : "Refresh"}</button>
+                </div>
+                <div className="list-row">
+                  <div className="list-grow">
+                    <label className="list-title" htmlFor="settings-name">Your name</label>
+                    <div className="list-sub">Used in the greeting on Home. Leave it empty for no name.</div>
+                    {nameError && <p className="list-caption is-error" role="alert">{nameError}</p>}
+                  </div>
+                  <input id="settings-name" type="text" maxLength={MAX_NAME} autoComplete="off"
+                    value={nameDraft ?? settings.display_name ?? ""}
+                    onChange={(event) => setNameDraft(event.currentTarget.value)}
+                    onBlur={() => void saveName()}
+                    onKeyDown={(event) => { if (event.key === "Enter" && !event.nativeEvent.isComposing) void saveName(); }} />
                 </div>
               </div>
               {flowBarEdgeError && <p className="list-caption is-error" role="alert">{flowBarEdgeError}</p>}
@@ -319,19 +408,26 @@ export function SettingsModal({
                     : <button type="button" className="list-btn" onClick={() => void openSystemSettings("microphone")}>Open System Settings</button>}
                 </div>
                 <div className="list-row">
-                  <div className="list-grow"><div className="list-title">Accessibility</div><div className="list-sub">{permissionWord(permissions?.accessibility)} · used for guarded text insertion</div></div>
-                  <button type="button" className="list-btn" onClick={() => void openSystemSettings("accessibility")}>Open System Settings</button>
+                  <div className="list-grow"><div className="list-title">Accessibility</div><div className="list-sub">{accessibilityOff
+                    ? "Needed to type dictated text into other apps."
+                    : `${permissionWord(permissions?.accessibility)} · used for guarded text insertion`}</div></div>
+                  {accessibilityOff && <span className="pill pill--error">{permissionWord("denied")}</span>}
+                  <button type="button" className={accessibilityOff ? "fb-btn" : "list-btn"} style={accessibilityOff ? { color: "var(--flow-accent-text)" } : undefined}
+                    onClick={() => void openSystemSettings("accessibility")}>Open System Settings</button>
                 </div>
                 <div className="list-row">
-                  <div className="list-grow"><div className="list-title">Input Monitoring</div><div className="list-sub">{permissionWord(permissions?.input_monitoring)} · needed to hear your dictation key; Accessibility may be needed too</div></div>
+                  <div className="list-grow"><div className="list-title">Input Monitoring</div><div className="list-sub">{permissions?.input_monitoring === "granted"
+                    ? "Allowed · Parello can hear your dictation key"
+                    : `${permissionWord(permissions?.input_monitoring)} · needed to hear your dictation key; Accessibility may be needed too`}</div></div>
+                  {permissions?.input_monitoring === "granted" && <span className="pill pill--ok">Allowed</span>}
                   {permissions?.input_monitoring === "granted"
                     ? <button type="button" className="list-btn" onClick={() => void openSystemSettings("input_monitoring")}>Open System Settings</button>
                     : <button type="button" className="list-btn" onClick={() => void requestInputMonitoring()}>Request access</button>}
                 </div>
                 <div className="list-row">
-                  <div className="list-grow"><div className="list-title">Dictation key</div><div className="list-sub">{nativeSnapshot ? (nativeSnapshot.shortcuts.running ? "Active" : "Not active") : "Unavailable"}{nativeSnapshot?.shortcuts.error ? ` · ${nativeSnapshot.shortcuts.error}` : ""}</div></div>
+                  <div className="list-grow"><div className="list-title">Dictation key</div><div className="list-sub">{nativeSnapshot ? (nativeSnapshot.shortcuts.running ? "Active" : "Not active") : "Unavailable"}{keyChecked ? " · checked just now" : ""}{nativeSnapshot?.shortcuts.error ? ` · ${nativeSnapshot.shortcuts.error}` : ""}</div></div>
                   {nativeSnapshot && !nativeSnapshot.shortcuts.running && <button type="button" className="list-btn" onClick={() => void retryShortcuts()}>Retry</button>}
-                  <button type="button" className="list-btn is-plain" onClick={() => void refreshNativeSnapshot()}>Refresh status</button>
+                  <button type="button" className="list-btn is-plain" disabled={refreshing} onClick={() => void refreshKey()}>{refreshing ? "Checking…" : "Refresh status"}</button>
                 </div>
               </div>
               <p className="list-caption">Status comes directly from macOS.</p>
@@ -342,7 +438,8 @@ export function SettingsModal({
           {section === "models" && (
             <>
               <p className="list-caption sheet-intro">Speech stays on this Mac. Parello downloads the model only when you ask.</p>
-               <ModelPicker onRetryCapabilities={onRetryCapabilities} onPreferencesChanged={onPreferencesChanged} onSpeechPreparationChanged={onSpeechPreparationChanged} />
+              <ModelPicker onRetryCapabilities={onRetryCapabilities} onPreferencesChanged={onPreferencesChanged} onSpeechPreparationChanged={onSpeechPreparationChanged}
+                languageUnsupported={dictationCapabilities?.stt.status === "ready" && !dictationCapabilities.stt.language_compatible} />
             </>
           )}
 
@@ -365,7 +462,11 @@ export function SettingsModal({
                     <label className="list-title" htmlFor="audio-retention">Recording audio</label>
                     <div className="list-sub">This affects audio only. Parello keeps the transcript.</div>
                   </div>
-                  <select id="audio-retention" value={settings.audio_retention} onChange={(e) => void saveRetention(e.target.value as Settings["audio_retention"])}>
+                  <select id="audio-retention" value={settings.audio_retention} onChange={(e) => {
+                    const next = e.target.value as Settings["audio_retention"];
+                    if (settings.audio_retention === "keep") setAskRetention(next);
+                    else void saveRetention(next);
+                  }}>
                     {RETENTION_OPTIONS.map(([value, label]) => <option key={value} value={value}>{label}</option>)}
                   </select>
                 </div>
@@ -395,6 +496,7 @@ export function SettingsModal({
                     <div className="list-title">Updates</div>
                     <div className="list-sub" role="status">
                       {updateNote || (autoUpdate && !autoUpdate.configured ? UPDATES_UNAVAILABLE
+                        : autoUpdate?.enabled ? "Parello checks for updates once a day."
                         : "Parello contacts the update server only when you ask, unless you switch on the daily check.")}
                     </div>
                   </div>
@@ -414,6 +516,13 @@ export function SettingsModal({
           </div>
         </div>
       </div>
+      <ConfirmModal open={askRetention !== null} title="Delete recording audio automatically?" confirmLabel="Delete automatically"
+                    onCancel={() => setAskRetention(null)} onConfirm={() => { if (askRetention) void saveRetention(askRetention); }}>
+        {askRetention === "30d"
+          ? "Parello will permanently delete recording audio 30 days after its transcript is final."
+          : "Parello will permanently delete recording audio once transcripts are final."}
+        <span className="sub">This includes recordings you already have. Transcripts stay.</span>
+      </ConfirmModal>
     </Modal>
   );
 }

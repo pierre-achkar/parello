@@ -39,8 +39,9 @@ export const nativeBridge = {
     callNative<{ accepted: boolean }>({ type: "meeting.state", ...report }),
   revealOutputFile: (jobID: string, name: string) =>
     callNative<{ revealed: boolean }>({ type: "file.reveal", jobID, name }),
-  openOutputFolder: (jobID: string) =>
-    callNative<{ revealed: boolean }>({ type: "folder.reveal", jobID }),
+  /** A recording's folder, or without a job the output folder from Settings. */
+  openOutputFolder: (jobID?: string) =>
+    callNative<{ revealed: boolean }>(jobID === undefined ? { type: "folder.reveal" } : { type: "folder.reveal", jobID }),
   chooseOutputFolder: () =>
     callNative<{ path: string | null }>({ type: "output-folder.choose" }),
   checkForUpdates: () => callNative<UpdateCheckResult>({ type: "update.check" }),

@@ -115,6 +115,8 @@ export interface Capabilities {
 
 export interface Settings {
   output_folder?: string;
+  /** Read-only: the chosen folder was moved or deleted. */
+  output_folder_missing?: boolean;
   mode: Mode;
   language: string;
   /** Language of live recordings; `language` is for files. */
@@ -288,6 +290,8 @@ export interface DictationCapabilities {
     size_bytes: number | null;
     context_length: number | null;
     error: string | null;
+    runtime?: "reachable" | "unreachable";
+    model_status?: "installed" | "missing" | "unknown";
     latency_profile: {
       label: string;
       hardware: string;

@@ -1,4 +1,4 @@
-import { cleanup, render, screen, waitFor } from "@testing-library/react";
+import { act, cleanup, render, screen, waitFor } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import { afterEach, expect, it, vi } from "vitest";
 
@@ -120,4 +120,21 @@ it("cancels a running install and keeps the old model", async () => {
   expect(cancel).toHaveBeenCalled();
   expect(screen.queryByRole("dialog")).toBeNull();
   expect(picker().value).toBe("");
+});
+
+it("says how much space is missing, and checks again once some is free", async () => {
+  const user = userEvent.setup();
+  await openDialog(user);
+  await check(user, report({ disk: "insufficient", free_disk_gb: 1, can_download: false }));
+  expect(await screen.findByText("Not enough space for llama3:8b")).toBeTruthy();
+  expect(screen.getByText("It needs 3.4 GB, and 1 GB is free on this Mac.")).toBeTruthy();
+  vi.mocked(api.checkLocalModel).mockClear().mockResolvedValue(report());
+  const data = overview();
+  vi.mocked(api.getModels).mockResolvedValue({ ...data, machine: { ...data.machine, free_disk_gb: 1 } });
+  await act(async () => { window.dispatchEvent(new Event("focus")); });
+  expect(api.checkLocalModel).not.toHaveBeenCalled(); // that check goes online, so only when it can help
+  vi.mocked(api.getModels).mockResolvedValue(data);
+  act(() => { window.dispatchEvent(new Event("focus")); });
+  await waitFor(() => expect(screen.queryByText("Not enough space for llama3:8b")).toBeNull());
+  expect((screen.getByRole("button", { name: "Download and use" }) as HTMLButtonElement).disabled).toBe(false);
 });

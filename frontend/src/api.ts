@@ -32,8 +32,6 @@ export const api = {
   capabilities: () => request<Capabilities>("/api/capabilities"),
 
   getSettings: () => request<Settings>("/api/settings"),
-  saveSettings: ({ final_model: _final, live_model: _live, ...patch }: Partial<Settings>) =>
-    request<Settings>("/api/settings", asJson(patch)),
   updateSettings: (patch: Partial<Settings>) =>
     request<Settings>("/api/settings?partial=true", asJson(patch)),
 

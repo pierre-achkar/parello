@@ -17,7 +17,7 @@ export function row(role: ModelRole, patch: Partial<ModelRow> = {}): ModelRow {
   const titles = { dictation: "Dictation speech", meeting: "Meeting transcription", local_ai: "Local AI model" };
   const options = role === "local_ai"
     ? [{ ...parakeet, id: "qwen3.5:4b", family: "ollama", label: "Qwen 3.5 4B (Ollama)", ready: null, size_label: null }]
-    : [parakeet, parakeetV2];
+    : [{ ...parakeet }, { ...parakeetV2 }];
   return {
     role, title: titles[role],
     recommended: { model: options[0].id, reason: "Recommended: fastest and keeps English and German when you switch." },

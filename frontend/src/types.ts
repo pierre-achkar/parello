@@ -184,6 +184,13 @@ export interface BriefAction {
   status: string;
 }
 
+/** A task in a template's section. */
+export interface BriefTask {
+  text: string;
+  owner: string | null;
+  due: string | null;
+}
+
 export interface BriefRisk {
   id: string;
   question: string;
@@ -212,7 +219,11 @@ export interface Brief {
   schema: string;
   /** Present on `brief/sections-v1` records only; the protocol fields below are then empty. */
   template?: { id: string; name: string };
-  sections?: { title: string; items: string[] }[];
+  sections?: { title: string; items: string[]; tasks?: BriefTask[] }[];
+  /** Ticked tasks: "<section index>:<task index>", or "actions:<index>" for the protocol. */
+  done?: string[];
+  /** The language choice it was written with; missing on older briefs. */
+  language?: string;
   /** Bullets the negation check could not clear after retries; check them against the transcript. */
   negation_warnings?: string[];
   generated_at: string;

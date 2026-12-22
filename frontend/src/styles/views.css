@@ -150,9 +150,6 @@
   .empty { color: var(--muted); text-align: center; padding: 56px 16px; font-size: 13px; }
 
   /* ---- history (search + list) ------------------------------------------- */
-  .find-wrap { position: relative; flex: 1; }
-  .find-wrap svg { position: absolute; left: 12px; top: 50%; transform: translateY(-50%); color: var(--muted-2); }
-  .find-wrap input { padding-left: 34px; }
 
 
   /* ---- reader ------------------------------------------------------------ */
@@ -175,9 +172,6 @@
   .reader-section-head { display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between;
     gap: 8px; min-height: 36px; margin-bottom: 12px; }
   .reader-section-head h3 { margin: 0; font-size: 16px; }
-  .reader-actions { display: flex; flex-wrap: wrap; align-items: center; justify-content: flex-end; gap: 8px; margin-left: auto; }
-  .reader-actions .find-wrap { flex: 0 1 220px; min-width: 150px; }
-  .reader-actions .find-wrap input { height: 34px; background: var(--white); }
   .reader-player { position: sticky; bottom: 0; z-index: 3; margin: 8px 0 18px; padding: 10px 0 4px;
     border-top: 1px solid var(--line-soft); background: var(--bg); }
   .speaker-ribbon { position: relative; height: 12px; margin: 0 5px; overflow: hidden; border-radius: var(--radius-pill);
@@ -260,24 +254,7 @@
   .brief-cta { border: 1px dashed var(--line); border-radius: var(--radius); padding: 32px 20px;
                text-align: center; color: var(--muted); }
   .brief-cta p { margin: 0 0 14px; font-size: 13px; }
-  .brief-section { margin-bottom: 26px; }
-  .brief-section h3 { font-size: 14.5px; font-weight: 640; letter-spacing: -0.005em;
-                       margin: 0 0 12px; }
-  .brief-topic { margin-bottom: 18px; padding-left: 2px; }
-  .brief-topic h4 { font-size: 13px; font-weight: 610; margin: 0 0 8px; color: var(--ink); }
-  .brief-label { font-size: 11px; font-weight: 650; letter-spacing: .04em; text-transform: uppercase;
-                 color: var(--muted-2); margin: 10px 0 6px; }
-  .brief-list { margin: 0; padding-left: 18px; font-size: 13.5px; line-height: 1.6; }
-  .brief-list li { margin-bottom: 3px; }
   .brief-empty { color: var(--muted-2); font-size: 12.5px; font-style: italic; margin: 0; }
-  .brief-table { width: 100%; border-collapse: collapse; font-size: 13px; margin-bottom: 4px; }
-  .brief-table th, .brief-table td { text-align: left; padding: 8px 10px; border-bottom: 1px solid var(--line-soft); }
-  .brief-table thead th { font-size: 11px; font-weight: 650; letter-spacing: .04em; text-transform: uppercase;
-                          color: var(--muted-2); border-bottom: 1px solid var(--line); }
-  .brief-table tbody tr:last-child td, .brief-table tbody tr:last-child th { border-bottom: none; }
-  .brief-table tr > th:first-child { width: 30%; color: var(--muted); font-weight: 550; white-space: nowrap; }
-  .brief-footer { font-size: 11.5px; color: var(--muted-2); margin-top: 28px; padding-top: 14px;
-                  border-top: 1px solid var(--line-soft); }
 
   /* ---- background brief-generation indicator ---------------------------- */
   .brief-status { position: fixed; left: 24px; bottom: 24px; z-index: 40;

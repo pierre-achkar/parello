@@ -117,8 +117,9 @@ def create_brief(ctx: Ctx, store: Store, settings: Settings, job_id: str,
         except LLMError as exc:
             raise HTTPException(409, str(exc)) from exc
 
-        language = language_name(body.language if body and body.language is not None
-                                 else settings.get()["brief_language"],
+        language_choice = (body.language if body and body.language is not None
+                           else settings.get()["brief_language"])
+        language = language_name(language_choice,
                                  script.get("language") or job.detected_language or job.transcript_language)
         context = build_context(job.filename, job.created_at, script["speakers"], language, title=job.title)
 
@@ -143,6 +144,7 @@ def create_brief(ctx: Ctx, store: Store, settings: Settings, job_id: str,
                 lease.release()
 
         record["model"] = getattr(provider, "model", None)
+        record["language"] = language_choice  # as chosen, so "auto" stays "auto"
         record["transcript_source"] = {
             "job_id": job.id,
             "sha256": _transcript_fingerprint(script),

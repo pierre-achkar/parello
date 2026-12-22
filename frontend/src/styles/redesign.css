@@ -90,8 +90,6 @@ select { -webkit-appearance: none; appearance: none; padding-right: 34px !import
 
 /* ---- comfortable line length inside the wide reader ---- */
 .script .ln .tx { max-width: 68ch; }
-.brief-list, .brief-section p { max-width: 72ch; }
-.brief-table { max-width: 720px; }
 
 /* ---- Home: recency hierarchy (today > yesterday > older) ---- */
 .home-day--today h3 { display: flex; align-items: center; gap: 6px; color: var(--flow-accent-text); font-weight: 600; }
@@ -378,6 +376,19 @@ input.is-attention { border-color: var(--beak) !important; box-shadow: 0 0 0 3px
 .bf-tasks li.is-done .bf-box { border-color: var(--accent); background: var(--accent); color: #fff; }
 .bf-tasks li.is-done .bf-task { color: var(--muted); text-decoration: line-through; text-decoration-color: var(--muted-2); }
 .bf-tasks li.is-done .bf-person { opacity: .55; }
+.bf-box:disabled { cursor: default; }
+/* ---- Brief: real data the prototype did not have ---- */
+.bf-link { padding: 0; border: 0; background: none; cursor: pointer; }
+.bf-field select { max-width: 240px; text-overflow: ellipsis; }
+.bf-controls ~ .alert, .bf-controls ~ .note, .bf-controls ~ .bf-skel__status { margin: 0 0 14px; }
+.reader-body .note ul { margin: 4px 0 0; padding-left: 18px; }
+.bf-meta .is-wide { grid-column: 1 / -1; max-width: 66ch; margin-top: 8px; }
+.bf-doc { overflow-wrap: anywhere; }
+.bf-person.is-unknown { --spk: var(--muted); --spk-text: var(--muted); }
+.bf-person { max-width: 100%; white-space: normal; }
+.bf-person i, .bf-due svg { flex: none; }
+.bf-tasks .bf-person, .bf-due { max-width: 28%; }
+.bf-note { display: block; margin-top: 2px; color: var(--muted); font-size: 13px; }
 /* ---- Dictation: shortcut capture ---- */
 .key-capture { display: grid; place-items: center; min-height: 96px; border: 1.5px dashed var(--line); border-radius: 12px; background: var(--flow-group); cursor: pointer; outline: none; }
 .key-capture.is-armed, .key-capture:focus { border-color: var(--accent); background: var(--accent-soft); }

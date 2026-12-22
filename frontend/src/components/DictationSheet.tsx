@@ -25,15 +25,16 @@ export function languageName(code: string | null): string {
   catch { return code; }
 }
 
-export function useCopy(text: string) {
+/** `text` can also be a function that fetches it. */
+export function useCopy(text: string | (() => Promise<string>), failed = "Could not copy. Select the text and copy it manually.") {
   const [copied, setCopied] = useState(false);
   async function copy() {
     try {
-      await navigator.clipboard.writeText(text);
+      await navigator.clipboard.writeText(typeof text === "string" ? text : await text());
       setCopied(true);
       window.setTimeout(() => setCopied(false), 1600);
     } catch {
-      toast("Could not copy. Select the text and copy it manually.", true);
+      toast(failed, true);
     }
   }
   return [copied, () => void copy()] as const;

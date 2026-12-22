@@ -24,10 +24,10 @@ interface Props {
   polish?: { busy: boolean; done: boolean; run: () => void };
 }
 
-export function TranscriptTools({ query, onQuery, speakers, slots, who, onWho, text, polish }: Props) {
-  // Open again with its text after a visit to the Brief tab.
+/** A search button that turns into a field. */
+export function FindTool({ label, query, onQuery }: { label: string; query: string; onQuery: (query: string) => void }) {
+  // Open again with its text after a visit to the other tab.
   const [searchOpen, setSearchOpen] = useState(query !== "");
-  const [copied, copy] = useCopy(text);
   const search = useRef<HTMLInputElement>(null);
   const searchButton = useRef<HTMLButtonElement>(null);
 
@@ -40,36 +40,47 @@ export function TranscriptTools({ query, onQuery, speakers, slots, who, onWho, t
     searchButton.current?.focus();
   }
 
+  return searchOpen ? (
+    <div className="rt-search">
+      <SearchGlyph />
+      <input ref={search} type="search" aria-label={label} placeholder={label} value={query}
+             onChange={(event) => onQuery(event.target.value)}
+             onKeyDown={(event) => {
+               if (event.key !== "Escape" || event.nativeEvent.isComposing) return;
+               event.preventDefault();
+               closeSearch();
+             }} />
+      <button className="rt-icon is-small" type="button" aria-label="Close search" onClick={closeSearch}>
+        <svg aria-hidden="true" fill="none" height="14" stroke="currentColor" strokeLinecap="round" strokeWidth="2" viewBox="0 0 24 24" width="14"><path d="M6 6l12 12M18 6 6 18" /></svg>
+      </button>
+    </div>
+  ) : (
+    <button ref={searchButton} className="rt-icon" type="button" aria-label={label} title={label} onClick={openSearch}>
+      <SearchGlyph />
+    </button>
+  );
+}
+
+export function CopyTool({ label, copied, onCopy }: { label: string; copied: boolean; onCopy: () => void }) {
+  return (
+    <button className="rt-icon" type="button" aria-label={copied ? "Copied" : label} title={label} onClick={onCopy}>
+      {copied
+        ? <svg aria-hidden="true" fill="none" height="16" stroke="currentColor" strokeLinecap="round" strokeLinejoin="round" strokeWidth="2.2" viewBox="0 0 24 24" width="16"><path d="M5 12.5l4.5 4.5L19 7.5" /></svg>
+        : <CopyIcon size={16} />}
+    </button>
+  );
+}
+
+export function TranscriptTools({ query, onQuery, speakers, slots, who, onWho, text, polish }: Props) {
+  const [copied, copy] = useCopy(text);
+
   const polishLabel = polish?.busy ? "Polishing…" : polish?.done ? "Polish again" : "Polish transcript";
-  const copyLabel = copied ? "Copied" : "Copy transcript";
   return (
     <div className="rt-tools" role="toolbar" aria-label="Transcript tools">
-      {searchOpen ? (
-        <div className="rt-search">
-          <SearchGlyph />
-          <input ref={search} type="search" aria-label="Find in transcript" placeholder="Find in transcript" value={query}
-                 onChange={(event) => onQuery(event.target.value)}
-                 onKeyDown={(event) => {
-                   if (event.key !== "Escape" || event.nativeEvent.isComposing) return;
-                   event.preventDefault();
-                   closeSearch();
-                 }} />
-          <button className="rt-icon is-small" type="button" aria-label="Close search" onClick={closeSearch}>
-            <svg aria-hidden="true" fill="none" height="14" stroke="currentColor" strokeLinecap="round" strokeWidth="2" viewBox="0 0 24 24" width="14"><path d="M6 6l12 12M18 6 6 18" /></svg>
-          </button>
-        </div>
-      ) : (
-        <button ref={searchButton} className="rt-icon" type="button" aria-label="Find in transcript" title="Find in transcript" onClick={openSearch}>
-          <SearchGlyph />
-        </button>
-      )}
+      <FindTool label="Find in transcript" query={query} onQuery={onQuery} />
       {speakers.length > 0 && <SpeakerFilter speakers={speakers} slots={slots} who={who} onWho={onWho} />}
       <span className="rt-sep" aria-hidden="true" />
-      <button className="rt-icon" type="button" aria-label={copyLabel} title="Copy transcript" onClick={copy}>
-        {copied
-          ? <svg aria-hidden="true" fill="none" height="16" stroke="currentColor" strokeLinecap="round" strokeLinejoin="round" strokeWidth="2.2" viewBox="0 0 24 24" width="16"><path d="M5 12.5l4.5 4.5L19 7.5" /></svg>
-          : <CopyIcon size={16} />}
-      </button>
+      <CopyTool label="Copy transcript" copied={copied} onCopy={copy} />
       {polish && (
         <button className={`rt-icon${polish.done ? " is-active" : ""}`} type="button" aria-label={polishLabel} title={polishLabel}
                 disabled={polish.busy} onClick={polish.run}>

@@ -54,9 +54,9 @@ export default function App() {
   const [resumeSetup, setResumeSetup] = useState(false);
   const [dictationSetup, setDictationSetup] = useState<"permissions" | "shortcut" | null>(null);
   // The meeting whose Brief tab sent the user to Templates; set when they come back to it.
-  const [briefReturn, setBriefReturn] = useState<string | null>(null);
+  const [briefReturn, setBriefReturn] = useState<{ job: string; template?: string } | null>(null);
   useEffect(() => { if (route.view !== "reader") setBriefReturn(null); }, [route.view]);
-  const returnToBrief = (job: string) => { setBriefReturn(job); openJob(job); };
+  const returnToBrief = (job: string, template?: string) => { setBriefReturn({ job, template }); openJob(job); };
   // Where the next Settings sheet opens; forgotten once it is left, so the sidebar opens General.
   const [settingsSection, setSettingsSection] = useState<SectionKey>();
   useEffect(() => { if (route.view !== "settings") setSettingsSection(undefined); }, [route.view]);
@@ -357,7 +357,9 @@ export default function App() {
                 speakerPackMissing={speech.speakers?.status === "missing"}
                       polishModel={dictationPreferences?.local_model}
                       briefTemplate={settings?.brief_template}
-                      openBrief={briefReturn === pageRoute.job}
+                      openBrief={briefReturn !== null && briefReturn.job === pageRoute.job}
+                      pickedTemplate={briefReturn?.template}
+                      onOpenModels={() => openSettings("models")}
                       onManageTemplates={() => openTemplates(pageRoute.job)}
                        onBriefTemplate={(brief_template) => { if (settings) void api.updateSettings({ brief_template }).then(setSettings).catch(() => {}); }}
                       onBack={() => setView("meetings")} onOpenJob={openJob} onRefresh={refresh} />
@@ -372,7 +374,7 @@ export default function App() {
                   if (!job) return;
                   // Select the new template for the meeting's Brief tab; generating stays an explicit click.
                   void api.updateSettings({ brief_template: id }).then(setSettings).catch(() => {})
-                    .then(() => returnToBrief(job));
+                    .then(() => returnToBrief(job, id));
                 }}
               />
             )}

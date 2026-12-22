@@ -168,6 +168,9 @@ export const api = {
   // show its own "generating…" state rather than assume this resolves fast.
   generateBrief: (id: string, template?: string, language?: string) =>
     request<Brief>(`/api/jobs/${id}/brief`, template ? asJson({ template, language }) : { method: "POST" }),
+  /** `generatedAt` names the brief the task belongs to; a rewritten one refuses the tick. */
+  tickBriefTask: (id: string, key: string, done: boolean, generatedAt: string) =>
+    request<Brief>(`/api/jobs/${id}/brief/tasks`, asJson({ key, done, generated_at: generatedAt })),
   fileText: (id: string, name: string) =>
     request<{ text: string }>(`/api/jobs/${id}/text/${encodeURIComponent(name)}`),
   polishTranscript: (id: string) => request<Transcript>(`/api/jobs/${id}/polish`, { method: "POST" }),

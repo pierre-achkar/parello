@@ -14,7 +14,7 @@ vi.mock("../api", () => ({
     audioUrl: vi.fn((id: string) => `/api/jobs/${id}/audio`),
     renameSpeakers: vi.fn(), setLineSpeaker: vi.fn(), resetSpeakers: vi.fn(),
     polishTranscript: vi.fn(),
-    getBrief: vi.fn(), generateBrief: vi.fn(), fileText: vi.fn(), listBriefTemplates: vi.fn(async () => ({ templates: [] })),
+    getBrief: vi.fn(), generateBrief: vi.fn(), tickBriefTask: vi.fn(), fileText: vi.fn(), listBriefTemplates: vi.fn(async () => ({ templates: [] })),
   },
 }));
 
@@ -61,7 +61,7 @@ function makeBrief(title: string, sourceStatus: "current" | "stale" | "unknown" 
     model: "test-model",
     meeting: { title, date: "2026-11-13", time: "10:00", participants: [], diarized: false,
       location: null, purpose: null, absent: [] },
-    summary: [], topics: [], decisions: [], actions: [], risks: [], next_steps: [],
+    summary: [title], topics: [], decisions: [], actions: [], risks: [], next_steps: [],
     next_meeting: { date: null, purpose: null, expected_inputs: [] },
     references: [],
     transcript_source: { job_id: "reader-job", sha256: "a".repeat(64) },
@@ -766,7 +766,7 @@ it("marks stale briefs and regenerates only after an explicit request", async ()
   expect(screen.getByText("Older meeting brief")).toBeTruthy();
   expect(api.generateBrief).not.toHaveBeenCalled();
 
-  fireEvent.click(screen.getByRole("button", { name: "Regenerate brief" }));
+  fireEvent.click(screen.getByRole("button", { name: "Regenerate" }));
 
   expect(api.generateBrief).toHaveBeenCalledWith(job.id, "protocol", "auto");
   expect(await screen.findByText("Updated meeting brief")).toBeTruthy();
@@ -1014,13 +1014,14 @@ it("sends the chosen brief template, remembers it, and renders a sections brief"
   await screen.findByRole("option", { name: "Stand-up" });
   fireEvent.change(select, { target: { value: "stand-up" } });
   expect(remember).toHaveBeenCalledWith("stand-up");
-  expect(api.generateBrief).not.toHaveBeenCalled();   // picking a template never generates
+  expect(api.generateBrief).not.toHaveBeenCalled();   // nothing to rewrite yet
   fireEvent.click(screen.getByRole("button", { name: "Generate brief" }));
 
   expect(api.generateBrief).toHaveBeenCalledWith(job.id, "stand-up", "auto");
   expect(await screen.findByText("Waiting on infra")).toBeTruthy();
   expect(screen.getByRole("heading", { name: "Blockers" })).toBeTruthy();
   expect(screen.getByRole("heading", { name: "Done" })).toBeTruthy();
+  expect(screen.getByLabelText("Template")).toHaveProperty("value", "stand-up");
 
   // A template saved in Settings shows up without leaving the Brief tab.
   vi.mocked(api.listBriefTemplates).mockResolvedValue({ templates: [
@@ -1209,7 +1210,7 @@ async function openBriefTab(brief: Brief | null, overrides: Partial<Job> = {}, p
     { start: 0, end: 1, speaker: null, text: "Transcript text." },
   ] });
   vi.mocked(api.getBrief).mockResolvedValue(brief);
-  render(<Reader jobId={job.id} jobs={[job]} onBack={vi.fn()} onRefresh={vi.fn()} {...props} />);
+  render(<><Reader jobId={job.id} jobs={[job]} onBack={vi.fn()} onRefresh={vi.fn()} {...props} /><Toasts /></>);
   return job;
 }
 
@@ -1218,17 +1219,17 @@ const sectionsBrief = (): Brief => ({
   sections: [{ title: "Blockers", items: ["Waiting on infra"] }, { title: "Done", items: ["Shipped it"] }],
 });
 
-it("sends the chosen brief language and never generates on a choice change", async () => {
+it("sends the brief language chosen before the first brief", async () => {
   const job = await openBriefTab(null);
   vi.mocked(api.generateBrief).mockResolvedValue(sectionsBrief());
   fireEvent.click(await screen.findByRole("button", { name: "Brief" }));
-  const language = await screen.findByLabelText("Brief language");
+  const language = await screen.findByLabelText("Language");
   expect((language as HTMLSelectElement).selectedOptions[0].textContent).toBe("Same as the transcript");
   fireEvent.change(language, { target: { value: "de" } });
   expect(api.generateBrief).not.toHaveBeenCalled();
   fireEvent.click(screen.getByRole("button", { name: "Generate brief" }));
   expect(api.generateBrief).toHaveBeenCalledWith(job.id, "protocol", "de");
-  expect(await screen.findByText("Template used: Stand-up")).toBeTruthy();
+  expect(await screen.findByText("Stand-up", { selector: ".bf-eyebrow" })).toBeTruthy();
 });
 
 it("lists brief lines that may have lost a negation", async () => {
@@ -1259,10 +1260,11 @@ it("offers Manage templates and returns with the picker focused on the chosen te
 it("searches the brief, hiding sections that do not match", async () => {
   await openBriefTab(sectionsBrief());
   fireEvent.click(await screen.findByRole("button", { name: "Brief" }));
-  const find = await screen.findByRole("searchbox", { name: "Find in brief" });
+  fireEvent.click(await screen.findByRole("button", { name: "Find in brief" }));
+  const find = screen.getByRole("searchbox", { name: "Find in brief" });
   fireEvent.change(find, { target: { value: "infra" } });
   expect(screen.getByRole("heading", { name: "Blockers" })).toBeTruthy();
-  expect(screen.queryByRole("heading", { name: "Done" })).toBeNull();   // hidden sections leave the accessibility tree
+  expect(screen.queryByRole("heading", { name: /^Done/ })).toBeNull();   // hidden sections leave the accessibility tree
   expect(screen.queryByText("No matches. Try a different search.")).toBeNull();
   fireEvent.change(find, { target: { value: "zzz" } });
   expect(await screen.findByText("No matches. Try a different search.")).toBeTruthy();
@@ -1276,12 +1278,12 @@ it("copies the saved brief text and reports failure clearly", async () => {
   Object.defineProperty(navigator, "clipboard", { value: { writeText }, configurable: true });
   fireEvent.click(await screen.findByRole("button", { name: "Brief" }));
   fireEvent.click(await screen.findByRole("button", { name: "Copy brief" }));
-  expect(await screen.findByText("Brief copied.")).toBeTruthy();
+  expect(await screen.findByRole("button", { name: "Copied" })).toBeTruthy();
   expect(api.fileText).toHaveBeenCalledWith(job.id, "meeting.brief.md");
   expect(writeText).toHaveBeenCalledWith("# Standup brief");
 
   writeText.mockRejectedValue(new Error("denied"));
-  fireEvent.click(screen.getByRole("button", { name: "Copy brief" }));
+  fireEvent.click(screen.getByRole("button", { name: "Copied" }));
   expect(await screen.findByText(/Could not copy the brief/)).toBeTruthy();
 });
 
@@ -1636,4 +1638,216 @@ it("leaves the focus alone when a line change finishes after another recording w
   await waitFor(() => expect(onRefresh).toHaveBeenCalled());
   await new Promise((resolve) => setTimeout(resolve, 0));
   expect(document.activeElement).toBe(document.body);
+});
+
+const twoTemplates = [
+  { id: "protocol", name: "Meeting protocol", prompt: "", builtin: true },
+  { id: "short-summary", name: "Short summary", prompt: "", builtin: true },
+];
+const withTasks = (overrides: Partial<Brief> = {}): Brief => ({ ...makeBrief("Old summary"), actions: [
+  { id: "A1", action: "Send the plan", owner: null, due_date: null, status: "Open" },
+  { id: "A2", action: "Book a room", owner: null, due_date: null, status: "Open" }], ...overrides });
+const deferred = <T,>() => {
+  let resolve!: (value: T) => void, reject!: (reason: Error) => void;
+  const promise = new Promise<T>((yes, no) => { resolve = yes; reject = no; });
+  return { promise, resolve, reject };
+};
+
+/** The Brief tab of a recording with this saved brief, two templates and toasts. */
+async function openBriefWith(brief: Brief | null, props: Record<string, unknown> = {}) {
+  vi.mocked(api.listBriefTemplates).mockResolvedValue({ templates: twoTemplates });
+  const job = await openBriefTab(brief, {}, props);
+  const user = userEvent.setup();
+  await user.click(await screen.findByRole("button", { name: "Brief" }));
+  await screen.findByRole("option", { name: "Short summary" });
+  return { job, user, template: () => screen.getByRole("combobox", { name: "Template" }) as HTMLSelectElement,
+    box: (name: string) => screen.getByRole("checkbox", { name: `Mark done: ${name}` }) };
+}
+
+it("rewrites at once when the template changes, and keeps the old brief if that fails", async () => {
+  const { user, template, job } = await openBriefWith(makeBrief("Old summary"));
+  const run = deferred<Brief>();
+  vi.mocked(api.generateBrief).mockReturnValue(run.promise);
+  await user.selectOptions(template(), "short-summary");
+  expect(api.generateBrief).toHaveBeenCalledWith(job.id, "short-summary", "auto");
+  expect(template().disabled).toBe(true);
+  expect(template().value).toBe("short-summary");
+  expect((screen.getByRole("combobox", { name: "Language" }) as HTMLSelectElement).disabled).toBe(true);
+  expect(screen.getByText("Old summary")).toBeTruthy();
+  expect(screen.getByText(/Writing the brief/)).toBeTruthy();
+
+  run.reject(new Error("Local AI isn't running. Start Ollama, then try again."));
+  const alert = await screen.findByRole("alert");
+  expect(alert.textContent).toContain("Couldn’t write the brief");
+  expect(alert.textContent).toContain("Local AI isn't running.");
+  expect(screen.getByText("Old summary")).toBeTruthy();
+  expect(template().value).toBe("protocol");
+  expect(template().disabled).toBe(false);
+
+  // Trying again means the template that failed, not the one shown.
+  vi.mocked(api.generateBrief).mockResolvedValue({ ...makeBrief("x"), schema: "brief/sections-v1",
+    template: { id: "short-summary", name: "Short summary" }, sections: [{ title: "Summary", items: ["New summary"] }] });
+  await user.click(screen.getByRole("button", { name: "Try again" }));
+  expect(api.generateBrief).toHaveBeenLastCalledWith(job.id, "short-summary", "auto");
+  expect(await screen.findByText("New summary")).toBeTruthy();
+  expect(await screen.findByText("Brief rewritten as “Short summary”")).toBeTruthy();
+  expect(screen.queryByRole("alert")).toBeNull();
+  expect(template().value).toBe("short-summary");
+});
+
+it("rewrites at once in another language, and shows the language of a saved brief", async () => {
+  const { user, job } = await openBriefWith({ ...makeBrief("Old summary"), language: "de" });
+  const language = screen.getByRole("combobox", { name: "Language" }) as HTMLSelectElement;
+  expect(language.value).toBe("de");
+  vi.mocked(api.generateBrief).mockResolvedValue({ ...makeBrief("New summary"), language: "en" });
+  await user.selectOptions(language, "en");
+  expect(api.generateBrief).toHaveBeenCalledWith(job.id, "protocol", "en");
+  expect(await screen.findByText("New summary")).toBeTruthy();
+  expect(language.value).toBe("en");
+});
+
+it("does not generate when a template is chosen before the first brief", async () => {
+  const { user, template } = await openBriefWith(null);
+  await user.selectOptions(template(), "short-summary");
+  expect(api.generateBrief).not.toHaveBeenCalled();
+  expect(template().value).toBe("short-summary");
+});
+
+it("keeps showing the template of a brief whose template was deleted", async () => {
+  const { template } = await openBriefWith({ ...sectionsBrief(), template: { id: "gone", name: "Retro" } });
+  expect(template().selectedOptions[0].textContent).toBe("Retro (deleted)");
+});
+
+it("selects a template picked in Templates without rewriting, until Regenerate", async () => {
+  const { user, template, job } = await openBriefWith(makeBrief("Old summary"), { openBrief: true, pickedTemplate: "short-summary" });
+  expect(template().value).toBe("short-summary");
+  expect(api.generateBrief).not.toHaveBeenCalled();
+  vi.mocked(api.generateBrief).mockResolvedValue(makeBrief("New summary"));
+  await user.click(screen.getByRole("button", { name: "Regenerate" }));
+  expect(api.generateBrief).toHaveBeenCalledWith(job.id, "short-summary", "auto");
+});
+
+it("does not offer to write a brief over one that could not be loaded", async () => {
+  vi.mocked(api.getBrief).mockResolvedValue(makeBrief("Old summary"));
+  await openBriefTab(null);
+  vi.mocked(api.getBrief).mockRejectedValue(new Error("Disk busy."));
+  fireEvent.click(await screen.findByRole("button", { name: "Brief" }));
+  expect((await screen.findByRole("alert")).textContent).toContain("Disk busy.");
+  expect(screen.queryByRole("button", { name: "Generate brief" })).toBeNull();
+  vi.mocked(api.getBrief).mockResolvedValue(makeBrief("Old summary"));
+  fireEvent.click(screen.getByRole("button", { name: "Try again" }));
+  expect(await screen.findByText("Old summary")).toBeTruthy();
+});
+
+it("finds a running brief again after leaving the tab", async () => {
+  const { user, template } = await openBriefWith(makeBrief("Old summary"));
+  const run = deferred<Brief>();
+  vi.mocked(api.generateBrief).mockReturnValue(run.promise);
+  await user.selectOptions(template(), "short-summary");
+  await user.click(screen.getByRole("button", { name: "Transcript" }));
+  await user.click(screen.getByRole("button", { name: "Brief" }));
+  expect(await screen.findByText("Old summary")).toBeTruthy();
+  expect(screen.getByText(/Writing the brief/)).toBeTruthy();
+  expect(template().value).toBe("short-summary");
+  const written = { ...makeBrief("New summary"), generated_at: "2026-11-13T11:00:00" };
+  vi.mocked(api.getBrief).mockResolvedValue(written);
+  run.resolve(written);
+  expect(await screen.findByText("New summary")).toBeTruthy();
+  expect(screen.queryByText(/Writing the brief/)).toBeNull();
+});
+
+it("never shows a brief in another recording, and names the recording if writing failed", async () => {
+  const first = makeReaderJob({ id: "first", title: "Budget" });
+  const second = makeReaderJob({ id: "second" });
+  vi.mocked(api.getJob).mockImplementation(async (id) => (id === "first" ? first : second));
+  vi.mocked(api.transcript).mockResolvedValue({ kind: "plain", speakers: [], lines: [{ start: 0, end: 1, speaker: null, text: "Text." }] });
+  vi.mocked(api.getBrief).mockImplementation(async (id) => makeBrief(`Brief of ${id}`));
+  const runs = [deferred<Brief>(), deferred<Brief>()];
+  vi.mocked(api.generateBrief).mockReturnValueOnce(runs[0].promise).mockReturnValueOnce(runs[1].promise);
+  const reader = (id: string) => <><Reader jobId={id} jobs={[first, second]} onBack={vi.fn()} onRefresh={vi.fn()} /><Toasts /></>;
+  const view = render(reader("first"));
+  const user = userEvent.setup();
+  await user.click(await screen.findByRole("button", { name: "Brief" }));
+  await screen.findByText("Brief of first");
+  await user.click(screen.getByRole("button", { name: "Regenerate" }));
+  view.rerender(reader("second"));
+  await screen.findByText("Brief of second");
+  expect(screen.queryByText(/Writing the brief/)).toBeNull();
+  runs[0].resolve(makeBrief("Newer brief of first"));
+  await new Promise((done) => setTimeout(done, 10));
+  expect(screen.getByText("Brief of second")).toBeTruthy();
+  expect(screen.queryByText("Newer brief of first")).toBeNull();
+
+  view.rerender(reader("first"));
+  await screen.findByText("Brief of first");
+  await user.click(screen.getByRole("button", { name: "Regenerate" }));
+  view.rerender(reader("second"));
+  runs[1].reject(new Error("No memory."));
+  expect(await screen.findByText("Couldn’t write the brief for “Budget”. No memory.")).toBeTruthy();
+  expect(screen.queryByText("Couldn’t write the brief")).toBeNull();
+});
+
+it("ticks at once, saves in order and ends in the last choice", async () => {
+  const { user, job, box } = await openBriefWith(withTasks());
+  // A server that remembers, and answers only when asked to.
+  const done = new Set<string>();
+  const waiting: (() => void)[] = [];
+  vi.mocked(api.tickBriefTask).mockImplementation((_id, key, on) => new Promise((resolve) => {
+    waiting.push(() => { if (on) done.add(key); else done.delete(key); resolve(withTasks({ done: [...done] })); });
+  }));
+  const state = () => ["Send the plan", "Book a room"].map((name) => box(name).getAttribute("aria-checked"));
+  await user.click(box("Send the plan"));
+  await user.click(box("Send the plan"));
+  await user.click(box("Send the plan"));
+  await user.click(box("Book a room"));
+  expect(state()).toEqual(["true", "true"]);
+  for (let n = 1; n <= 4; n += 1) {
+    await waitFor(() => expect(waiting.length).toBe(n));   // one at a time
+    waiting[n - 1]();
+    await new Promise((resolve) => setTimeout(resolve, 0));
+    expect(state()).toEqual(["true", "true"]);
+  }
+  expect([...done].sort()).toEqual(["actions:0", "actions:1"]);
+  expect(vi.mocked(api.tickBriefTask).mock.calls[0]).toEqual([job.id, "actions:0", true, "2026-11-13T10:00:00"]);
+});
+
+it("takes a tick back that could not be saved", async () => {
+  const { user, box } = await openBriefWith(withTasks());
+  vi.mocked(api.tickBriefTask).mockRejectedValue(new Error("Disk full."));
+  await user.click(box("Send the plan"));
+  expect(await screen.findByText("The tick could not be saved. Try again.")).toBeTruthy();
+  expect(box("Send the plan").getAttribute("aria-checked")).toBe("false");
+});
+
+it("shows the newer brief when a tick was for a rewritten one", async () => {
+  const { user, box } = await openBriefWith(withTasks());
+  vi.mocked(api.getBrief).mockResolvedValue(withTasks({ generated_at: "2026-11-13T12:00:00", summary: ["Newer summary"] }));
+  vi.mocked(api.tickBriefTask).mockRejectedValue(new Error("This brief was rewritten. Reload it to tick tasks."));
+  await user.click(box("Send the plan"));
+  expect(await screen.findByText("Newer summary")).toBeTruthy();
+  expect(screen.getByText(/rewritten in the meantime/)).toBeTruthy();
+  expect(box("Send the plan").getAttribute("aria-checked")).toBe("false");
+});
+
+it("waits for a tick still being saved before reading the brief again", async () => {
+  const { user, box } = await openBriefWith(withTasks());
+  const saving = deferred<Brief>();
+  vi.mocked(api.tickBriefTask).mockReturnValue(saving.promise);
+  await user.click(box("Send the plan"));
+  await user.click(screen.getByRole("button", { name: "Transcript" }));
+  await user.click(screen.getByRole("button", { name: "Brief" }));
+  expect(api.getBrief).toHaveBeenCalledTimes(1);
+  vi.mocked(api.getBrief).mockResolvedValue(withTasks({ done: ["actions:0"] }));
+  saving.resolve(withTasks({ done: ["actions:0"] }));
+  await waitFor(() => expect(box("Send the plan").getAttribute("aria-checked")).toBe("true"));
+});
+
+it("cannot tick while the brief is being rewritten", async () => {
+  const { user, box } = await openBriefWith(withTasks());
+  const run = deferred<Brief>();
+  vi.mocked(api.generateBrief).mockReturnValue(run.promise);
+  await user.click(screen.getByRole("button", { name: "Regenerate" }));
+  expect((box("Send the plan") as HTMLButtonElement).disabled).toBe(true);
+  run.resolve(withTasks({ generated_at: "2026-11-13T12:00:00" }));
+  await waitFor(() => expect((box("Send the plan") as HTMLButtonElement).disabled).toBe(false));
 });

@@ -36,13 +36,16 @@ interface Props {
   onBriefTemplate?: (id: string) => void;
   /** Open on the Brief tab with the template picker focused (returning from Templates). */
   openBrief?: boolean;
+  /** The template chosen there. */
+  pickedTemplate?: string;
+  onOpenModels?: () => void;
   onManageTemplates?: () => void;
   onBack: () => void;
   onOpenJob?: (id: string) => void;
   onRefresh: () => void;
   speakerPackReady?: boolean;
   speakerPackMissing?: boolean;
-  /** The local model that polishes transcripts. */
+  /** The local model that polishes transcripts and writes briefs. */
   polishModel?: string;
 }
 
@@ -215,7 +218,7 @@ const Line = memo(function Line({ line, index, needle, playing, changed, speaker
   );
 });
 
-export function Reader({ jobId, jobs, briefTemplate, onBriefTemplate, openBrief, onManageTemplates, onBack, onOpenJob, onRefresh, speakerPackReady, speakerPackMissing, polishModel }: Props) {
+export function Reader({ jobId, jobs, briefTemplate, onBriefTemplate, openBrief, pickedTemplate, onOpenModels, onManageTemplates, onBack, onOpenJob, onRefresh, speakerPackReady, speakerPackMissing, polishModel }: Props) {
   const openId = useRef(jobId);
   openId.current = jobId;
   const [storedJob, setStoredJob] = useState<Job | null>(null);
@@ -236,7 +239,7 @@ export function Reader({ jobId, jobs, briefTemplate, onBriefTemplate, openBrief,
   const [playhead, setPlayhead] = useState(0);
   const [audioPlaying, setAudioPlaying] = useState(false);
   const [tab, setTab] = useState<ReaderTab>(openBrief ? "brief" : "transcript");
-  const [briefActions, setBriefActions] = useState<HTMLElement | null>(null);
+  const [returned, setReturned] = useState(openBrief ? { jobId, template: pickedTemplate } : null);
   const [retrying, setRetrying] = useState(false);
   const [retryError, setRetryError] = useState("");
   const [speakerRenameError, setSpeakerRenameError] = useState("");
@@ -861,16 +864,15 @@ export function Reader({ jobId, jobs, briefTemplate, onBriefTemplate, openBrief,
 
       {((tab === "transcript" && (lines.length > 0 || hasTranscriptVersions)) || (tab === "brief" && job.status === "done" && !job.no_speech)) && (
         <div className="reader-body">
-          <div className={`reader-section-head${tab === "transcript" ? " rt-head" : ""}`}>
-            <h3>{tab === "brief" ? "Meeting Brief" : "Transcript"}</h3>
-            {tab === "brief" && <div className="reader-actions" ref={setBriefActions} />}
-            {tab === "transcript" && lines.length > 0 && (
+          {tab === "transcript" && <div className="reader-section-head rt-head">
+            <h3>Transcript</h3>
+            {lines.length > 0 && (
               <TranscriptTools query={query} onQuery={setQuery} speakers={speakers} slots={speakerColorSlots.current}
                                who={who} onWho={setSpeakerFilter} text={visibleText}
                                polish={job.status === "done" && (script?.kind === "diarized" || script?.kind === "plain")
                                  ? { busy: polishing, done: hasPolished, run: () => void polish() } : undefined} />
             )}
-          </div>
+          </div>}
           {tab === "transcript" && who && (
             <div className="rt-filter-note">
               Showing only
@@ -911,10 +913,12 @@ export function Reader({ jobId, jobs, briefTemplate, onBriefTemplate, openBrief,
         // the one that actually carries a fresh `brief_generating` -- this
         // component's own `job` state only re-fetches when `status`
         // changes, which a brief generating in the background never does.
-        <BriefTab key={`${job.id}-${transcriptRevision}`} jobId={job.id} job={fromList ?? job}
-          onRefresh={onRefresh}
+        <BriefTab key={`${job.id}-${transcriptRevision}`} job={fromList ?? job}
+          onRefresh={onRefresh} speakerSlots={speakerColorSlots.current} model={polishModel}
           defaultTemplate={briefTemplate ?? "protocol"} onTemplate={onBriefTemplate}
-          focusPicker={openBrief} onManage={onManageTemplates} actionsHost={briefActions} />
+          focusPicker={returned?.jobId === jobId && transcriptRevision === 0}
+          pickedTemplate={returned?.jobId === jobId ? returned.template : undefined} onWrite={() => setReturned(null)}
+          onManage={onManageTemplates} onOpenModels={onOpenModels} />
       )}
         </div>
       )}

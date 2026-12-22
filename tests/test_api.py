@@ -2018,6 +2018,7 @@ class TestBriefTemplates:
         self._fake(monkeypatch, client, captured)
         client.app_state.settings.set({"brief_language": "de"})
         client.post(f"/api/jobs/{finished.id}/brief", json={"template": "lecture", "language": "en"})
+        assert client.get(f"/api/jobs/{finished.id}/brief").json()["language"] == "en"
         client.post(f"/api/jobs/{finished.id}/brief", json={"template": "lecture", "language": "auto"})
         assert "Write in English." in captured[0] and "Write in English." in captured[1]
         assert client.post(f"/api/jobs/{finished.id}/brief",

@@ -6,14 +6,15 @@
  */
 
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
-import { createPortal } from "react-dom";
 
 import { api } from "../api";
-import { BriefPanel } from "../components/BriefPanel";
 import { CheckIcon, ChevLeft, SearchIcon } from "../icons";
 import { nativeBridge } from "../dictation/nativeBridge";
 import { fmtDur, formatCaptureGap, isActive, jobDisplayTitle, provenanceLine } from "../format";
-import type { Brief, BriefTemplate, Job, Transcript, TranscriptLine } from "../types";
+import type { Job, Transcript, TranscriptLine } from "../types";
+import { BriefTab } from "./reader/BriefTab";
+import { LineSpeaker } from "./reader/LineSpeaker";
+import { SpeakerChips, speakerClass } from "./reader/SpeakerChips";
 
 function transcriptText(lines: TranscriptLine[]): string {
   return lines.map((line) => {
@@ -48,199 +49,6 @@ const JOB_STATUS_ORDER: Record<Job["status"], number> = {
   interrupted: 2,
 };
 
-/** The Brief tab's own body: reads a cached brief if one exists, offers to
- *  generate one otherwise, and always offers to regenerate -- a brief is a
- *  draft to redo when the transcript's speaker labels change or the model
- *  guessed wrong, not a one-shot artifact.
- *
- *  "Is a generation running" has two sources, combined: `localBusy` covers
- *  the request *this* tab just started, so the spinner appears instantly
- *  without waiting on a poll; `job.brief_generating` is the server's own
- *  answer, which is what makes the state survive navigating to History and
- *  back -- that unmounts this component entirely, so any local flag would
- *  otherwise be forgotten and the Generate button would come back enabled
- *  while the previous request was still running server-side.
- */
-function BriefTab({ jobId, job, onRefresh, defaultTemplate, onTemplate, focusPicker, onManage, actionsHost }: {
-  jobId: string; job: Job; onRefresh: () => void;
-  defaultTemplate: string; onTemplate?: (id: string) => void;
-  focusPicker?: boolean; onManage?: () => void; actionsHost: HTMLElement | null;
-}) {
-  const [templates, setTemplates] = useState<BriefTemplate[]>([]);
-  const [templateId, setTemplateId] = useState(defaultTemplate);
-  const [language, setLanguage] = useState("auto");
-  const [query, setQuery] = useState("");
-  const [noMatches, setNoMatches] = useState(false);
-  const [copyMessage, setCopyMessage] = useState("");
-  const pickerRef = useRef<HTMLSelectElement>(null);
-  const panelRef = useRef<HTMLDivElement>(null);
-  useEffect(() => {
-    // Settings can add or delete templates while this tab stays mounted.
-    const load = () => api.listBriefTemplates().then((r) => setTemplates(r.templates)).catch(() => {});
-    void load();
-    window.addEventListener("brief-templates-changed", load);
-    return () => window.removeEventListener("brief-templates-changed", load);
-  }, []);
-  // An unknown (e.g. deleted) saved choice falls back to the protocol.
-  const chosen = templates.some((t) => t.id === templateId) ? templateId : "protocol";
-  const [brief, setBrief] = useState<Brief | null | undefined>(undefined);   // undefined = loading
-  const [localBusy, setLocalBusy] = useState(false);
-  const [error, setError] = useState<string | null>(null);
-  const wasGenerating = useRef(false);
-
-  const generating = localBusy || job.brief_generating;
-  const ready = brief !== undefined && !generating;
-
-  useEffect(() => { if (focusPicker && ready) pickerRef.current?.focus(); }, [focusPicker, ready]);
-
-  // Search hides the brief's sections that do not mention the query.
-  useEffect(() => {
-    const needle = query.trim().toLowerCase();
-    let shown = 0;
-    panelRef.current?.querySelectorAll<HTMLElement>(".brief-section").forEach((section) => {
-      section.hidden = Boolean(needle) && !(section.textContent ?? "").toLowerCase().includes(needle);
-      if (!section.hidden) shown += 1;
-    });
-    setNoMatches(Boolean(needle) && shown === 0);
-  }, [query, brief, ready]);
-
-  async function copyBrief() {
-    setCopyMessage("");
-    const file = job.outputs.find((f) => f.name.endsWith(".brief.md"));
-    try {
-      if (!file) throw new Error("no brief file");
-      await navigator.clipboard.writeText((await api.fileText(jobId, file.name)).text);
-      setCopyMessage("Brief copied.");
-    } catch {
-      setCopyMessage("Could not copy the brief. Try again, or download it from the files below.");
-    }
-  }
-
-  useEffect(() => {
-    let cancelled = false;
-    setBrief(undefined);
-    setError(null);
-    wasGenerating.current = job.brief_generating;
-    api.getBrief(jobId)
-      .then((b) => { if (!cancelled) setBrief(b); })
-      .catch((err: Error) => { if (!cancelled) { setBrief(null); setError(err.message); } });
-    return () => { cancelled = true; };
-  }, [jobId]);
-
-  // A generation that was already running when this tab mounted -- started
-  // before navigating away, or from another tab -- is only visible through
-  // `job.brief_generating`. The result lands on disk with nothing telling
-  // *this* component to go read it, so watch for that flag falling back to
-  // false and fetch then.
-  useEffect(() => {
-    let cancelled = false;
-    if (job.brief_generating) {
-      wasGenerating.current = true;
-      return () => { cancelled = true; };
-    }
-    if (wasGenerating.current) {
-      wasGenerating.current = false;
-      api.getBrief(jobId)
-        .then((b) => { if (!cancelled) setBrief(b); })
-        .catch((err: Error) => { if (!cancelled) setError(err.message); });
-    }
-    return () => { cancelled = true; };
-  }, [jobId, job.brief_generating]);
-
-  async function generate() {
-    setLocalBusy(true);
-    setError(null);
-    try {
-      setBrief(await api.generateBrief(jobId, chosen, language));
-    } catch (err) {
-      setError((err as Error).message);
-    } finally {
-      setLocalBusy(false);
-      onRefresh();   // job list picks up brief_generating:false and the new outputs now, not on the next poll tick
-    }
-  }
-
-  if (generating) {
-    return (
-      <div className="waiting">
-        <span className="spinner" />
-        <span>
-          Generating with the local model… this can take a minute or more.
-        </span>
-      </div>
-    );
-  }
-
-  if (brief === undefined) {
-    return <div className="waiting"><span className="spinner" /><span>Loading…</span></div>;
-  }
-
-  return (
-    <>
-      {error && <div className="note err">{error}</div>}
-      {brief && actionsHost && createPortal(
-        <>
-          <div className="find-wrap">
-            <SearchIcon />
-            <input type="search" placeholder="Find in brief" aria-label="Find in brief" value={query}
-                   onChange={(e) => setQuery(e.target.value)} />
-          </div>
-          <button className="btn ghost sm" type="button" onClick={() => void copyBrief()}>Copy brief</button>
-          {copyMessage && <span role="status">{copyMessage}</span>}
-        </>,
-        actionsHost,
-      )}
-      {brief?.source_status === "stale" && (
-        <div className="note warn" role="status">This brief uses an older transcript. Regenerate to update it.</div>
-      )}
-      {brief?.source_status === "unknown" && (
-        <div className="note warn" role="status">Transcript source could not be verified.</div>
-      )}
-      <div className="row" style={{ gap: 12, flexWrap: "wrap", marginBottom: 8 }}>
-        <label className="row" style={{ gap: 8 }}>
-          <span className="list-sub" style={{ whiteSpace: "nowrap" }}>Template</span>
-          <select ref={pickerRef} value={chosen} onChange={(e) => { setTemplateId(e.target.value); onTemplate?.(e.target.value); }}>
-            {(templates.length ? templates : [{ id: "protocol", name: "Meeting protocol" }]).map((t) => (
-              <option key={t.id} value={t.id}>{t.name}</option>
-            ))}
-          </select>
-        </label>
-        <label className="row" style={{ gap: 8 }}>
-          <span className="list-sub" style={{ whiteSpace: "nowrap" }}>Brief language</span>
-          <select value={language} onChange={(e) => setLanguage(e.target.value)}>
-            <option value="auto">Same as the transcript</option>
-            <option value="en">English</option>
-            <option value="de">German</option>
-          </select>
-        </label>
-        <button className={brief ? "btn ghost sm" : "btn"} onClick={generate}>
-          {brief ? "Regenerate brief" : "Generate brief"}
-        </button>
-      </div>
-      <button type="button" className="list-btn is-plain" style={{ marginBottom: 16 }} onClick={onManage}>
-        Manage templates
-      </button>
-      {brief ? (
-        <>
-          {brief.template && <p className="list-sub">Template used: {brief.template.name}</p>}
-          {!!brief.negation_warnings?.length && (
-            <div className="list-caption" role="note">
-              <p>These lines may have lost a “not”. Check them against the transcript:</p>
-              <ul>{brief.negation_warnings.map((line) => <li key={line}>{line}</li>)}</ul>
-            </div>
-          )}
-          {noMatches && <p className="brief-empty" role="status">No matches. Try a different search.</p>}
-          <div ref={panelRef}><BriefPanel brief={brief} /></div>
-        </>
-      ) : (
-        <div className="brief-cta">
-          <p>No brief yet. Generate one from the transcript and the speaker labels above.</p>
-        </div>
-      )}
-    </>
-  );
-}
-
 /** The last line that has started but not yet ended, by binary search --
  *  a transcript can run to thousands of lines and this fires on timeupdate. */
 export function lineAt(lines: TranscriptLine[], t: number): number {
@@ -269,10 +77,6 @@ export function speakerColors(previous: ReadonlyMap<string, number>, speakers: s
   }
   return next;
 }
-
-/** Only four colours exist, so a fifth speaker and beyond reuse them in order
- *  (the ribbon, line names and chips all go through this). */
-export const speakerClass = (slot: number | undefined) => `slot-${(slot ?? 0) % 4}`;
 
 export function speakerRibbonTurns(lines: TranscriptLine[], duration: number,
                                    colors?: ReadonlyMap<string, number>) {
@@ -358,100 +162,6 @@ function Highlighted({ text, needle }: { text: string; needle: string }) {
       <mark>{text.slice(i, i + needle.length)}</mark>
       {text.slice(i + needle.length)}
     </>
-  );
-}
-
-/** The speaker name on a transcript line, as a button that opens a menu of
- *  the other speakers plus a new one. Events stop here so picking a speaker
- *  never also seeks the line. */
-function LineSpeaker({ speaker, speakers, onPick }: {
-  speaker: string;
-  speakers: string[];
-  onPick: (name: string) => void;
-}) {
-  const [open, setOpen] = useState(false);
-  const pick = (name: string) => { setOpen(false); onPick(name); };
-  const root = useRef<HTMLSpanElement>(null);
-  // A click anywhere else closes the menu. Not onBlur: Safari does not focus a clicked button.
-  useEffect(() => {
-    if (!open) return;
-    const close = (event: PointerEvent) => {
-      if (!root.current?.contains(event.target as Node)) setOpen(false);
-    };
-    document.addEventListener("pointerdown", close);
-    return () => document.removeEventListener("pointerdown", close);
-  }, [open]);
-  return (
-    <span className="line-speaker" ref={root}
-          onClick={(event) => event.stopPropagation()}
-          onKeyDown={(event) => {
-            event.stopPropagation();
-            if (event.key === "Escape") setOpen(false);
-          }}>
-      <button type="button" className="who" aria-label="Change speaker for this line"
-              aria-haspopup="menu" aria-expanded={open} onClick={() => setOpen(!open)}>
-        {speaker}
-      </button>
-      {open && (
-        <span role="menu" aria-label="Speakers" className="line-speaker-menu">
-          {speakers.filter((name) => name !== speaker).map((name) => (
-            <button key={name} type="button" role="menuitem" onClick={() => pick(name)}>{name}</button>
-          ))}
-          <button type="button" role="menuitem" onClick={() => {
-            const name = window.prompt("Name for the new speaker")?.trim();
-            if (name) pick(name);
-            else setOpen(false);
-          }}>New speaker…</button>
-        </span>
-      )}
-    </span>
-  );
-}
-
-function SpeakerChips({ speakers, slots, onRename, canReset, onReset }: {
-  speakers: string[];
-  slots: ReadonlyMap<string, number>;
-  onRename: (from: string, to: string) => void;
-  canReset?: boolean;
-  onReset?: () => void;
-}) {
-  const [editing, setEditing] = useState<string | null>(null);
-
-  if (!speakers.length) return null;
-
-  return (
-    <div className="spk">
-      <span className="lbl">Speakers:</span>
-      {speakers.map((name) =>
-        editing === name ? (
-          <input
-            key={name}
-            autoFocus
-            defaultValue={name}
-            aria-label={`Rename ${name}`}
-            onFocus={(e) => e.target.select()}
-            onBlur={(e) => {
-              const value = e.target.value.trim();
-              setEditing(null);
-              if (value && value !== name) onRename(name, value);
-            }}
-            onKeyDown={(e) => {
-              if (e.key === "Enter") e.currentTarget.blur();
-              if (e.key === "Escape") {
-                e.currentTarget.value = name;   // blur then sees no change
-                e.currentTarget.blur();
-              }
-            }}
-          />
-        ) : (
-          <button key={name} className={`who ${speakerClass(slots.get(name))}`} title="Click to rename"
-                  onClick={() => setEditing(name)}>
-            <span className="dot" aria-hidden="true" />{name}
-          </button>
-        ),
-      )}
-      {canReset && <button type="button" className="btn ghost sm" onClick={onReset}>Reset speakers</button>}
-    </div>
   );
 }
 

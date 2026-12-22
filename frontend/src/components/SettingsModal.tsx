@@ -532,7 +532,7 @@ export function SettingsModal({
           : `Parello will permanently delete recording audio as soon as its transcript is final${settings.audio_retention === "30d" ? ", instead of 30 days later" : ""}.`}
         <span className="sub">{askRetention === "30d"
           ? "This includes recordings you already have."
-          : "Recordings that already have a final transcript lose their audio now."} Transcripts stay.</span>
+          : "Recordings that already have a final transcript lose their audio now, unless speaker labels are still missing."} Transcripts stay.</span>
       </ConfirmModal>
     </Modal>
   );

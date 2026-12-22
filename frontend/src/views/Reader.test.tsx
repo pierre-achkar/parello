@@ -1589,3 +1589,51 @@ it("shows new names in the polished version at once, without the filtered-out li
   expect(screen.getByText("Line by Ann").closest(".ln")?.textContent).toContain("Anna");
   expect(screen.queryByText("Line by Bob")).toBeNull();
 });
+
+it("keeps the saved names when only the polished copy cannot be loaded, and tries it again", async () => {
+  const outputs = [{ name: "meeting.polished.json", label: "Polished transcript (JSON)", rank: 10, size: 9 }];
+  const renamed = ["Anna", "Bob", "Cem"];
+  const script = (speakers: string[], kind: "diarized" | "polished") => ({ ...threeSpeakers(undefined, speakers), kind });
+  const job = makeReaderJob({ id: "job-1", origin: "upload", outputs });
+  vi.mocked(api.getJob).mockResolvedValue(job);
+  vi.mocked(api.transcript).mockImplementation(async (_id, which) => script(names, which === "polished" ? "polished" : "diarized"));
+  render(<Reader jobId="job-1" jobs={[job]} onBack={vi.fn()} onRefresh={vi.fn()} />);
+  await screen.findByRole("button", { name: "Polished" });
+  vi.mocked(api.renameSpeakers).mockResolvedValue({ ok: true, speakers: renamed });
+  let polishedTries = 0;
+  vi.mocked(api.transcript).mockImplementation(async (_id, which) => {
+    if (which !== "polished") return script(renamed, "diarized");
+    polishedTries += 1;
+    if (polishedTries === 1) throw new Error("Busy.");
+    return script(renamed, "polished");
+  });
+  typeNewName("Ann", "Anna");
+  await waitFor(() => expect(screen.getByText("Line by Ann").closest(".ln")?.textContent).toContain("Anna"));
+  expect(screen.queryByRole("alert")).toBeNull();
+  await waitFor(() => expect(polishedTries).toBe(2));
+  fireEvent.click(screen.getByRole("button", { name: "Polished" }));
+  expect(screen.getByText("Line by Ann").closest(".ln")?.textContent).toContain("Anna");
+});
+
+it("leaves the focus alone when a line change finishes after another recording was opened", async () => {
+  const first = makeReaderJob({ id: "job-1", origin: "upload" });
+  const second = makeReaderJob({ id: "job-2", origin: "upload" });
+  vi.mocked(api.getJob).mockImplementation(async (id) => (id === "job-1" ? first : second));
+  vi.mocked(api.transcript).mockImplementation(async (id) => threeSpeakers(id === "job-1" ? undefined : ["Only line."]));
+  let finish!: () => void;
+  vi.mocked(api.setLineSpeaker).mockReturnValue(new Promise((resolve) => { finish = () => resolve({ ok: true, speakers: names }); }));
+  const onRefresh = vi.fn();
+  const reader = (jobId: string) => <Reader jobId={jobId} jobs={[first, second]} onBack={vi.fn()} onRefresh={onRefresh} />;
+  const view = render(reader("job-1"));
+  const user = userEvent.setup();
+  await screen.findByText("Line by Cem");
+  await user.click(screen.getAllByRole("button", { name: "Change speaker for this line" })[2]);
+  await user.click(screen.getByRole("menuitemradio", { name: "Bob" }));
+  view.rerender(reader("job-2"));
+  await screen.findByText("Only line.");
+  expect(document.activeElement).toBe(document.body);
+  finish();
+  await waitFor(() => expect(onRefresh).toHaveBeenCalled());
+  await new Promise((resolve) => setTimeout(resolve, 0));
+  expect(document.activeElement).toBe(document.body);
+});

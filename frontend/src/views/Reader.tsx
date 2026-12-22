@@ -468,8 +468,9 @@ export function Reader({ jobId, jobs, briefTemplate, onBriefTemplate, openBrief,
     try {
       await save();
       // Both together: the polished copy with old names would show the wrong lines under a filter.
+      // If only that copy fails, the new revision fetches it again.
       const [fresh, freshPolished] = await Promise.all([
-        api.transcript(jobId), hasPolished ? api.transcript(jobId, "polished") : null]);
+        api.transcript(jobId), hasPolished ? api.transcript(jobId, "polished").catch(() => null) : null]);
       if (openId.current === jobId) {   // another version may be open by now
         // At once, so a dialog that closes next gives the focus to a chip that is still there.
         flushSync(() => {
@@ -508,13 +509,13 @@ export function Reader({ jobId, jobs, briefTemplate, onBriefTemplate, openBrief,
 
   const setLineSpeaker = useCallback(async (line: TranscriptLine, name: string, index: number) => {
     showSpeakerError(await editSpeakers(() => api.setLineSpeaker(jobId, line.index as number, name)));
+    if (openId.current !== jobId) return;
     const rows = [...(page.current?.querySelectorAll<HTMLElement>(".script .ln") ?? [])];
     const distance = (row: HTMLElement) => Math.abs(Number(row.dataset.i) - index);
     // The line may have left the speaker filter, and the focus with it.
     if (document.activeElement !== document.body || rows.some((row) => distance(row) === 0)) return;
     const nearest = rows.sort((a, b) => distance(a) - distance(b))[0];
-    (nearest?.querySelector<HTMLElement>("button.who")
-      ?? page.current?.querySelector<HTMLElement>(".rt-filter > button"))?.focus();
+    nearest?.querySelector<HTMLElement>("button.who")?.focus();
   }, [jobId, editSpeakers, showSpeakerError]);
 
   const resetSpeakers = () => setQuestion({ title: "Reset speakers?", confirm: "Reset",

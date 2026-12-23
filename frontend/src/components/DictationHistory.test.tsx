@@ -46,10 +46,23 @@ function setup(items: DictationHistoryItem[], extra: Partial<Parameters<typeof D
 
 const dialog = () => within(screen.getByRole("dialog", { name: "Dictation" }));
 
-it("shows duration, language and cleanup under the text", () => {
-  setup([item]);
-  expect(screen.getByText("3 sec · English · Cleaned")).toBeTruthy();
-  expect(screen.getByText("1 dictation")).toBeTruthy();
+it("shows only the text and the time, with the rest in the sheet", async () => {
+  const { user } = setup([item, { ...named("plain"), cleanup_status: "skipped" }]);
+  expect(screen.queryByText(/English|Cleaned|Not cleaned|2 dictations/)).toBeNull();
+  await user.click(screen.getByText("plain"));
+  expect(dialog().getByText(/3 sec · English/)).toBeTruthy();
+  expect(dialog().getByRole("button", { name: "Clean up" })).toBeTruthy();
+});
+
+it("shows the search from ten dictations, or while searching", () => {
+  setup([item], { total: 9 });
+  expect(screen.queryByRole("searchbox")).toBeNull();
+  cleanup();
+  setup([item], { total: 10 });
+  expect(screen.getByRole("searchbox")).toBeTruthy();
+  cleanup();
+  setup([item], { total: 1, searchInput: "go" });
+  expect(screen.getByRole("searchbox")).toBeTruthy();
 });
 
 it("shows word-level changes once, in the sheet, and can use the original", async () => {
@@ -64,8 +77,6 @@ it("shows word-level changes once, in the sheet, and can use the original", asyn
 
 it("marks a dictation that uses its original, and can go back", async () => {
   const { user, onUseCleaned } = setup([original]);
-  expect(screen.getByText("Original used")).toBeTruthy();
-  expect(screen.queryByText("Not cleaned")).toBeNull();
   await user.click(screen.getByRole("article"));
   expect(dialog().getByText("Ship it Monday.")).toBeTruthy();
   expect(dialog().getByText("Inserted (verified) · The original is used in your history only")).toBeTruthy();
@@ -75,20 +86,19 @@ it("marks a dictation that uses its original, and can go back", async () => {
 
 it("offers to clean a dictation whose cleanup failed", async () => {
   const { user, onRetryCleanup } = setup([{ ...item, cleanup_status: "failed" }]);
-  expect(screen.getByText("Not cleaned")).toBeTruthy();
-  await user.click(screen.getByRole("button", { name: "Retry cleanup" }));
+  expect(screen.queryByText("Not cleaned")).toBeNull();
+  await user.click(screen.getByRole("article"));
+  await user.click(dialog().getByRole("button", { name: "Retry cleanup" }));
   expect(onRetryCleanup).toHaveBeenCalledWith(item.id);
-  expect(screen.queryByRole("dialog")).toBeNull();
 });
 
-it("keeps the keyboard on the row and offers no second retry while cleaning", async () => {
+it("offers no second retry while cleaning", async () => {
   let finish!: (value: DictationHistoryItem) => void;
   const onRetryCleanup = vi.fn(() => new Promise<DictationHistoryItem>((resolve) => { finish = resolve; }));
   const { user } = setup([{ ...item, cleanup_status: "failed" }], { onRetryCleanup });
-  await user.click(screen.getByRole("button", { name: "Retry cleanup" }));
-  expect(screen.getByText("Cleaning…")).toBeTruthy();
-  expect(screen.queryByRole("button", { name: "Retry cleanup" })).toBeNull();
-  expect(document.activeElement).toBe(screen.getByRole("article"));
+  await user.click(screen.getByRole("article"));
+  await user.click(dialog().getByRole("button", { name: "Retry cleanup" }));
+  expect(dialog().getByRole("button", { name: "Cleaning…" })).toHaveProperty("disabled", true);
   await act(async () => { finish(item); });
   expect(onRetryCleanup).toHaveBeenCalledTimes(1);
 });
@@ -132,7 +142,7 @@ it("keeps a deleted row away when the list refreshes before the undo time ends",
   expect(screen.getByRole("article")).toBeTruthy();
 });
 
-it("moves to the next row's delete, then the previous one, then the search", async () => {
+it("moves to the next row's delete, then the previous one, then the heading", async () => {
   const { user } = setup([named("a"), named("b"), named("c")]);
   const button = (text: string) =>
     within(screen.getByText(text).closest("article")!).getByRole("button", { name: "Delete" });
@@ -141,7 +151,7 @@ it("moves to the next row's delete, then the previous one, then the search", asy
   await user.click(button("c"));
   expect(document.activeElement).toBe(button("a"));
   await user.click(button("a"));
-  expect(document.activeElement).toBe(screen.getByRole("searchbox"));
+  expect(document.activeElement).toBe(screen.getByRole("heading", { name: "History" }));
 });
 
 it("deletes from the sheet with undo and moves to the next row", async () => {
@@ -179,9 +189,11 @@ it("announces changes itself while a toast would end an Undo", async () => {
   const { user } = setup([named("announce-gone"), failed, named("kept")], { onRetryCleanup });
   const rowOf = (text: string) => within(screen.getByText(text).closest("article")!);
   await user.click(rowOf("announce-gone").getByRole("button", { name: "Delete" }));
-  await user.click(screen.getByRole("button", { name: "Retry cleanup" }));
-  expect(screen.getByText("Cleaned up").getAttribute("aria-live")).toBe("polite");
-  expect(screen.getByRole("button", { name: "Undo" })).toBeTruthy();
+  await user.click(screen.getByText("failed"));
+  await user.click(dialog().getByRole("button", { name: "Retry cleanup" }));
+  expect(dialog().getByText("Cleaned up").getAttribute("aria-live")).toBe("polite");
+  expect(screen.getByRole("button", { name: "Undo", hidden: true })).toBeTruthy();
+  await user.keyboard("{Escape}");
 
   await user.click(screen.getByText("kept"));
   await user.click(dialog().getByRole("button", { name: "Use original" }));

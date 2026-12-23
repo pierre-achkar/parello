@@ -25,8 +25,9 @@ DEFAULTS: dict[str, Any] = {
     "dictation_model": "",
     # "off" | "minimal" (history-only, keeps every word) | "polished" (before insertion).
     # `cleanup_enabled` is kept in sync (mode != "off") for older readers and rollback.
-    "cleanup_mode": "minimal",
-    "cleanup_enabled": True,
+    # Off until the user turns it on: it needs the optional Local AI model.
+    "cleanup_mode": "off",
+    "cleanup_enabled": False,
     "local_model": "qwen3.5:4b",
 }
 
@@ -128,13 +129,10 @@ class DictationPrefs:
 
     @staticmethod
     def _new_defaults() -> dict[str, Any]:
-        """Fresh preferences: polishing starts off on Macs with less than 16 GB of memory and
-        uses the measured best model for this Mac. Saved files keep their model."""
+        """Fresh preferences use the measured best model for this Mac. Saved files keep their model."""
         data = dict(DEFAULTS)
         memory = catalog.total_memory_gb()
         data["local_model"] = catalog.recommend("polishing", None, {"memory_gb": memory})["model"]
-        if memory is not None and memory < catalog.LOW_MEMORY_GB:
-            data["cleanup_mode"], data["cleanup_enabled"] = "off", False
         return data
 
     def get(self) -> dict[str, Any]:

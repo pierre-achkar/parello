@@ -17,6 +17,8 @@
 
 - Transcribe has one list with all recordings, and one language for recording and importing.
 - While you record, the live text uses the full width of Transcribe. Import comes back when the recording stops.
+- The Dictation page is simpler: your shortcut in one line, then your dictations. Length, language and cleanup are in the details of each dictation.
+- Dictation cleanup is off in a new installation. Turn it on in **Rewrites**. If you already use Parello, your setting stays as it is.
 - The Flow Bar has a new, smaller design that matches the app, in light and dark, with shorter messages.
 - Choosing another template or language for a finished brief rewrites it at once.
 - Every brief ends with a note that it is AI-generated and can contain mistakes. It replaces the list of lines that may have lost a "not", which was often wrong.

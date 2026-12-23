@@ -1,6 +1,5 @@
-import { useEffect, useState } from "react";
+import { useState } from "react";
 
-import { api } from "../api";
 import { DictationHistory } from "../components/DictationHistory";
 import { Alert } from "../components/ui/Alert";
 import { Keycap } from "../components/ui/Keycap";
@@ -32,10 +31,8 @@ export function Dictation({
   onChangeShortcut, onOpenRewrites, language, languages, onSaveLanguage, setupNeedsAttention, permissionProblem, onFinishSetup, onSetupPermissions,
 }: Props) {
   const history = useDictationHistory();
-  const [rewrite, setRewrite] = useState("");
   const [savingLanguage, setSavingLanguage] = useState(false);
   const [languageError, setLanguageError] = useState("");
-  const prefs = history.preferences;
   const supported = languages.filter((item) => item.code !== "auto");
 
   async function saveLanguage(code: string) {
@@ -46,37 +43,23 @@ export function Dictation({
     finally { setSavingLanguage(false); }
   }
 
-  let ready = false;
-  let status = "Checking…";
   let problem = "";
   let reason = "";
+  let needsPermission = false;
   if (capabilitiesError) {
-    [status, problem, reason] = ["Not ready", "Dictation isn’t ready", capabilitiesError];
+    [problem, reason] = ["Dictation isn’t ready", capabilitiesError];
   } else if (capabilities?.stt.status === "unavailable") {
-    [status, problem, reason] = ["Not ready", "Dictation isn’t ready", capabilities.stt.error || "Speech recognition isn’t set up on this Mac."];
+    [problem, reason] = ["Dictation isn’t ready", capabilities.stt.error || "Speech recognition isn’t set up on this Mac."];
   } else if (capabilities && setupNeedsAttention) {
-    [status, problem, reason] = ["Setup needed", "Speech setup isn’t finished", "Finish speech setup to dictate on this Mac."];
+    [problem, reason] = ["Speech setup isn’t finished", "Finish speech setup to dictate on this Mac."];
   } else if (capabilities && permissionProblem) {
-    [status, problem, reason] = ["Permission needed", "Dictation needs a permission", permissionProblem];
-  } else if (capabilities) {
-    ready = true;
-    status = "Ready";
+    needsPermission = true;
+    [problem, reason] = ["Dictation needs a permission", permissionProblem];
   }
 
-  const off = prefs && (prefs.cleanup_mode ? prefs.cleanup_mode === "off" : !prefs.cleanup_enabled);
   const keycaps = dictationKey
     ? bindingParts(dictationKey).map((part, index) => <Keycap key={`${part}-${index}`}>{part}</Keycap>)
     : null;
-
-  useEffect(() => {
-    let current = true;
-    api.listTransforms()
-      .then(({ transforms, selected_transform_id }) => {
-        if (current) setRewrite(transforms.find((item) => item.id === selected_transform_id)?.name ?? "Minimal cleanup");
-      })
-      .catch(() => { if (current) setRewrite("Unavailable"); });
-    return () => { current = false; };
-  }, []);
 
   return (
     <div className="list-page">
@@ -101,7 +84,7 @@ export function Dictation({
       {languageError && <p className="list-caption is-error" role="alert">{languageError}</p>}
 
       {problem && (
-        <Alert tone="warn" title={problem} actions={status === "Permission needed" ? (
+        <Alert tone="warn" title={problem} actions={needsPermission ? (
           <button type="button" className="list-btn" onClick={onSetupPermissions ?? onFinishSetup}>Set up dictation</button>
         ) : setupNeedsAttention && (
           <button type="button" className="list-btn" onClick={onFinishSetup}>Finish speech setup</button>
@@ -112,35 +95,17 @@ export function Dictation({
           <button type="button" className="list-btn" onClick={onFixDictationKey}>{dictationKeyRecoveryLabel}</button>
         )}>{dictationKeyProblem}</Alert>
       )}
-      {history.preferencesError && <p className="dc-fn-hint">Dictation settings aren’t available right now.</p>}
+      {history.preferencesError && <p className="list-caption">Dictation settings aren’t available right now.</p>}
 
-      <section className="tool-card dc-settings" aria-label="Dictation settings">
-        <div className="dc-set">
-          <div className="dc-set__label">
-            <span>Shortcut</span>
-            <span className="dc-status" role="status">
-              <span className={`list-dot ${ready ? "is-ok" : "is-warn"}`} aria-hidden="true" />{status}
-            </span>
-          </div>
-          <div className="dc-set__val">
-            {keycaps ?? <span>Not available</span>}
-            <button type="button" className="list-btn is-plain" aria-label="Change dictation shortcut"
-              onClick={(event) => { event.currentTarget.focus(); onChangeShortcut(); }}>Change</button>
-          </div>
-          <span className="dc-set__sub">Hold to talk · double-press for hands-free</span>
-        </div>
-        <div className="dc-set">
-          <span className="dc-set__label">Cleanup</span>
-          <div className="dc-set__val">
-            <strong>{off ? "Off" : rewrite}</strong>
-            <button type="button" className="list-btn is-plain" aria-label="Change cleanup" onClick={onOpenRewrites}>Change</button>
-          </div>
-          {!off && <span className="dc-set__sub">Runs on this Mac after each dictation</span>}
-        </div>
+      <section className="tool-card dc-shortcut" aria-label="Dictation shortcut">
+        <p>{keycaps ? <>Hold {keycaps} to talk · double-press for hands-free</> : "The shortcut isn’t available."}</p>
+        <button type="button" className="list-btn is-plain" aria-label="Change dictation shortcut"
+          onClick={(event) => { event.currentTarget.focus(); onChangeShortcut(); }}>Change</button>
       </section>
-      {dictationKey === "fn" && (
-        <p className="dc-fn-hint">To use <Keycap>fn</Keycap>, set “Press the globe (fn) key to” to Do Nothing in System Settings › Keyboard.</p>
-      )}
+      <p className="dc-rewrites">
+        Want your words tidied up or rewritten?{" "}
+        <button type="button" className="list-btn is-plain" onClick={onOpenRewrites}>Open Rewrites</button>
+      </p>
 
       <DictationHistory
         items={history.items}

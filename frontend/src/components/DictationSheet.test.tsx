@@ -33,10 +33,9 @@ it("shows cleaned text, the original, and the changes", async () => {
 it("offers only the original when the text was not cleaned", () => {
   render(<DictationSheet item={{ ...item, cleanup_status: "failed", final_text: item.raw_text, paste_status: "skipped", language: "auto" }}
     onClose={() => {}} footer={() => null} />);
-  expect(screen.getByRole("button", { name: "Cleaned" })).toHaveProperty("disabled", true);
-  expect(screen.getByRole("button", { name: "Changes" })).toHaveProperty("disabled", true);
-  expect(screen.getByRole("button", { name: "Original" }).getAttribute("aria-pressed")).toBe("true");
-  expect(screen.getByText("Not inserted · Not cleaned up yet")).toBeTruthy();
+  expect(screen.queryByRole("group", { name: "Which version" })).toBeNull();
+  expect(screen.getByText("Not inserted")).toBeTruthy();
+  expect(screen.getByText("Cleanup failed. Your original text is safe.")).toBeTruthy();
   expect(screen.getByText(/· 9 sec$/)).toBeTruthy();
 });
 

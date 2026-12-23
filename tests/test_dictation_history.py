@@ -118,6 +118,7 @@ def test_completed_socket_session_is_saved_before_result_and_survives_restart(
     persistent_dictation_client,
 ):
     client, app, state = persistent_dictation_client
+    client.post("/api/dictation-preferences", json={"cleanup_enabled": True})
 
     result = _complete_synthetic_session(client)
 

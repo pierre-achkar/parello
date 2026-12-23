@@ -106,6 +106,7 @@ local model. Nothing is sent to a cloud service.
 Parakeet supports 25 European languages and recognises the whole dictation
 when you stop. English and German, including switching between them, are
 the beta qualification priorities.
+Cleanup is off until you turn on **Apply to every dictation** in Rewrites.
 Built-in Minimal cleanup runs after the text is inserted and only updates the
 history copy (it needs history on); a rewrite you choose yourself still runs
 before insertion. Mixed-language dictation and language-specific names still

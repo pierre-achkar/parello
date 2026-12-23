@@ -66,7 +66,7 @@ function Sheet({ item, onClose, footer }: Props & { item: DictationHistoryItem }
     languageName(item.language),
   ].filter(Boolean).join(" · ");
   const option = (value: View, label: string) => (
-    <button type="button" aria-pressed={view === value} disabled={value !== "orig" && !cleaned}
+    <button type="button" aria-pressed={view === value}
             onClick={() => setView(value)}>{label}</button>
   );
 
@@ -75,11 +75,11 @@ function Sheet({ item, onClose, footer }: Props & { item: DictationHistoryItem }
            headerAction={<button type="button" className="list-btn is-primary" onClick={onClose}>Done</button>}>
       <div className="dict-sheet__body">
         <div className="dict-sheet__meta">{meta}</div>
-        <div className="sheet-seg" role="group" aria-label="Which version">
+        {cleaned && <div className="sheet-seg" role="group" aria-label="Which version">
           {option("clean", "Cleaned")}
           {option("orig", "Original")}
           {option("diff", "Changes")}
-        </div>
+        </div>}
         <p className="dict-sheet__text" dir="auto">
           {view === "diff"
             ? wordDiff(item.raw_text, cleanedText).map((part, index) => part.kind === "same"
@@ -92,8 +92,11 @@ function Sheet({ item, onClose, footer }: Props & { item: DictationHistoryItem }
         <div className="dict-sheet__meta">
           {item.cleaned_text != null
             ? `${pasteLabel(item)} · The original is used in your history only`
-            : `${item.paste_status === "verified" ? "Typed where your cursor was" : pasteLabel(item)} · ${cleaned ? "Cleaned up on this Mac" : "Not cleaned up yet"}`}
+            : `${item.paste_status === "verified" ? "Typed where your cursor was" : pasteLabel(item)}${cleaned ? " · Cleaned up on this Mac" : ""}`}
         </div>
+        {!cleaned && (item.cleanup_warning || item.cleanup_status === "failed") && (
+          <div className="list-sub is-warn" role="status">{item.cleanup_warning || "Cleanup failed. Your original text is safe."}</div>
+        )}
         <div className="dict-sheet__foot">{footer(view, text)}</div>
       </div>
     </Modal>

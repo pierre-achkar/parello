@@ -22,8 +22,8 @@ def test_defaults_keep_transcripts_local_and_audio_retention_off(tmp_path):
         "language": "auto",
         "stt_profile": "fast",
         "dictation_model": "",
-        "cleanup_mode": "minimal",
-        "cleanup_enabled": True,
+        "cleanup_mode": "off",
+        "cleanup_enabled": False,
         "local_model": "qwen3.5:4b",
     }
 
@@ -143,7 +143,7 @@ def test_cleanup_mode_migrates_from_the_old_boolean_and_stays_in_sync(tmp_path):
         assert DictationPrefs(path).get()["cleanup_mode"] == mode
     legacy = tmp_path / "missing.json"
     legacy.write_text(json.dumps({"version": 1}))
-    assert DictationPrefs(legacy).get()["cleanup_mode"] == "minimal"
+    assert DictationPrefs(legacy).get()["cleanup_mode"] == "off"
 
     prefs = DictationPrefs(tmp_path / "new.json")
     assert prefs.update({"cleanup_mode": "polished"})["cleanup_enabled"] is True

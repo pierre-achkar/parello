@@ -1,4 +1,4 @@
-import { act, cleanup, fireEvent, render, screen, within } from "@testing-library/react";
+import { act, cleanup, fireEvent, render, screen, waitFor, within } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import { afterEach, expect, it, vi } from "vitest";
 
@@ -106,6 +106,9 @@ function dictation(overrides: Partial<DictationHistoryItem> = {}): DictationHist
   };
 }
 
+/** Enough saved dictations for the search to show. */
+const many: DictationHistoryPage = { items: [dictation()], next_cursor: null, total: 10 };
+
 it("opens Dictation when explicitly routed", async () => {
   prepareApp();
   render(<App />);
@@ -113,10 +116,9 @@ it("opens Dictation when explicitly routed", async () => {
   expect(await screen.findByRole("heading", { name: "Dictation" })).toBeTruthy();
   expect(screen.getByText("Speak into any app. Audio is never kept.")).toBeTruthy();
   expect(await screen.findByText(/^Nothing dictated yet/)).toBeTruthy();
-  expect(await screen.findByText("Ready")).toBeTruthy();
-  expect(await screen.findByText("Minimal cleanup")).toBeTruthy();
-  expect(screen.getByText("Hold to talk · double-press for hands-free")).toBeTruthy();
-  expect(screen.getByText("0 dictations")).toBeTruthy();
+  expect(screen.getByRole("combobox", { name: "Language" })).toBeTruthy();
+  for (const gone of ["Ready", "Cleanup", "Minimal cleanup", "0 dictations"]) expect(screen.queryByText(gone)).toBeNull();
+  expect(screen.queryByRole("searchbox")).toBeNull();
   expect(screen.queryByText("Dictation key")).toBeNull();
   expect(screen.queryByRole("button", { name: "Try It" })).toBeNull();
   expect(screen.queryByRole("button", { name: /record/i })).toBeNull();
@@ -183,12 +185,12 @@ it("says why dictation is not ready instead of showing Ready", async () => {
   });
   render(<App />);
 
-  expect(await screen.findByText("Not ready")).toBeTruthy();
+  expect(await screen.findByText("Dictation isn’t ready")).toBeTruthy();
   expect(screen.getByText("No compatible speech model is installed.")).toBeTruthy();
   expect(screen.queryByText("Ready")).toBeNull();
 });
 
-it("shows the configured shortcut in Dictation settings", async () => {
+it("shows the configured shortcut in one line, and links to Rewrites", async () => {
   prepareApp();
   Object.defineProperty(window, "webkit", {
     configurable: true,
@@ -204,20 +206,21 @@ it("shows the configured shortcut in Dictation settings", async () => {
   });
   render(<App />);
 
-  const settings = await screen.findByRole("region", { name: "Dictation settings" });
-  expect(within(settings).getByText("Shortcut")).toBeTruthy();
-  expect(screen.getByText("Hold to talk · double-press for hands-free")).toBeTruthy();
+  const settings = await screen.findByRole("region", { name: "Dictation shortcut" });
+  await waitFor(() => expect(settings.textContent).toContain("Hold fn to talk · double-press for hands-free"));
   expect(within(settings).getByRole("button", { name: "Change dictation shortcut" })).toBeTruthy();
-  expect(screen.getByText(/Press the globe \(fn\) key to/)).toBeTruthy();
+  expect(screen.queryByText(/Press the globe/)).toBeNull();
   expect(screen.queryByRole("button", { name: "Change in Settings" })).toBeNull();
-  expect(await within(settings).findByText("Off")).toBeTruthy();
   expect(await screen.findByText(/^Nothing dictated yet/)).toBeTruthy();
+  await userEvent.click(screen.getByRole("button", { name: "Open Rewrites" }));
+  expect(await screen.findByRole("heading", { name: "Rewrites" })).toBeTruthy();
 });
 
-it("focuses history search with the advertised command shortcut", () => {
+it("focuses history search with the advertised command shortcut", async () => {
   prepareApp();
+  vi.mocked(api.listDictationHistory).mockResolvedValue(many);
   render(<App />);
-  const search = screen.getByRole("searchbox", { name: "Search your dictations" });
+  const search = await screen.findByRole("searchbox", { name: "Search your dictations" });
 
   fireEvent.keyDown(window, { key: "k", metaKey: true });
 
@@ -226,8 +229,9 @@ it("focuses history search with the advertised command shortcut", () => {
 
 it("clears the history search with Escape", async () => {
   prepareApp();
+  vi.mocked(api.listDictationHistory).mockResolvedValue(many);
   render(<App />);
-  const search = screen.getByRole("searchbox", { name: "Search your dictations" }) as HTMLInputElement;
+  const search = await screen.findByRole("searchbox", { name: "Search your dictations" }) as HTMLInputElement;
 
   fireEvent.change(search, { target: { value: "budget" } });
   expect(search.value).toBe("budget");
@@ -246,7 +250,8 @@ it("labels a background cleanup in progress and hides Retry Cleanup until it set
   render(<App />);
 
   expect(await screen.findByText("Cleaning up…")).toBeTruthy();
-  expect(screen.queryByRole("button", { name: "Retry cleanup" })).toBeNull();
+  await userEvent.click(screen.getByRole("article"));
+  expect(screen.queryByRole("button", { name: /clean/i })).toBeNull();
 });
 
 it("shows saved transcript recovery, cleanup retry, and copies the selected text", async () => {
@@ -278,12 +283,13 @@ it("shows saved transcript recovery, cleanup retry, and copies the selected text
   render(<App />);
 
   expect(await screen.findByText("we ship 42 things")).toBeTruthy();
-  expect(screen.getByText("Local cleanup is unavailable; original text kept.")).toBeTruthy();
-  expect(screen.getByText("Not cleaned")).toBeTruthy();
+  expect(screen.queryByText("Local cleanup is unavailable; original text kept.")).toBeNull();
   await user.click(screen.getByRole("button", { name: "Copy" }));
   expect(writeText).toHaveBeenCalledWith("we ship 42 things");
+  await user.click(screen.getByRole("article"));
+  expect(screen.getByText("Local cleanup is unavailable; original text kept.")).toBeTruthy();
   await user.click(screen.getByRole("button", { name: "Retry cleanup" }));
-  expect(await screen.findByText("We ship 42 things.")).toBeTruthy();
+  expect((await screen.findAllByText("We ship 42 things.")).length).toBe(2);
   expect(retryCleanup).toHaveBeenCalledWith("history-1");
   expect(retryCleanup.mock.calls[0]).toEqual(["history-1"]);
 });
@@ -310,7 +316,7 @@ it.each([
 it("debounces history search for 300ms and returns to the first page when cleared", async () => {
   prepareApp();
   vi.useFakeTimers();
-  const list = vi.mocked(api.listDictationHistory);
+  const list = vi.mocked(api.listDictationHistory).mockResolvedValue(many);
   render(<App />);
   await act(async () => { await Promise.resolve(); });
   expect(list).toHaveBeenCalledTimes(1);
@@ -451,13 +457,15 @@ it("retries cleanup by stored record id without sending text or a paste action",
 
 it("finds the search with ⌘K", async () => {
   prepareApp();
+  vi.mocked(api.listDictationHistory).mockResolvedValue(many);
   const user = userEvent.setup();
   render(<App />);
+  await screen.findByRole("searchbox");
   await user.keyboard("{Meta>}k{/Meta}");
   expect(document.activeElement).toBe(screen.getByRole("searchbox", { name: "Search your dictations" }));
 });
 
-it("keeps loaded pages and an honest count through the refresh and a waiting delete", async () => {
+it("keeps loaded pages through the refresh and a waiting delete", async () => {
   prepareApp();
   vi.useFakeTimers({ shouldAdvanceTime: true });
   const newest = dictation({ id: "page-1", final_text: "First page.", created_at: "2026-10-20T10:10:00Z" });
@@ -476,10 +484,8 @@ it("keeps loaded pages and an honest count through the refresh and a waiting del
 
   const row = screen.getByText("Second page.").closest("article")!;
   fireEvent.click(within(row).getByRole("button", { name: "Delete" }));
-  expect(screen.getByText("1 dictation")).toBeTruthy();
   expect(remove).not.toHaveBeenCalled();
   vi.mocked(api.listDictationHistory).mockResolvedValue({ items: [newest], next_cursor: null, total: 1 });
   await act(async () => { await vi.advanceTimersByTimeAsync(5100); });
   expect(remove).toHaveBeenCalledWith("page-2");
-  expect(screen.getByText("1 dictation")).toBeTruthy();
 });

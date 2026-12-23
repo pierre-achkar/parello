@@ -217,7 +217,7 @@ input.is-invalid, .is-invalid input { border-color: var(--danger) !important; bo
 .ed-modal.is-wide { width: min(680px, 100%); }
 .ed-modal .flow-modal__header { display: flex; align-items: center; justify-content: space-between; gap: 12px; }
 .ed-body { display: flex; flex-direction: column; gap: 16px; padding: 18px 20px; overflow: auto; }
-.ed-foot { display: flex; align-items: center; gap: 8px; padding: 12px 20px; border-top: 1px solid var(--line-soft); }
+.ed-foot { position: sticky; bottom: 0; background: var(--white); display: flex; align-items: center; gap: 8px; padding: 12px 20px; border-top: 1px solid var(--line-soft); }
 .ed-foot .grow { flex: 1; }
 .ed-field { display: flex; flex-direction: column; gap: 6px; }
 .ed-label { color: var(--ink); font-size: 12.5px; font-weight: 600; }
@@ -368,8 +368,12 @@ input.is-invalid, .is-invalid input { border-color: var(--danger) !important; bo
 .bf-tasks .bf-person, .bf-due { max-width: 28%; }
 .bf-note { display: block; margin-top: 2px; color: var(--muted); font-size: 13px; }
 /* ---- Dictation: shortcut capture ---- */
-.key-capture { display: grid; place-items: center; min-height: 96px; border: 1.5px dashed var(--line); border-radius: 12px; background: var(--flow-group); cursor: pointer; outline: none; }
-.key-capture.is-armed, .key-capture:focus { border-color: var(--accent); background: var(--accent-soft); }
+.key-capture { display: grid; place-items: center; min-height: 72px; border: 1.5px dashed var(--line); border-radius: 12px; background: var(--flow-group); cursor: pointer; outline: none; }
+.key-capture.is-armed { border-color: var(--accent); background: var(--accent-soft); }
+.key-capture:focus-visible { border-color: var(--accent); }
+.key-allowed { display: grid; grid-template-columns: auto 1fr; gap: 4px 14px; margin: 0; font-size: 12.5px; line-height: 1.45; }
+.key-allowed dt { color: var(--muted); }
+.key-allowed dd { margin: 0; color: var(--ink); }
 .key-capture__hint { color: var(--muted); font-size: 13px; }
 .key-capture.is-armed .key-capture__hint { color: var(--flow-accent-text); font-weight: 600; }
 .key-capture__keys { display: flex; gap: 8px; }

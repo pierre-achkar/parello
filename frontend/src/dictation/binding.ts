@@ -1,10 +1,8 @@
 // The dictation binding: fn, one modifier on a side, F1–F19, or a modifier combination
 // (optionally plus one ordinary key). Identifiers match the native app.
 
-export const SINGLE_KEY_MESSAGE =
-  "A single letter or number would type into your document. Add a modifier, or choose fn, a modifier key, or F1–F19.";
 export const COMBINATION_MESSAGE =
-  "That combination is not supported. Use modifiers plus one letter, number or Space.";
+  "That combination doesn’t work. Hold ⌃, ⌥, ⇧ or ⌘ with one letter, number or Space.";
 export const FN_NOTE =
   "To use fn, set “Press the globe (fn) key to” to Do Nothing in System Settings › Keyboard.";
 
@@ -57,11 +55,19 @@ function ordinaryKey(code: string): string | null {
   return named[code] ?? null;
 }
 
+/** Names the key that was refused, so a stray key press is recognisable. */
+function singleKeyMessage(key: string | null): string {
+  const name = key && (key.length === 1 || key === "space") ? bindingParts(key)[0] : null;
+  return name ? `${name} doesn’t work on its own. Add ⌃, ⌥ or ⌘, for example ⌥ ${name}.` : "That key doesn’t work on its own. Try one from the list below.";
+}
+
 export type BindingResult = { identifier: string } | { error: string };
 
 /** Turns the keys held down (KeyboardEvent.code values) into a binding or an explanation. */
 export function bindingFromCodes(codes: string[]): BindingResult {
-  const unique = [...new Set(codes)];
+  const held = [...new Set(codes)];
+  // Many Mac keyboards only send F1–F19 while fn is held; that fn is not part of the shortcut.
+  const unique = held.some((code) => /^F\d+$/.test(code)) ? held.filter((code) => code !== "Fn") : held;
   if (unique.length === 1 && unique[0] === "Fn") return { identifier: "fn" };
   const modifierKeys = unique.filter((code) => code in MODIFIER_CODES).map((code) => MODIFIER_CODES[code]);
   const others = unique.filter((code) => !(code in MODIFIER_CODES));
@@ -83,7 +89,7 @@ export function bindingFromCodes(codes: string[]): BindingResult {
     return modifiers.length === 0 ? { identifier: code.toLowerCase() } : { error: COMBINATION_MESSAGE };
   }
   const key = ordinaryKey(code);
-  if (modifiers.length === 0) return { error: SINGLE_KEY_MESSAGE };
+  if (modifiers.length === 0) return { error: singleKeyMessage(key) };
   if (!key || modifiers.length !== modifierKeys.length) return { error: COMBINATION_MESSAGE };
   return { identifier: [...modifiers, key].join("+") };
 }

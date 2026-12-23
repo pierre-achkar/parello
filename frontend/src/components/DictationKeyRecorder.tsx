@@ -2,7 +2,6 @@ import { useEffect, useRef, useState, type ReactNode } from "react";
 
 import { bindingFromCodes, bindingParts, FN_NOTE, PRESETS, reservedBinding } from "../dictation/binding";
 import { Keycap } from "./ui/Keycap";
-import { toast } from "./ui/Toast";
 
 interface Props {
   /** The saved binding identifier, or null when the desktop app cannot report it. */
@@ -14,16 +13,16 @@ interface Props {
   children?: ReactNode;
 }
 
-/** Body and footer of the shortcut dialog: record or pick a key, then confirm it. */
+/** Body and footer of the shortcut dialog: record or pick a key. It applies at once, so it can be tried below. */
 export function DictationKeyRecorder({ value, onSave, onClose, onOpenKeyboard, children }: Props) {
-  const [listening, setListening] = useState(value !== null);
-  const [draft, setDraft] = useState<string | null>(null);
+  const [listening, setListening] = useState(false);
   const [saving, setSaving] = useState(false);
   const [error, setError] = useState("");
   const held = useRef(new Set<string>());
   const root = useRef<HTMLDivElement>(null);
-  const chosen = draft ?? value;
-  const reserved = chosen !== null && reservedBinding(chosen);
+  /** What the shortcut was when the dialog opened, to go back to. */
+  const original = useRef(value);
+  const reserved = value !== null && reservedBinding(value);
   const name = (identifier: string) => bindingParts(identifier).join(" ");
 
   function stopListening() {
@@ -32,27 +31,24 @@ export function DictationKeyRecorder({ value, onSave, onClose, onOpenKeyboard, c
   }
 
   function arm() {
-    if (value === null) return;
+    if (value === null || saving) return;
     held.current.clear();
     setError("");
     setListening(true);
   }
 
-  function pick(identifier: string) {
-    stopListening();
-    setError("");
-    setDraft(identifier);
-  }
+  const reservedMessage = (identifier: string) => `macOS already uses ${name(identifier)}. Pick something Parello can have to itself.`;
 
-  async function save() {
-    if (!draft) return;
+  async function pick(identifier: string) {
     stopListening();
+    if (reservedBinding(identifier)) {
+      setError(reservedMessage(identifier));
+      return;
+    }
     setSaving(true);
     setError("");
     try {
-      await onSave(draft);
-      toast(`Hold ${name(draft)} to dictate`);
-      onClose();
+      await onSave(identifier);
     } catch (reason) {
       setError(reason instanceof Error ? reason.message : "Parello could not save the dictation key.");
     } finally {
@@ -95,8 +91,8 @@ export function DictationKeyRecorder({ value, onSave, onClose, onOpenKeyboard, c
       // The first release commits whatever was held at that moment.
       const result = bindingFromCodes([...held.current]);
       stopListening();
-      setDraft("error" in result ? null : result.identifier);
       if ("error" in result) setError(result.error);
+      else void pick(result.identifier);
     };
     const onElsewhere = (event: Event) => {
       if (!root.current?.contains(event.target as Node)) stopListening();
@@ -114,14 +110,14 @@ export function DictationKeyRecorder({ value, onSave, onClose, onOpenKeyboard, c
       window.removeEventListener("focusin", onElsewhere, true);
       window.removeEventListener("blur", onWindowBlur);
     };
-  // stopListening only touches a ref and a state setter.
+  // The listeners live only while listening, and `onSave` does not change meaning in that time.
   // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [listening]);
 
   return (
     <>
       <div className="ed-body">
-        <p className="ed-hint" style={{ margin: 0 }}>Press the key or combination you want to hold while you talk. Double-press it for hands-free.</p>
+        <p className="ed-hint" style={{ margin: 0 }}>Click the key to change it, or pick one below. Hold it while you talk, or double-press it for hands-free.</p>
         <div ref={root} style={{ display: "contents" }}>
           <div
             className={`key-capture${listening ? " is-armed" : ""}`}
@@ -136,27 +132,31 @@ export function DictationKeyRecorder({ value, onSave, onClose, onOpenKeyboard, c
               arm();
             }}
           >
-            {draft
-              ? <span className="key-capture__keys">{bindingParts(draft).map((part, index) => <Keycap key={`${part}-${index}`} className="is-big">{part}</Keycap>)}</span>
-              : <span className="key-capture__hint">{value === null ? "Not available" : listening ? "Listening… press your shortcut now" : "Click here, then press your shortcut"}</span>}
+            {value !== null && !listening
+              ? <span className="key-capture__keys">{bindingParts(value).map((part, index) => <Keycap key={`${part}-${index}`} className="is-big">{part}</Keycap>)}</span>
+              : <span className="key-capture__hint">{value === null ? "Not available" : "Listening… press your shortcut now"}</span>}
           </div>
+          {(error || reserved) && (
+            <div className={`field-msg${error ? "" : " is-warn"}`} style={{ margin: 0 }} role="alert">
+              <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true"><path d="M10.3 3.9 2.6 17.3A2 2 0 0 0 4.3 20.3h15.4a2 2 0 0 0 1.7-3L13.7 3.9a2 2 0 0 0-3.4 0z" /><path d="M12 9v4.5" /><path d="M12 17v.01" /></svg>
+              <span>{error || reservedMessage(value!)}</span>
+            </div>
+          )}
+          <dl className="key-allowed">
+            <dt>One key</dt><dd>fn, F1–F19, or one of ⌃ ⌥ ⇧ ⌘</dd>
+            <dt>A combination</dt><dd>⌃ ⌥ ⇧ ⌘ with a letter, number or Space</dd>
+          </dl>
           <div className="ed-field">
             <span className="ed-label">Or pick one</span>
             <div className="key-presets">
               {PRESETS.map((identifier) => (
-                <button key={identifier} type="button" className={`key-preset${draft === identifier ? " is-on" : ""}`}
-                  disabled={value === null || saving} onClick={() => pick(identifier)}>{name(identifier)}</button>
+                <button key={identifier} type="button" className={`key-preset${value === identifier ? " is-on" : ""}`} aria-pressed={value === identifier}
+                  disabled={value === null || saving} onClick={() => void pick(identifier)}>{name(identifier)}</button>
               ))}
             </div>
           </div>
         </div>
-        {(error || reserved) && (
-          <div className={`field-msg${error ? "" : " is-warn"}`} style={{ margin: 0 }} role="alert">
-            <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true"><path d="M10.3 3.9 2.6 17.3A2 2 0 0 0 4.3 20.3h15.4a2 2 0 0 0 1.7-3L13.7 3.9a2 2 0 0 0-3.4 0z" /><path d="M12 9v4.5" /><path d="M12 17v.01" /></svg>
-            <span>{error || `macOS already uses ${name(chosen!)}. Pick something Parello can have to itself.`}</span>
-          </div>
-        )}
-        {chosen === "fn" && (
+        {value === "fn" && (
           <p className="ed-hint" style={{ margin: 0 }}>
             {FN_NOTE}{" "}
             {onOpenKeyboard && <button type="button" className="list-btn is-plain" style={{ padding: 0 }} onClick={() => void openKeyboard()}>Open Keyboard</button>}
@@ -166,8 +166,10 @@ export function DictationKeyRecorder({ value, onSave, onClose, onOpenKeyboard, c
       </div>
       <div className="ed-foot">
         <span className="grow" />
-        <button type="button" className="list-btn" onClick={onClose}>Cancel</button>
-        <button type="button" className="list-btn is-primary" disabled={!draft || reserved || saving} onClick={() => void save()}>Use this shortcut</button>
+        {original.current !== null && value !== original.current && !reservedBinding(original.current) && (
+          <button type="button" className="list-btn" disabled={saving} onClick={() => void pick(original.current!)}>Back to {name(original.current)}</button>
+        )}
+        <button type="button" className="list-btn is-primary" onClick={onClose}>Done</button>
       </div>
     </>
   );

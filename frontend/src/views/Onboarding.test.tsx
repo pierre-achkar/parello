@@ -283,18 +283,24 @@ it("shows granted permissions as allowed", () => {
   expect(screen.getAllByRole("img", { name: "Allowed" }).length).toBe(1);
 });
 
-it("saves the configured shortcut in Change", async () => {
+it("applies a new shortcut at once and goes straight to practising with it", async () => {
   const { props, user } = setupDictation({ mode: "shortcut" });
-  expect(screen.getByRole("dialog", { name: "Change dictation shortcut" })).toBeTruthy();
+  const field = screen.getByRole("textbox", { name: "Practice dictation" });
   await user.click(screen.getByRole("button", { name: "⌥ Space" }));
-  await user.click(screen.getByRole("button", { name: "Use this shortcut" }));
-  expect(props.onSaveShortcuts).toHaveBeenCalledWith("alt+space");
+  expect(props.onSaveShortcuts).toHaveBeenCalledExactlyOnceWith("alt+space");
+  expect(document.activeElement).toBe(field);
+  expect(props.onArmPractice).toHaveBeenCalledOnce();
+  await user.click(screen.getByRole("button", { name: "F5" }));
+  expect(document.activeElement).toBe(field);
+  expect(props.onArmPractice).toHaveBeenCalledTimes(2);
+  expect(props.onFinish).not.toHaveBeenCalled();
+  await user.click(screen.getByRole("button", { name: "Done" }));
   expect(props.onFinish).toHaveBeenCalledOnce();
 });
 
-it("disables practice with an honest reason until the speech model is ready", async () => {
+it("replaces practice with an honest reason until the speech model is ready", async () => {
   setupDictation({ mode: "shortcut", capabilities: missing });
-  expect((screen.getByRole("textbox", { name: "Practice dictation" }) as HTMLTextAreaElement).disabled).toBe(true);
+  expect(screen.queryByRole("textbox")).toBeNull();
   expect(screen.getByText("Download Parakeet before practising.")).toBeTruthy();
 });
 
@@ -321,7 +327,7 @@ it("practises locally, keeps the words in the window and finishes", async () => 
   await emit("result", "A late result from the old practice.");
   expect(field.value).toBe("Parello keeps my words on this Mac.");
   expect(props.onFinish).not.toHaveBeenCalled();
-  await user.click(screen.getByRole("button", { name: "Cancel" }));
+  await user.click(screen.getByRole("button", { name: "Done" }));
   expect(props.onFinish).toHaveBeenCalledOnce();
 });
 

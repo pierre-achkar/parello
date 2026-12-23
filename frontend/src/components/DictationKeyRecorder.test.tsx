@@ -1,73 +1,82 @@
 import { cleanup, fireEvent, render, screen } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
+import { useState } from "react";
 import { afterEach, expect, it, vi } from "vitest";
 
 import { bindingFromCodes, bindingText, reservedBinding } from "../dictation/binding";
 import { DictationKeyRecorder } from "./DictationKeyRecorder";
-import { Toasts } from "./ui/Toast";
 import { Modal } from "./ui/Modal";
 
 afterEach(cleanup);
 
-function open(value: string | null = "fn", onSave: (id: string) => unknown = vi.fn()) {
+function open(value: string | null = "fn", save: (id: string) => unknown = () => {}) {
   const onClose = vi.fn();
   const onOpenKeyboard = vi.fn(async () => {});
+  const onSave = vi.fn();
   const user = userEvent.setup();
-  render(<><DictationKeyRecorder value={value} onSave={onSave} onClose={onClose} onOpenKeyboard={onOpenKeyboard} /><Toasts /></>);
+  function Host() {
+    const [current, setCurrent] = useState(value);
+    return <DictationKeyRecorder value={current} onClose={onClose} onOpenKeyboard={onOpenKeyboard}
+      onSave={async (id) => { onSave(id); await save(id); setCurrent(id); }} />;
+  }
+  render(<Host />);
   return { onSave, onClose, onOpenKeyboard, user };
 }
 
 const capture = () => screen.getByRole("button", { name: "Press a new shortcut" });
-const use = () => screen.getByRole("button", { name: "Use this shortcut" }) as HTMLButtonElement;
 const preset = (name: string) => screen.getByRole("button", { name });
 const listening = () => screen.queryByText("Listening… press your shortcut now") !== null;
 
 function press(codes: string[]) {
+  fireEvent.click(capture());
   for (const code of codes) fireEvent.keyDown(capture(), { code });
   fireEvent.keyUp(capture(), { code: codes[codes.length - 1] });
 }
 
-it("opens listening, with four presets and nothing to save", () => {
+it("opens idle, so a stray key is not taken as an attempt", () => {
   open("right_option");
-  expect(listening()).toBe(true);
+  expect(listening()).toBe(false);
+  fireEvent.keyDown(document.body, { code: "KeyA" });
+  fireEvent.keyUp(document.body, { code: "KeyA" });
   expect(Array.from(document.querySelectorAll(".key-preset"), (item) => item.textContent)).toEqual(["fn", "⌥ Space", "Right ⌘", "F5"]);
-  expect(use().disabled).toBe(true);
   expect(screen.queryByText(/globe/)).toBeNull();
   expect(screen.queryByRole("alert")).toBeNull();
 });
 
-it("saves a preset once, only after Use this shortcut", async () => {
+it("applies a preset at once, stays open and can go back", async () => {
   const { onSave, onClose, user } = open();
+  expect(screen.queryByRole("button", { name: /^Back to/ })).toBeNull();
   await user.click(preset("⌥ Space"));
+  expect(onSave).toHaveBeenCalledExactlyOnceWith("alt+space");
   expect(preset("⌥ Space").className).toBe("key-preset is-on");
-  expect(onSave).not.toHaveBeenCalled();
-  await user.click(use());
-  expect(onSave).toHaveBeenCalledTimes(1);
-  expect(onSave).toHaveBeenCalledWith("alt+space");
+  expect(onClose).not.toHaveBeenCalled();
+  await user.click(screen.getByRole("button", { name: "Back to fn" }));
+  expect(onSave).toHaveBeenLastCalledWith("fn");
+  expect(screen.queryByRole("button", { name: /^Back to/ })).toBeNull();
+  await user.click(screen.getByRole("button", { name: "Done" }));
   expect(onClose).toHaveBeenCalledOnce();
-  expect(screen.getByText("Hold ⌥ Space to dictate")).toBeTruthy();
 });
 
 it.each([
   [["ShiftLeft"], "left_shift"],
   [["F5"], "f5"],
+  [["Fn", "F5"], "f5"],
   [["ControlLeft", "ShiftLeft", "Space"], "ctrl+shift+space"],
   [["ControlLeft", "AltRight"], "ctrl+alt"],
   [["ControlLeft", "Tab"], "ctrl+tab"],
-])("records %s and saves it on Use this shortcut", async (codes, id) => {
-  const { onSave, user } = open();
+])("records %s and applies it", async (codes, id) => {
+  const { onSave } = open();
   press(codes);
+  await screen.findByRole("button", { name: /^Back to/ });
   expect(listening()).toBe(false);
-  expect(onSave).not.toHaveBeenCalled();
-  await user.click(use());
   expect(onSave).toHaveBeenCalledExactlyOnceWith(id);
 });
 
 it("records keys even when nothing in the dialog is focused, as in WebKit on macOS", async () => {
-  const { onSave, user } = open();
+  const { onSave } = open();
+  fireEvent.click(capture());
   fireEvent.keyDown(document.body, { code: "AltRight" });
   fireEvent.keyUp(document.body, { code: "AltRight" });
-  await user.click(use());
   expect(onSave).toHaveBeenCalledWith("right_option");
 });
 
@@ -75,29 +84,35 @@ it("rejects a bare letter with a reason and keeps the button off", () => {
   const { onSave } = open();
   press(["KeyA"]);
   expect(screen.getByRole("alert").textContent).toBe(
-    "A single letter or number would type into your document. Add a modifier, or choose fn, a modifier key, or F1–F19.",
+    "A doesn’t work on its own. Add ⌃, ⌥ or ⌘, for example ⌥ A.",
   );
-  expect(use().disabled).toBe(true);
   expect(onSave).not.toHaveBeenCalled();
+});
+
+it("shows it is listening again when the box is clicked after a recorded key", async () => {
+  open();
+  press(["AltRight"]);
+  await screen.findByRole("button", { name: /^Back to/ });
+  fireEvent.click(capture());
+  expect(listening()).toBe(true);
 });
 
 it("rejects two ordinary keys", () => {
   open();
   press(["ControlLeft", "KeyA", "KeyB"]);
-  expect(screen.getByRole("alert").textContent).toMatch(/not supported/);
+  expect(screen.getByRole("alert").textContent).toMatch(/combination doesn’t work/);
 });
 
 it("refuses a shortcut macOS already uses", () => {
-  open();
+  const { onSave } = open();
   press(["MetaLeft", "Space"]);
+  expect(onSave).not.toHaveBeenCalled();
   expect(screen.getByRole("alert").textContent).toBe("macOS already uses ⌘ Space. Pick something Parello can have to itself.");
-  expect(use().disabled).toBe(true);
 });
 
 it("shows a stored reserved shortcut without changing it", () => {
   const { onSave } = open("cmd+space");
   expect(screen.getByRole("alert").textContent).toBe("macOS already uses ⌘ Space. Pick something Parello can have to itself.");
-  expect(use().disabled).toBe(true);
   expect(onSave).not.toHaveBeenCalled();
 });
 
@@ -120,7 +135,6 @@ it("says so when Keyboard settings cannot be opened", async () => {
 it("saving the preset already in use changes nothing else", async () => {
   const { onSave, user } = open("f5");
   await user.click(preset("F5"));
-  await user.click(use());
   expect(onSave).toHaveBeenCalledExactlyOnceWith("f5");
 });
 
@@ -129,6 +143,7 @@ it("Escape while listening stops listening and does not save", async () => {
   const onSave = vi.fn();
   render(<Modal open onClose={onClose} title="Change dictation shortcut"><DictationKeyRecorder value="fn" onSave={onSave} onClose={onClose} /></Modal>);
   expect(document.activeElement).toBe(capture());
+  fireEvent.click(capture());
   fireEvent.keyDown(capture(), { code: "Escape", key: "Escape" });
   expect(listening()).toBe(false);
   expect(onClose).not.toHaveBeenCalled();
@@ -137,10 +152,11 @@ it("Escape while listening stops listening and does not save", async () => {
   expect(onSave).not.toHaveBeenCalled();
 });
 
-it("Cancel while listening closes without saving and lets go of the keyboard", async () => {
+it("Done while listening closes without saving and lets go of the keyboard", async () => {
   const { onSave, onClose, user } = open();
+  fireEvent.click(capture());
   fireEvent.keyDown(capture(), { code: "AltRight" });
-  await user.click(screen.getByRole("button", { name: "Cancel" }));
+  await user.click(screen.getByRole("button", { name: "Done" }));
   expect(onClose).toHaveBeenCalledOnce();
   expect(listening()).toBe(false);
   expect(fireEvent.keyDown(document.body, { code: "KeyA" })).toBe(true);
@@ -149,11 +165,11 @@ it("Cancel while listening closes without saving and lets go of the keyboard", a
 
 it("Tab leaves the capture box, and Enter arms it again", async () => {
   const { onSave, user } = open();
+  fireEvent.click(capture());
   fireEvent.keyDown(capture(), { code: "ShiftLeft" });
   expect(fireEvent.keyDown(capture(), { code: "Tab" })).toBe(true);
   expect(listening()).toBe(false);
   fireEvent.keyUp(capture(), { code: "ShiftLeft" });
-  expect(use().disabled).toBe(true);
   capture().focus();
   await user.keyboard("{Enter}");
   expect(listening()).toBe(true);
@@ -163,6 +179,8 @@ it("Tab leaves the capture box, and Enter arms it again", async () => {
 
 it("moving focus or the pointer elsewhere stops listening", async () => {
   const { user } = open();
+  fireEvent.click(capture());
+  expect(listening()).toBe(true);
   render(<button type="button">elsewhere</button>);
   await user.click(screen.getByRole("button", { name: "elsewhere" }));
   expect(listening()).toBe(false);
@@ -171,7 +189,6 @@ it("moving focus or the pointer elsewhere stops listening", async () => {
 it("stays open with the reason when saving fails", async () => {
   const { onClose, user } = open("fn", vi.fn(async () => { throw new Error("Parello needs Input Monitoring."); }));
   await user.click(preset("F5"));
-  await user.click(use());
   expect((await screen.findByRole("alert")).textContent).toBe("Parello needs Input Monitoring.");
   expect(onClose).not.toHaveBeenCalled();
 });
@@ -181,7 +198,6 @@ it("offers nothing when the app cannot report the shortcut", () => {
   expect(listening()).toBe(false);
   expect(screen.getByText("Not available")).toBeTruthy();
   expect((preset("fn") as HTMLButtonElement).disabled).toBe(true);
-  expect(use().disabled).toBe(true);
 });
 
 it.each(["cmd+space", "cmd+c", "cmd+v"])("%s belongs to macOS", (id) => expect(reservedBinding(id)).toBe(true));

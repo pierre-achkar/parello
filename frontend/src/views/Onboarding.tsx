@@ -164,6 +164,8 @@ export function DictationSetup({
   const shortcut = mode === "shortcut";
   const [error, setError] = useState("");
   const label = snapshot?.shortcuts.label ?? "your shortcut";
+  const [tryNow, setTryNow] = useState(false);
+  const practiceField = useRef<HTMLTextAreaElement>(null);
   const practice = usePractice({ enabled: shortcut, onArm: onArmPractice, onDisarm: onDisarmPractice, onScope: onPracticeScope });
   const practiceStatus = {
     idle: "", failed: "", arming: "Getting practice ready…", armed: `Hold ${label} to practise.`, preparing: "Getting ready…",
@@ -199,6 +201,14 @@ export function DictationSetup({
     ? "Download Parakeet before practising."
     : micStatus !== "granted" ? "Allow microphone access to practise."
       : !snapshot?.shortcuts.running ? "Set up your shortcut to practise." : "";
+  const canPractise = practice.ready && !practiceBlock;
+  // A new shortcut applies at once: go straight to trying it. Blur first, so practice starts afresh.
+  useEffect(() => {
+    if (!tryNow || !canPractise) return;
+    setTryNow(false);
+    practiceField.current?.blur();
+    practiceField.current?.focus();
+  }, [tryNow, canPractise]);
   return (
     <Modal open size="compact" onClose={onFinish} title={shortcut ? "Change dictation shortcut" : "Set up dictation"}
       className={shortcut ? "ed-modal" : undefined}>
@@ -216,15 +226,18 @@ export function DictationSetup({
           </div>
         </div>
       ) : (
-        <DictationKeyRecorder value={snapshot?.shortcuts.key ?? null} onSave={onSaveShortcuts} onClose={onFinish}
+        <DictationKeyRecorder value={snapshot?.shortcuts.key ?? null} onClose={onFinish}
+          onSave={async (key) => { await onSaveShortcuts(key); setTryNow(true); }}
           onOpenKeyboard={() => onOpenSystemSettings("keyboard")}>
           <div className="ob-result shortcut-practice">
-            <label className="list-title" htmlFor="onboarding-practice">Practice dictation</label>
-            <p className="list-sub">Focus the field, hold your shortcut and speak. Release to see your words.</p>
-            <textarea id="onboarding-practice" aria-describedby="onboarding-practice-help"
-              value={practice.text} rows={3} readOnly disabled={!practice.ready || Boolean(practiceBlock)}
-              onFocus={(event) => void practice.focus(event)} onBlur={() => void practice.blur()} />
-            <p className="list-sub" id="onboarding-practice-help">Practice stays in this window. It isn’t pasted into apps or saved to History.</p>
+            <label className="list-title" htmlFor={practiceBlock ? undefined : "onboarding-practice"}>Practice dictation</label>
+            {!practiceBlock && <>
+              <p className="list-sub">Click in the box, hold your shortcut and speak. Release to see your words.</p>
+              <textarea id="onboarding-practice" ref={practiceField} aria-describedby="onboarding-practice-help"
+                value={practice.text} rows={3} readOnly disabled={!canPractise}
+                onFocus={(event) => void practice.focus(event)} onBlur={() => void practice.blur()} />
+              <p className="list-sub" id="onboarding-practice-help">Practice stays in this window. It isn’t pasted into apps or saved to History.</p>
+            </>}
             <div className="list-sub" role="status">{practiceBlock || practiceStatus}</div>
           </div>
           {practice.error && <p className="onboarding-error" role="alert">{practice.error}</p>}

@@ -340,7 +340,8 @@ export default function App() {
         />
       ) : (
         <div className={`shell${tour === "leaving" ? " on-home" : ""}`}>
-          <Sidebar view={sidebarView} recording={live.active} paused={live.pausedAt !== null} onNavigate={goTo} />
+          <Sidebar view={sidebarView} recording={live.active} paused={live.pausedAt !== null} onNavigate={goTo}
+                   status={<BriefStatusBar jobs={generatingBriefs} onOpen={goToJob} />} />
           <main>
             <InterruptedRecordings refreshToken={recoveryRefresh} busy={live.active || jobs.some(isActive)} onRecovered={onLiveJob} />
             {live.active && pageRoute.view !== "meetings" && (
@@ -382,7 +383,6 @@ export default function App() {
                 quiet={quiet}
                 onKeep={keepRecording}
                 recordingNotice={!live.active ? live.notice : null}
-                speechModel={speech.option?.label}
                 onOpenJob={openJob}
                 onRefreshJobs={refresh}
                 onRetryJobs={refresh}
@@ -507,7 +507,6 @@ export default function App() {
       {live.active && pageRoute.view !== "meetings" && <LivePanel live={live}
         speakerish={!!settings && settings.mode !== "transcribe" && caps?.diarization_available === true}
         onStop={stop} onPause={pause} onResume={resume} reminder={showReminder} onDismissReminder={dismissReminder} quiet={quiet} onKeep={keepRecording} />}
-      <BriefStatusBar jobs={generatingBriefs} onOpen={goToJob} />
       <Toasts />
     </>
   );

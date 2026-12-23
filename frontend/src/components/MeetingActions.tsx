@@ -1,7 +1,7 @@
 import { useEffect, useRef, useState, type DragEvent, type ReactNode } from "react";
 
 import { api } from "../api";
-import { blockedReason, isActive, shortModel } from "../format";
+import { blockedReason, isActive } from "../format";
 import { LanguageSelect } from "./LanguageSelect";
 import { Alert } from "./ui/Alert";
 import type { Capabilities, Job, MeetingAudioSource, Settings } from "../types";
@@ -17,7 +17,6 @@ interface Props {
   recordingSources?: string[];
   microphoneDenied?: boolean;
   notice?: string | null;
-  speechModel?: string;
   onRecord: (sources: MeetingAudioSource[]) => void;
   onUploaded: () => void;
   /** Opens Settings where the models are. */
@@ -35,7 +34,7 @@ const SOURCE_OPTIONS: Record<string, MeetingAudioSource[]> = {
 export function MeetingActions({
   caps, settings, jobs, recording, liveCard, recordingSources = [], microphoneDenied = false, notice,
   onRecord, onUploaded, onOpenSettings, onOpenSystemSettings,
-  onSettingsChange, speechModel,
+  onSettingsChange,
 }: Props) {
   const picker = useRef<HTMLInputElement>(null);
   const [source, setSource] = useState("microphone");
@@ -146,7 +145,17 @@ export function MeetingActions({
   const settingsButton = <button className="fb-btn is-primary" type="button" onClick={onOpenSettings}>Open Settings</button>;
 
   return (
-    <section className="meeting-actions meeting-actions--meetings">
+    <section aria-label="New transcript" className="meeting-actions">
+      <div className="list-head">
+        <div>
+          <h1>Transcribe</h1>
+          <p className="list-lede">Record a meeting or drop in a file. Everything stays on this Mac.</p>
+        </div>
+        <LanguageSelect value={settings?.live_language ?? settings?.language ?? "auto"} options={languages} recent={recent}
+                        disabled={!settings || savingLanguage || recording}
+                        onChange={(code) => void saveLanguage({ live_language: code, language: code })} />
+      </div>
+      {languageNotice && <p className="meeting-actions__status is-error" role="alert">{languageNotice}</p>}
       <div className="tnew__cards">
         <section className="tnew__card" aria-labelledby="tnew-record">
           <div>
@@ -166,6 +175,15 @@ export function MeetingActions({
               </button>
             </div>
           )}
+          <label className="tr-option tnew__source">
+            <span>Record from</span>
+            <select aria-label="Audio source" value={shownSource} disabled={recording}
+                    onChange={(event) => { setSource(event.currentTarget.value); setMicAlertClosed(false); }}>
+              <option value="microphone">Microphone</option>
+              <option value="system">System audio</option>
+              <option value="both">Microphone + system</option>
+            </select>
+          </label>
         </section>
 
         <section className="tnew__card" aria-labelledby="tnew-file">
@@ -192,25 +210,6 @@ export function MeetingActions({
           )}
         </section>
       </div>
-      <div className="tr-shared">
-        <div className="tr-shared__item">
-          <span>Speech model</span>
-          <strong>{speechModel || shortModel(caps?.asr_model) || "—"}</strong>
-        </div>
-        <LanguageSelect value={settings?.live_language ?? settings?.language ?? "auto"} options={languages} recent={recent}
-                        disabled={!settings || savingLanguage || recording}
-                        onChange={(code) => void saveLanguage({ live_language: code, language: code })} />
-        <label className="tr-shared__item">
-          <span>Record from</span>
-          <select aria-label="Audio source" value={shownSource} disabled={recording}
-                  onChange={(event) => { setSource(event.currentTarget.value); setMicAlertClosed(false); }}>
-            <option value="microphone">Microphone</option>
-            <option value="system">System audio</option>
-            <option value="both">Microphone + system</option>
-          </select>
-        </label>
-      </div>
-
       <input
         ref={picker}
         className="meeting-actions__picker"
@@ -227,7 +226,6 @@ export function MeetingActions({
       {!recording && source !== "microphone" && (
         <p className="meeting-actions__source-note">System audio excludes Parello itself. macOS may ask for audio-capture permission.</p>
       )}
-      {languageNotice && <p className="meeting-actions__status is-error" role="alert">{languageNotice}</p>}
       {blocked && <Alert tone="error" title="Transcription isn’t available" actions={settingsButton}>{blocked}</Alert>}
       {!blocked && liveNeedsPreparation && (
         <Alert tone="error" title="The live transcript model is not ready on this Mac." actions={settingsButton}>

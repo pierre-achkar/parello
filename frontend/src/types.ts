@@ -226,8 +226,6 @@ export interface Brief {
   done?: string[];
   /** The language choice it was written with; missing on older briefs. */
   language?: string;
-  /** Bullets the negation check could not clear after retries; check them against the transcript. */
-  negation_warnings?: string[];
   generated_at: string;
   model: string | null;
   meeting: BriefMeeting;

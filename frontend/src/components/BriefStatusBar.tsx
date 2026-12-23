@@ -6,9 +6,8 @@
  *  avoid: start a brief, wander off to History or Settings, and have no
  *  sign anything is still happening until you think to go back and check.
  *
- *  Bottom-left, deliberately not sharing a corner with the live-recording
- *  panel (top/right): both can be up at once -- a brief for an old meeting
- *  generating while a new one is being recorded is an ordinary thing to do.
+ *  It sits in the sidebar above Settings, so it never covers a page. In a
+ *  narrow window, where the sidebar is a bar on top, it floats at the bottom.
  */
 
 import { jobDisplayTitle } from "../format";
@@ -25,10 +24,10 @@ export function BriefStatusBar({ jobs, onOpen }: Props) {
   return (
     <div className="brief-status">
       {jobs.map((job) => (
-        <button key={job.id} className="brief-status-row" onClick={() => onOpen(job.id)}>
+        <button key={job.id} className="brief-status-row" title={jobDisplayTitle(job)} onClick={() => onOpen(job.id)}>
           <span className="spinner" />
           <span className="brief-status-text">
-            Generating brief · <b>{jobDisplayTitle(job)}</b>
+            Writing brief<b>{jobDisplayTitle(job)}</b>
           </span>
         </button>
       ))}

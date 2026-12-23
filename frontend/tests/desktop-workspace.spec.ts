@@ -797,7 +797,7 @@ test("Transcribe has one language for recordings and files, apart from dictation
   });
   await page.goto("/?view=transcribe");
   const transcribe = page.getByRole("region", { name: "New transcript" });
-  await expect(transcribe.getByText("Parakeet TDT v3")).toHaveCount(1);
+  await expect(transcribe.getByText("Parakeet TDT v3")).toHaveCount(0);
   const shared = transcribe.getByRole("combobox", { name: "Language" });
   await expect(shared).toHaveValue("auto");
   expect(saved.language).toBe("en");

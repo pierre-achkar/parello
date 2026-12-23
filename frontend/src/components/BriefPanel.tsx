@@ -133,6 +133,7 @@ export function BriefPanel({ brief, speakerSlots, duration, onTick }: Props) {
             day: "numeric", month: "short", year: "numeric", hour: "2-digit", minute: "2-digit" })}
         </span>
       </footer>
+      <p className="bf-ai">AI-generated and can contain mistakes. Check important details against the transcript.</p>
     </article>
   );
 }

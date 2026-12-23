@@ -337,12 +337,6 @@ export function BriefTab({ job, onRefresh, speakerSlots, model, defaultTemplate,
               {brief.source_status === "unknown" && (
                 <div className="note warn" role="status">Transcript source could not be verified.</div>
               )}
-              {!!brief.negation_warnings?.length && (
-                <div className="note warn" role="note">
-                  These lines may have lost a “not”. Check them against the transcript:
-                  <ul>{brief.negation_warnings.map((line) => <li key={line}>{line}</li>)}</ul>
-                </div>
-              )}
               {noMatches && <p className="brief-empty" role="status">No matches. Try a different search.</p>}
               <div ref={panel} aria-busy={generating}>
                 <BriefPanel brief={ticked(brief)} speakerSlots={speakerSlots} duration={job.duration}

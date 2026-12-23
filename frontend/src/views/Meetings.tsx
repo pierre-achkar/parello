@@ -22,7 +22,6 @@ interface Props {
   onKeep?: () => void;
   onDismissReminder?: () => void;
   recordingNotice?: string | null;
-  speechModel?: string;
   onOpenJob: (id: string) => void;
   onRefreshJobs: () => Promise<Job[]>;
   onRetryJobs: () => void;
@@ -35,17 +34,11 @@ interface Props {
 export function Meetings({
   jobs, jobsLoading, jobsError, capabilities, settings, recording, recordingNotice,
   live, onStop, onPause, onResume, microphoneDenied, reminder, onDismissReminder, quiet, onKeep, onOpenJob, onRefreshJobs, onRetryJobs, onRecord, onOpenSettings, onOpenSystemSettings,
-  onSettingsChange, speechModel,
+  onSettingsChange,
 }: Props) {
   return (
     <div className="meetings-page">
-      <div className="list-head">
-        <div>
-          <h1>Transcribe</h1>
-          <p className="list-lede">Record a meeting or drop in a file. Everything stays on this Mac.</p>
-        </div>
-      </div>
-      <section aria-label="New transcript" className="tsection tr-new">
+      <div className="tsection tr-new">
         <MeetingActions
           caps={capabilities}
           settings={settings}
@@ -58,14 +51,13 @@ export function Meetings({
           recordingSources={Object.keys(live.sourceLabels)}
           microphoneDenied={microphoneDenied}
           notice={recordingNotice}
-          speechModel={speechModel}
           onRecord={onRecord}
           onUploaded={() => { void onRefreshJobs(); }}
           onOpenSettings={onOpenSettings}
           onOpenSystemSettings={onOpenSystemSettings}
           onSettingsChange={onSettingsChange}
         />
-      </section>
+      </div>
       <History jobs={jobs} loading={jobsLoading} error={jobsError} onRetryJobs={onRetryJobs}
         onOpen={onOpenJob} onRefresh={onRefreshJobs} />
     </div>

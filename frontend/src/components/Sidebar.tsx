@@ -1,4 +1,4 @@
-import { useEffect, useRef } from "react";
+import { useEffect, useRef, type ReactNode } from "react";
 
 import { BookIcon, GearIcon, HomeIcon, ListIcon, Logo, MicIcon, SnippetIcon, TransformIcon, WaveformIcon } from "../icons";
 import type { View } from "../hooks/useRoute";
@@ -21,9 +21,11 @@ interface Props {
   recording?: boolean;
   paused?: boolean;
   onNavigate: (view: View) => void;
+  /** Work running in the background, above Settings. */
+  status?: ReactNode;
 }
 
-export function Sidebar({ view, recording = false, paused = false, onNavigate }: Props) {
+export function Sidebar({ view, recording = false, paused = false, onNavigate, status }: Props) {
   const active = view === "reader" ? "meetings" : view;
 
   // In a narrow window the navigation is a bar that scrolls sideways.
@@ -68,6 +70,7 @@ export function Sidebar({ view, recording = false, paused = false, onNavigate }:
           <div className="navlabel">Tools</div>
           <div className="navlist">{TOOLS.map(item)}</div>
         </div>
+        {status}
         <div className="sidebar-footer">{item(["settings", "Settings", GearIcon])}</div>
       </nav>
     </aside>

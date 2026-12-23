@@ -54,3 +54,9 @@ it("scrolls the current item into view when the bar is too narrow for all of the
   expect(bar.scrollLeft).toBe(100);
   vi.restoreAllMocks();
 });
+
+it("shows running background work above Settings", () => {
+  render(<Sidebar view="home" onNavigate={vi.fn()} status={<button>Writing brief</button>} />);
+
+  expect(screen.getAllByRole("button").slice(-2).map((button) => button.textContent)).toEqual(["Writing brief", "Settings"]);
+});

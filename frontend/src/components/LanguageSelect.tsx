@@ -16,7 +16,7 @@ export function LanguageSelect({ value, options, recent, onChange, disabled }: P
   const recents = recent.map((code) => byCode.get(code)).filter((item): item is Language => !!item);
   const others = options.filter((item) => !recents.includes(item));
   return (
-    <label className="tr-shared__item">
+    <label className="tr-option">
       <span>Language</span>
       <select aria-label="Language" value={byCode.has(value) ? value : "auto"} disabled={disabled}
               onChange={(event) => onChange(event.currentTarget.value)}>

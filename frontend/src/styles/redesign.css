@@ -208,6 +208,7 @@ input.is-invalid, .is-invalid input { border-color: var(--danger) !important; bo
 .bf-due.is-soon { color: var(--flow-accent-text); font-weight: 600; }
 
 .bf-foot { display: flex; align-items: center; gap: 6px; margin-top: 26px; padding-top: 14px; border-top: 1px solid var(--line-soft); color: var(--muted-2, var(--muted)); font-size: 11.5px; }
+.bf-ai { margin: 6px 0 0; color: var(--muted); font-size: 11.5px; }
 
 /* =========================================================================
    Editors, sheets and quiet confirmations (draft additions)
@@ -497,31 +498,32 @@ input.is-invalid, .is-invalid input { border-color: var(--danger) !important; bo
 @media (max-width: 820px) { .dc-settings { grid-template-columns: 1fr; } .dc-set + .dc-set { border-left: 0; border-top: .5px solid var(--line); } .dc-status { display: none; } }
 .dc-hist-head .grow, .tool-status .grow { flex: 1; }
 .dict-sheet__foot .grow { flex: 1; } .dict-sheet__foot { display: flex; align-items: center; gap: 6px; }
-/* Transcribe: two equal actions, one shared settings line, grouped quiet history */
-.meetings-page .list-head { margin-bottom: 22px; }
+/* Transcribe: two equal actions, the language beside the title, grouped quiet history */
 .tr-new .tnew__card { gap: 14px; }
 .tr-new .tnew__cards { align-items: stretch; }
 .tr-new .tnew__action, .tr-new .tnew__drop { min-height: 132px; }
-.tr-shared { display: flex; flex-wrap: wrap; align-items: center; gap: 8px 22px; margin-top: 12px; padding: 10px 14px; border-radius: var(--radius-md); border: .5px solid var(--line); color: var(--muted); font-size: 12.5px; }
 .tr-new .meeting-actions > .alert { margin-top: 12px; }
 .tnew__drop.is-disabled { opacity: .6; cursor: default; }
-.tr-shared__item { display: inline-flex; align-items: center; gap: 8px; margin: 0; }
-.tr-shared__item strong { color: var(--ink); font-weight: 600; }
-.tr-shared__item select { width: auto; min-width: 150px; }
+.tr-option { display: inline-flex; align-items: center; gap: 8px; margin: 0; color: var(--muted); font-size: 12.5px; }
+.meetings-page .list-head { flex-wrap: wrap; align-items: flex-end; }
+.tnew__source { justify-self: center; }
+/* The Import card has no option of its own: its drop area takes that row too, unless a message needs it. */
+.tnew__drop:last-child { grid-row: span 2; }
+.tr-option select { width: auto; min-width: 150px; }
 .meeting-history .dc-hist-head { margin-bottom: 0; }
 .meeting-history .day-group { margin-top: 12px; }
 .meeting-history .day-group .rowlist { margin-top: 6px; }
 .tlist .trow .acts:not(.is-static) { opacity: 0; transition: opacity .12s; }
 .tlist .trow:hover .acts, .tlist .trow:focus-within .acts { opacity: 1; }
 @media (hover: none) { .tlist .trow .acts { opacity: 1; } }
-.meetings-page .list-head { margin-bottom: -6px; }
+.meetings-page .list-head { margin-bottom: 20px; }
 .meetings-page .tr-new { margin-top: 0; }
-.meetings-page .tr-shared select, .meetings-page .dc-search input {
+.meetings-page .tr-option select, .meetings-page .dc-search input {
   width: auto; min-height: 30px; padding: 0 9px; border: .5px solid var(--line); border-radius: 7px; background-color: var(--white); color: var(--ink); font: 13px/1.4 var(--font); }
 .meetings-page .dc-search { position: relative; display: flex; align-items: center; margin: 0; color: var(--muted); }
 .meetings-page .dc-search svg { position: absolute; left: 9px; pointer-events: none; }
 .meetings-page .dc-search input { width: 100%; padding-left: 29px; }
-.meetings-page .tr-shared select:focus-visible, .meetings-page .dc-search input:focus-visible { outline: 2px solid var(--focus); outline-offset: 2px; }
+.meetings-page .tr-option select:focus-visible, .meetings-page .dc-search input:focus-visible { outline: 2px solid var(--focus); outline-offset: 2px; }
 .meeting-history { margin-top: 0 !important; }
 .meeting-history .day-group--today .rowlist { border: 1px solid; border-color: color-mix(in srgb, var(--accent) 38%, var(--line-soft)); background: color-mix(in srgb, var(--accent-soft) 55%, var(--flow-group)); box-shadow: 0 1px 2px rgba(10, 40, 45, .05), 0 4px 14px rgba(10, 60, 65, .06); border-radius: var(--radius-md); overflow: hidden; }
 .meeting-history .day-group--today .trow .name { font-weight: 600; }

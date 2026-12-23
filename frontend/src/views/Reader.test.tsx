@@ -1235,13 +1235,12 @@ it("sends the brief language chosen before the first brief", async () => {
   expect(await screen.findByText("Stand-up", { selector: ".bf-eyebrow" })).toBeTruthy();
 });
 
-it("lists brief lines that may have lost a negation", async () => {
+it("says that a brief is AI-generated and can contain mistakes", async () => {
   await openBriefTab(null);
-  vi.mocked(api.generateBrief).mockResolvedValue({ ...sectionsBrief(), negation_warnings: ["Shipping is on Monday."] });
+  vi.mocked(api.generateBrief).mockResolvedValue(sectionsBrief());
   fireEvent.click(await screen.findByRole("button", { name: "Brief" }));
   fireEvent.click(await screen.findByRole("button", { name: "Generate brief" }));
-  expect(await screen.findByText(/may have lost a “not”/)).toBeTruthy();
-  expect(screen.getAllByText("Shipping is on Monday.").length).toBeGreaterThan(0);
+  expect(await screen.findByText(/AI-generated and can contain mistakes/)).toBeTruthy();
 });
 
 it("offers Manage templates and returns with the picker focused on the chosen template", async () => {

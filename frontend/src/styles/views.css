@@ -258,18 +258,20 @@
   .brief-empty { color: var(--muted-2); font-size: 12.5px; font-style: italic; margin: 0; }
 
   /* ---- background brief-generation indicator ---------------------------- */
-  .brief-status { position: fixed; left: 24px; bottom: 24px; z-index: 40;
-                  display: flex; flex-direction: column; gap: 8px; max-width: 320px; }
-  @media (max-width: 780px) { .brief-status { left: 12px; bottom: 12px; right: 12px; max-width: none; } }
-  .brief-status-row { display: flex; align-items: center; gap: 10px; padding: 10px 14px;
-                       background: var(--white); border: 1px solid var(--line); border-radius: var(--radius-pill);
-                       box-shadow: var(--shadow-sm); cursor: pointer; text-align: left; font: inherit;
-                       transition: border-color .15s ease, background-color .15s ease; }
-  .brief-status-row:hover { border-color: #b6c6ca; background: var(--inset); }
+  .brief-status { display: flex; flex-direction: column; gap: 2px; margin: auto 0 -8px; }
+  .brief-status + .sidebar-footer { margin-top: 0; }
+  .brief-status-row { display: flex; align-items: center; gap: 10px; width: 100%; padding: 7px 10px; border: 0;
+                       border-radius: var(--radius-sm); background: transparent; cursor: pointer; text-align: left; font: inherit;
+                       transition: background-color .15s ease; }
+  .brief-status-row:hover { background: var(--inset); }
   .brief-status-row .spinner { flex-shrink: 0; }
-  .brief-status-text { font-size: 12.5px; color: var(--muted); overflow: hidden; text-overflow: ellipsis;
-                        white-space: nowrap; }
-  .brief-status-text b { color: var(--ink); font-weight: 590; }
+  .brief-status-text { min-width: 0; color: var(--muted); font-size: 12px; line-height: 17px; }
+  .brief-status-text b { display: block; overflow: hidden; color: var(--ink); font-weight: 590; text-overflow: ellipsis; white-space: nowrap; }
+  @media (max-width: 780px) {
+    .brief-status { position: fixed; left: 12px; right: 12px; bottom: 12px; z-index: 40; margin: 0; }
+    .brief-status-row { padding: 8px 14px; border: 1px solid var(--line); border-radius: var(--radius-md);
+                         background: var(--white); box-shadow: var(--shadow-sm); }
+  }
 
   .brief-badge { display: inline-flex; align-items: center; gap: 5px; flex-shrink: 0;
                  padding: 4px 10px; border-radius: var(--radius-pill); background: var(--accent-soft);

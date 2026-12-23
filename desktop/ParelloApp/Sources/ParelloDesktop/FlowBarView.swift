@@ -37,7 +37,8 @@ struct FlowBarView: View {
     var recordingPaused = false
     let actions: FlowBarActions
 
-    @Environment(\.accessibilityReduceMotion) private var reduceMotion
+    /// The tip of the button under the pointer.
+    @State var hoveredTip: String?
 
     private var isRewriteActive: Bool { rewriteState != .idle }
     private var vertical: Bool { edge.isVertical }
@@ -62,7 +63,6 @@ struct FlowBarView: View {
             } else {
                 bar
                     .padding(edgePadding)
-                    .transition(reduceMotion ? .identity : .opacity.combined(with: .scale(scale: 0.96)))
             }
         }
         .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: alignment)
@@ -84,7 +84,7 @@ struct FlowBarView: View {
         .accessibilityAction(named: Text("Move to top edge")) { actions.moveToEdge(.top) }
         .accessibilityAction(named: Text("Move to left edge")) { actions.moveToEdge(.left) }
         .accessibilityAction(named: Text("Move to right edge")) { actions.moveToEdge(.right) }
-        .animation(reduceMotion ? nil : .easeOut(duration: 0.2), value: scene)
+        // No animation between scenes: the panel changes size at once, so animated content would slide across it.
     }
 
     /// Keeps the bar the same gap from the screen edge as the panel frame calculator expects.
@@ -126,7 +126,7 @@ struct FlowBarView: View {
 
     private var tipText: String? {
         switch scene {
-        case .controls(let tip): return tip
+        case .controls: return hoveredTip
         case .recording: return recordingReminder ? RecordingIndicator.reminderLabel : nil
         case .suggestion: return vertical ? RecordingIndicator.suggestionLabel : nil
         case .error(let message, _): return vertical ? message : nil
@@ -228,14 +228,14 @@ struct FlowBarView: View {
         switch scene {
         case .hidden, .resting:
             EmptyView()
-        case .controls:
-            smallButton(label: "Start dictation", action: actions.dictate) {
+        case .controls(let tip):
+            optionButton(label: "Start dictation", tip: tip, action: actions.dictate) {
                 Image(systemName: "mic").font(.system(size: 12, weight: .semibold))
             }
-            smallButton(label: "Record a meeting", action: actions.recordMeeting) {
+            optionButton(label: "Record a meeting", tip: "Record a meeting", action: actions.recordMeeting) {
                 Circle().fill(FlowBarPalette.record).frame(width: 9, height: 9)
             }
-            smallButton(label: "Open Parello", action: actions.openWorkspace) {
+            optionButton(label: "Open Parello", tip: "Open Parello", action: actions.openWorkspace) {
                 Image(nsImage: NSApp.applicationIconImage).resizable().frame(width: 17, height: 17)
             }
         case .listening(let label, let canFinish):
@@ -359,6 +359,22 @@ struct FlowBarView: View {
     }
 
     // MARK: Buttons
+
+    /// One of the three buttons of the open bar. Its tip shows only while the pointer is on it.
+    private func optionButton<Label: View>(
+        label: String, tip: String, action: @escaping () -> Void, @ViewBuilder content: () -> Label
+    ) -> some View {
+        smallButton(label: label, action: action, content: content)
+            .help("") // the tip replaces the system one
+            // Reaches halfway to the next button, so the tip does not blink between them.
+            .padding(4)
+            .contentShape(Rectangle())
+            .onHover { inside in
+                if inside { hoveredTip = tip } else if hoveredTip == tip { hoveredTip = nil }
+            }
+            .onDisappear { hoveredTip = nil }
+            .padding(-4)
+    }
 
     private func smallButton<Label: View>(
         label: String, prominent: Bool = false, action: @escaping () -> Void, @ViewBuilder content: () -> Label

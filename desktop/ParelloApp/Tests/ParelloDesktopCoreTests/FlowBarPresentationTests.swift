@@ -192,6 +192,16 @@ final class MeetingSuggestionSceneTests: XCTestCase {
         XCTAssertEqual(FlowBarRecovery.copyText.label, "Copy text")
     }
 
+    func testTheRestingBarIsInsideTheAreaThatKeepsTheOpenBarOpen() {
+        for edge in FlowBarEdge.allCases {
+            let resting = FlowBarLayout.windowSize(for: .resting, edge: edge)
+            let hover = FlowBarLayout.hoverSize(edge: edge)
+            let panel = FlowBarLayout.windowSize(for: .controls(tip: ""), edge: edge)
+            XCTAssertTrue(hover.width >= resting.width && hover.height >= resting.height)
+            XCTAssertTrue(hover.width <= panel.width && hover.height <= panel.height)
+        }
+    }
+
     func testSuggestionHasAPanelSize() {
         XCTAssertGreaterThan(FlowBarLayout.windowSize(for: .suggestion, edge: .bottom).width, 300)
         XCTAssertGreaterThan(FlowBarLayout.windowSize(for: .suggestion, edge: .left).height, 100)

@@ -138,7 +138,7 @@ public enum FlowBarRecovery: Equatable, Sendable {
 public enum FlowBarScene: Equatable, Sendable {
     case hidden
     case resting
-    /// Hover or focus: the tip above Dictate, Record a meeting and Open Parello.
+    /// Hover or focus: Dictate, Record a meeting and Open Parello. `tip` names the first one.
     case controls(tip: String)
     case listening(label: String, canFinish: Bool)
     case working(label: String, canCancel: Bool)
@@ -209,6 +209,12 @@ public enum FlowBarPresentation {
 
 /// Panel sizes per scene. The content hugs the screen edge inside the panel.
 public enum FlowBarLayout {
+    /// Where the pointer keeps the open bar open: the three buttons and a small margin, up to the screen edge.
+    /// The panel itself is larger, because it leaves room for the tip.
+    public static func hoverSize(edge: FlowBarEdge) -> CGSize {
+        edge.isVertical ? CGSize(width: 68, height: 118) : CGSize(width: 122, height: 54)
+    }
+
     public static func windowSize(for scene: FlowBarScene, edge: FlowBarEdge, reminder: Bool = false, quiet: Bool = false) -> CGSize {
         // The quiet warning is a tip with a button, taller than the reminder.
         if quiet, case .recording = scene { return edge.isVertical ? CGSize(width: 350, height: 120) : CGSize(width: 290, height: 106) }

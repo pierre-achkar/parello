@@ -15,6 +15,7 @@ final class FlowBarPanel {
     private var announcedSuggestion = false
     private var announcedQuiet = false
     private var isHovered = false
+    private var hoverTask: Task<Void, Never>?
     private var isAccessibilityExpanded = false
     private var isDragging = false
     private var dragScreen: NSScreen?
@@ -268,6 +269,37 @@ final class FlowBarPanel {
 
     // MARK: Actions
 
+    /// Follows the pointer itself from the first contact on. The panel changes size as the bar opens, and the
+    /// enter and leave events of a view that resizes under the pointer come late, twice or not at all.
+    private func pointerEntered() {
+        guard hoverTask == nil else { return }
+        hoverTask = Task { [weak self] in
+            var ticksOutside = 0
+            while true {
+                try? await Task.sleep(nanoseconds: 80_000_000)
+                guard let self else { return }
+                if isDragging { continue }
+                if pointerIsOnBar {
+                    ticksOutside = 0
+                    setHovered(true) // after a moment, so a pointer that only passes by does not open it
+                } else {
+                    ticksOutside += 1
+                    if !isHovered || ticksOutside >= 4 { break } // about 0.3 s to come back
+                }
+            }
+            self?.hoverTask = nil
+            self?.setHovered(false)
+        }
+    }
+
+    private var pointerIsOnBar: Bool {
+        let mouse = NSEvent.mouseLocation
+        guard isHovered, let screen = currentScreen else { return panel.frame.contains(mouse) }
+        return FlowBarGeometry.frame(for: placement, size: FlowBarLayout.hoverSize(edge: placement.edge), in: screen.visibleFrame)
+            .insetBy(dx: -FlowBarGeometry.inset - 1, dy: -FlowBarGeometry.inset - 1) // up to the very edge of the screen
+            .contains(mouse)
+    }
+
     private func setHovered(_ hovering: Bool) {
         guard isHovered != hovering else { return }
         isHovered = hovering
@@ -294,7 +326,7 @@ final class FlowBarPanel {
 
     private func actions() -> FlowBarActions {
         FlowBarActions(
-            hover: { [weak self] in self?.setHovered($0) },
+            hover: { [weak self] in if $0 { self?.pointerEntered() } },
             moveToEdge: { [weak self] in self?.setEdge($0) },
             dictate: { [controller] in controller.startFromFlowBar() },
             finish: { [controller] in controller.stopFromFlowBar() },

@@ -53,11 +53,11 @@ public final class DictationController {
     public var selectedRewriteState: SelectedRewriteState { selectedRewriteCoordinator.state }
     public var hasLastText: Bool { lastText != nil }
     public var appearanceMode: AppearanceMode { appearancePreferences.mode }
-    /// Shown in the Flow Bar hint, for example "Hold fn to dictate".
+    /// The Flow Bar tip on the microphone, for example "Dictate, or hold fn".
     public var dictationHint: String {
         shortcuts.isRunning
-            ? "Hold \(shortcuts.bindingSnapshot.label) to dictate"
-            : "Click the microphone to dictate"
+            ? "Dictate, or hold \(shortcuts.bindingSnapshot.label)"
+            : "Dictate"
     }
 
     private let shortcuts: ShortcutMonitor

@@ -806,8 +806,7 @@ test("Transcribe has one language for recordings and files, apart from dictation
   await expect.poll(() => [saved.language, saved.live_language]).toEqual(["de", "de"]);
 
   await page.getByRole("button", { name: "Dictation", exact: true }).click();
-  const dictation = page.getByRole("region", { name: "Dictation settings" });
-  const language = dictation.getByRole("combobox", { name: "Language", exact: true });
+  const language = page.getByRole("combobox", { name: "Language", exact: true });
   await expect(language).toHaveValue("auto");
   await language.selectOption("en");
   await expect(language).toHaveValue("en");
@@ -1555,4 +1554,18 @@ test("clicking the parrot starts a sound and the parrot is not a tab stop", asyn
   await parrot.click();
   expect(await page.evaluate(() => (window as unknown as { parrotVoices: number }).parrotVoices)).toBeGreaterThan(0);
   expect(await parrot.evaluate((mark) => (mark as HTMLElement).tabIndex)).toBe(-1);
+});
+
+test("a select shows its focus ring for the keyboard, not under the list the mouse opens", async ({ page }) => {
+  await installFixtures(page, 1, { speechReady: () => true });
+  await page.goto("/?view=transcribe");
+  const select = page.getByRole("combobox", { name: "Audio source" });
+  const ring = () => select.evaluate((el) => { const css = getComputedStyle(el); return [css.outlineStyle, css.boxShadow]; });
+  await select.dispatchEvent("pointerdown");
+  await select.focus();
+  await expect.poll(ring).toEqual(["none", "none"]);
+  await page.keyboard.press("Tab");
+  await page.keyboard.press("Shift+Tab");
+  await expect(select).toBeFocused();
+  await expect.poll(async () => (await ring())[0]).toBe("solid");
 });

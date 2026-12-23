@@ -9,6 +9,8 @@
   button { font-family: inherit; }
   /* Without a ring of its own, a control gets this one instead of the blue of the web view. */
   :where(a, button, select, summary, input[type="checkbox"]):where(:focus-visible) { outline: 2px solid var(--focus); outline-offset: 2px; }
+  /* Set in main.tsx. Any select, whichever rule gave it a ring. */
+  :root[data-pointer] select:focus { outline: none !important; border-color: var(--line) !important; box-shadow: none !important; }
 
   /* ---- app shell (sidebar) ------------------------------------------------ */
   .shell { display: flex; align-items: stretch; min-height: 100vh; background: var(--flow-window); }

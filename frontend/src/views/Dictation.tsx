@@ -85,17 +85,20 @@ export function Dictation({
           <h1>Dictation</h1>
           <p className="list-lede">Speak into any app. Audio is never kept.</p>
         </div>
-        <div className="dc-status" role="status">
-          <span className={`list-dot ${ready ? "is-ok" : "is-warn"}`} aria-hidden="true" />
-          <span>{status}</span>
-          {keycaps && (
-            <>
-              <span className="dc-status__sep" />
-              <span>Hold {keycaps} to dictate</span>
-            </>
-          )}
-        </div>
+        <label className="tr-option" title="Used for dictation">
+          <span>Language</span>
+          <select value={language ?? ""}
+            disabled={language === null || !supported.length || savingLanguage}
+            onChange={(event) => void saveLanguage(event.currentTarget.value)}>
+            {language === null && <option value="">Unavailable</option>}
+            <option value="auto">Detect automatically</option>
+            {language && language !== "auto" && !supported.some(({ code }) => code === language)
+              && <option value={language}>{language}</option>}
+            {supported.map(({ code, label }) => <option key={code} value={code}>{label}</option>)}
+          </select>
+        </label>
       </div>
+      {languageError && <p className="list-caption is-error" role="alert">{languageError}</p>}
 
       {problem && (
         <Alert tone="warn" title={problem} actions={status === "Permission needed" ? (
@@ -113,30 +116,18 @@ export function Dictation({
 
       <section className="tool-card dc-settings" aria-label="Dictation settings">
         <div className="dc-set">
-          <span className="dc-set__label">Shortcut</span>
+          <div className="dc-set__label">
+            <span>Shortcut</span>
+            <span className="dc-status" role="status">
+              <span className={`list-dot ${ready ? "is-ok" : "is-warn"}`} aria-hidden="true" />{status}
+            </span>
+          </div>
           <div className="dc-set__val">
             {keycaps ?? <span>Not available</span>}
             <button type="button" className="list-btn is-plain" aria-label="Change dictation shortcut"
               onClick={(event) => { event.currentTarget.focus(); onChangeShortcut(); }}>Change</button>
           </div>
           <span className="dc-set__sub">Hold to talk · double-press for hands-free</span>
-        </div>
-        <div className="dc-set">
-          <label className="dc-set__label" htmlFor="dictation-language">Language</label>
-          <div className="dc-set__val">
-            <select id="dictation-language" value={language ?? ""}
-              disabled={language === null || !supported.length || savingLanguage}
-              onChange={(event) => void saveLanguage(event.currentTarget.value)}>
-              {language === null && <option value="">Unavailable</option>}
-              <option value="auto">Detect automatically</option>
-              {language && language !== "auto" && !supported.some(({ code }) => code === language)
-                && <option value={language}>{language}</option>}
-              {supported.map(({ code, label }) => <option key={code} value={code}>{label}</option>)}
-            </select>
-          </div>
-          {languageError
-            ? <span className="dc-set__sub is-error" role="alert">{languageError}</span>
-            : <span className="dc-set__sub">Or let Parello detect it</span>}
         </div>
         <div className="dc-set">
           <span className="dc-set__label">Cleanup</span>

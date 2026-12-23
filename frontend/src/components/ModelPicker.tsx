@@ -179,14 +179,14 @@ export function ModelPicker({ onRetryCapabilities, onPreferencesChanged, onSpeec
             )}
           </div>
           {speech?.runtime_available && !speech.ready && !active && (
-            <Button variant="secondary" disabled={busy || saving} onClick={() => void save(async () => {
+            <button type="button" className="list-btn" disabled={busy || saving} onClick={() => void save(async () => {
               const operation = await api.downloadModel("dictation");
               onSpeechPreparationChanged?.();
               setOverview((current) => current && { ...current, operation });
               if (!isPreparationBusy(operation)) await load();
             }, "The download could not start.")}>
               {failed || op.phase === "cancelled" ? "Retry download" : "Download"}
-            </Button>
+            </button>
           )}
           {active && (
             <div className="list-sub" role="status" style={{ flexBasis: "100%" }}>
@@ -213,31 +213,18 @@ export function ModelPicker({ onRetryCapabilities, onPreferencesChanged, onSpeec
           </div>
         </div>}
         {local &&<div className="list-row" style={{ flexWrap: "wrap" }}>
-          {/* Offline adds a pill, so the controls go on their own line. */}
-          <div className="list-grow" style={offline ? { flexBasis: "100%" } : undefined}>
+          {/* The controls go on their own line, so a long model name has room. */}
+          <div className="list-grow" style={{ flexBasis: "100%" }}>
             <label className="list-title" htmlFor="model-local_ai">Local AI model{offline && ` · ${localName}`}</label>
             <div className="list-sub">Used for text polishing, Rewrites and briefs. Runs in Ollama on this Mac.</div>
             <div className="list-sub" role="status">{local.ready ? testResult || "Ready in Ollama"
               : offline ? "Ollama isn’t running right now."
               : local.model_status === "missing" ? `Not installed in Ollama. In Terminal run: ollama pull ${local.effective.model}`
               : local.status_error || "Managed in Ollama; Parello never downloads it."}</div>
-            <div className="list-sub" style={{ display: "flex", alignItems: "center", gap: 8, marginTop: 6 }}>
-              <label htmlFor="cleanup-mode">Dictation cleanup</label>
-              <select id="cleanup-mode" disabled={saving} value={mode} onChange={(event) => {
-                const cleanup_mode = event.currentTarget.value as CleanupMode;
-                void save(async () => {
-                  onPreferencesChanged?.(await api.updateDictationPreferences({ cleanup_mode }));
-                  await load();
-                }, "Cleanup could not be changed.");
-              }}>
-                <option value="off">Off</option><option value="minimal">Minimal</option><option value="polished">Polished</option>
-              </select>
-            </div>
-            <div className="list-sub">{CLEANUP_HINTS[mode]}</div>
           </div>
           {offline && <span className="pill pill--warn">Offline</span>}
           {/* Remount on open/close: WebKit keeps "Add model…" selected internally, so a second pick fires no change. */}
-          <select key={String(adding)} id="model-local_ai" disabled={saving} value={local.selected?.model ?? ""}
+          <select key={String(adding)} id="model-local_ai" style={{ flex: 1, maxWidth: "none" }} disabled={saving} value={local.selected?.model ?? ""}
             onChange={(event) => {
               const value = event.currentTarget.value;
               if (value === ADD) setAdding(true);
@@ -251,13 +238,28 @@ export function ModelPicker({ onRetryCapabilities, onPreferencesChanged, onSpeec
             <option value={ADD}>Add model…</option>
           </select>
           {local.ready
-            ? <Button variant="secondary" disabled={testing} onClick={() => void testLocal()}>
+            ? <button type="button" className="list-btn" disabled={testing} onClick={() => void testLocal()}>
                 {testing && <span className="spin" />}{testing ? "Testing…" : "Test"}
-              </Button>
+              </button>
             : offline
             ? <button type="button" className="fb-btn" style={{ color: "var(--flow-accent-text)" }} disabled={testing}
                 onClick={() => void lookAgain()}>{testing ? "Testing…" : "Test again"}</button>
             : <button type="button" className="list-btn is-plain" onClick={() => void load()}>Check Again</button>}
+        </div>}
+        {local && <div className="list-row">
+          <div className="list-grow">
+            <label className="list-title" htmlFor="cleanup-mode">Dictation cleanup</label>
+            <div className="list-sub">{CLEANUP_HINTS[mode]}</div>
+          </div>
+          <select id="cleanup-mode" disabled={saving} value={mode} onChange={(event) => {
+            const cleanup_mode = event.currentTarget.value as CleanupMode;
+            void save(async () => {
+              onPreferencesChanged?.(await api.updateDictationPreferences({ cleanup_mode }));
+              await load();
+            }, "Cleanup could not be changed.");
+          }}>
+            <option value="off">Off</option><option value="minimal">Minimal</option><option value="polished">Polished</option>
+          </select>
         </div>}
       </div>
       {adding && <AddOllamaModel open onClose={() => setAdding(false)} onInstalled={() => {

@@ -12,6 +12,11 @@ import "./styles/onboarding.css";
 addEventListener("pointerdown", () => { document.documentElement.dataset.pointer = ""; }, true);
 addEventListener("keydown", () => { delete document.documentElement.dataset.pointer; }, true);
 
+// The web view opens a file that is dropped where nothing takes it, which would replace the app and end a recording.
+for (const type of ["dragover", "drop"] as const) {
+  addEventListener(type, (event) => { if (event.dataTransfer?.types.includes("Files")) event.preventDefault(); });
+}
+
 createRoot(document.getElementById("root")!).render(
   <StrictMode>
     <App />

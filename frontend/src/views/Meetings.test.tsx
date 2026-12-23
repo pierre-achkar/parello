@@ -22,7 +22,7 @@ it("keeps the page and its history while the live card records", () => {
     onOpenJob={vi.fn()} onRefreshJobs={async () => []} onRetryJobs={vi.fn()} onOpenSettings={vi.fn()} onOpenSystemSettings={vi.fn()}
   />);
 
-  expect(view.container.querySelector(".tnew__card .rec-live")).toBeTruthy();
+  expect(view.container.querySelector(".rec-live")).toBeTruthy();
   expect(screen.getByText("Saved words.")).toBeTruthy();
   expect(screen.getByRole("heading", { name: "Transcribe" })).toBeTruthy();
   expect(screen.getByRole("heading", { name: "History" })).toBeTruthy();

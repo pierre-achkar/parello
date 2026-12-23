@@ -935,16 +935,19 @@ test("live transcript stays readable during catch-up and supports bounded scroll
 
   await expect(liveStatus).toContainText("Catching up · 4.3 s behind");
   const lines = page.locator(".rec-live__text p");
-  await expect(lines).toHaveText(["Sentence 247.", "Sentence 248.", "Sentence 249."]);
-  await page.getByRole("button", { name: "Show earlier transcript" }).click();
   await expect(lines).toHaveCount(100);
   await expect(page.getByText("Sentence 249.")).toBeInViewport();
   await page.getByRole("button", { name: "Show earlier transcript" }).click();
   await expect(lines).toHaveCount(200);
-  // Scrolling to the end used to remove the button that leads back.
-  await page.getByRole("region", { name: "Live transcript" }).evaluate((box) => { box.scrollTop = box.scrollHeight; });
   await page.getByRole("button", { name: "Return to live" }).click();
-  await expect(lines).toHaveText(["Sentence 247.", "Sentence 248.", "Sentence 249."]);
+  await expect(lines).toHaveCount(100);
+  await expect(page.getByText("Sentence 249.")).toBeInViewport();
+  // A dropped file must not open in place of the app and end the recording.
+  expect(await page.locator(".rec-live").evaluate((card) => ["dragover", "drop"].map((type) => {
+    const data = new DataTransfer();
+    data.items.add(new File(["x"], "a.wav"));
+    return card.dispatchEvent(new DragEvent(type, { bubbles: true, cancelable: true, dataTransfer: data }));
+  }))).toEqual([false, false]);
 
   await page.getByRole("button", { name: "Pause", exact: true }).click();
   await expect(page.locator(".rec-live__state")).toHaveText("Paused");

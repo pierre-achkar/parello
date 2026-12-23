@@ -100,8 +100,6 @@ export function LivePanel({ live, speakerish, onStop, onPause, onResume, variant
   const [now, setNow] = useState(Date.now());
   const [windowRange, setWindowRange] = useState({ start: 0, end: INITIAL_WINDOW_SIZE });
   const [followingLive, setFollowingLive] = useState(true);
-  // The card shows three lines until the user asks for the earlier ones.
-  const [expanded, setExpanded] = useState(false);
   const followingLiveRef = useRef(true);
   const bodyRef = useRef<HTMLDivElement | null>(null);
   const scrollRestore = useRef<{ height: number; top: number } | null>(null);
@@ -141,7 +139,7 @@ export function LivePanel({ live, speakerish, onStop, onPause, onResume, variant
     } else if (followingLiveRef.current) {
       body.scrollTop = body.scrollHeight;
     }
-  }, [windowRange.start, windowRange.end, live.segmentRevision, bubbles.length, expanded]);
+  }, [windowRange.start, windowRange.end, live.segmentRevision, bubbles.length, followingLive]);
 
   const elapsed = elapsedSeconds(live, now);
 
@@ -220,46 +218,46 @@ export function LivePanel({ live, speakerish, onStop, onPause, onResume, variant
   );
 
   if (variant === "page") {
-    const lines = expanded ? visibleBubbles : visibleBubbles.slice(-3);
-    const text = lines.map((bubble, index) => (
-      <p key={bubble.id} className={index === lines.length - 1 ? "is-current" : undefined}>{bubble.text}</p>
-    ));
     const loudness = Math.min(1, Math.max(0, ...Object.values(live.levels)) * 4);
     return (
-      <div className={`rec-live${paused ? " is-paused" : ""}`}>
+      <section aria-label="Live recording" className={`rec-live${paused ? " is-paused" : ""}`}>
         <div className="rec-live__top">
           <span className="rec-live__dot" aria-hidden="true" />
           <span className="rec-live__state">
             {live.stopping ? "Saving the recording…" : paused ? "Paused" : live.ready ? "Recording" : "Starting…"}
           </span>
+          <div className="rec-live__meter" aria-hidden="true">
+            {METER.map((height, index) => (
+              <i key={index} style={{ transform: `scaleY(${Math.max(0.08, loudness * height)})` }} />
+            ))}
+          </div>
           <span className="rec-live__time">{fmtDur(elapsed).padStart(5, "0")}</span>
         </div>
         {consent}
-        <div className="rec-live__meter" aria-hidden="true">
-          {METER.map((height, index) => (
-            <i key={index} style={{ transform: `scaleY(${Math.max(0.08, loudness * height)})` }} />
-          ))}
-        </div>
-        {expanded ? (
-          <div className="rec-live__text is-full" ref={bodyRef} onScroll={onTranscriptScroll}
-               role="region" aria-label="Live transcript" tabIndex={0}>
+        <div className="rec-live__main">
+          <div className="rec-live__text" ref={bodyRef} onScroll={onTranscriptScroll}
+               role="log" aria-label="Live transcript" tabIndex={0}>
             {older}
-            {text}
+            {visibleBubbles.map((bubble) => (
+              <p key={bubble.id} className={bubble.provisional ? "is-draft" : undefined}>{bubble.text}</p>
+            ))}
           </div>
-        ) : <div className="rec-live__text" aria-live="polite">{text}</div>}
-        {/* Outside the scroller: scrolling to the end must not move or remove it. */}
-        {(expanded || bubbles.length > 3 || windowRange.start > 0) && (
-          <button className="rec-live__more" type="button"
-                  onClick={() => { if (expanded) returnToLive(); setExpanded(!expanded); }}>
-            {expanded ? "Return to live" : "Show earlier transcript"}
-          </button>
-        )}
-        <div className="rec-live__note" role="status">
-          {live.notice || (live.stopping ? null : catchingUp ?? (live.transcriptionReady ? null : "Starting live transcription…"))}
+          {!followingLive && (
+            <button className="rec-live__back" type="button"
+                    onClick={() => { bodyRef.current?.focus({ preventScroll: true }); returnToLive(); }}>
+              <span aria-hidden="true">↓</span> Return to live
+            </button>
+          )}
         </div>
-        <div className="rec-live__btns">{buttons}</div>
+        <div className="rec-live__foot">
+          <span className="rec-live__source">{Object.values(live.sourceLabels).join(" + ")}</span>
+          <div className="rec-live__note" role="status">
+            {live.notice || (live.stopping ? null : catchingUp ?? (live.transcriptionReady ? null : "Starting live transcription…"))}
+          </div>
+          <div className="rec-live__btns">{buttons}</div>
+        </div>
         {quietSlot}
-      </div>
+      </section>
     );
   }
 

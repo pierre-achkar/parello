@@ -78,13 +78,15 @@ it("names a file it cannot transcribe until the next valid one", async () => {
   expect(screen.queryByRole("alert")).toBeNull();
 });
 
-it("hides a rejected file while recording", () => {
-  const { rerender } = render(<MeetingActions {...props} />);
-  pick("Q4 plan.pages");
-  rerender(<MeetingActions {...props} recording />);
-  expect(zone().textContent).toBe("Stop the recording to add a file");
-  expect(zone().className).not.toContain("is-invalid");
-  expect(screen.queryByRole("alert")).toBeNull();
+it("keeps a drop it cannot use from replacing the page, and uploads nothing", () => {
+  render(<MeetingActions {...props} caps={{ ...caps, asr_cached: false }} />);
+  // A disabled button gets no drag events, and the web view would then open the dropped file.
+  expect(zone().disabled).toBe(false);
+  expect(zone().getAttribute("aria-disabled")).toBe("true");
+  const drop = createEvent.drop(zone(), { dataTransfer: { files: [file("a.wav")] } });
+  fireEvent(zone(), drop);
+  expect(drop.defaultPrevented).toBe(true);
+  expect(api.upload).not.toHaveBeenCalled();
 });
 
 it("uploads the good files when one of several is bad", async () => {
@@ -95,21 +97,15 @@ it("uploads the good files when one of several is bad", async () => {
   expect(zone().textContent).toContain("“notes.pages” can’t be transcribed");
 });
 
-it("keeps a drop during a recording from replacing the page, and uploads nothing", () => {
-  render(<MeetingActions {...props} recording liveCard={<p>live card</p>} recordingSources={["system"]} />);
+it("shows only the running recording, then both cards again", () => {
+  const { rerender } = render(<MeetingActions {...props} recording liveCard={<p>live card</p>} />);
   expect(screen.getByText("live card")).toBeTruthy();
   expect(screen.queryByRole("button", { name: "Start recording" })).toBeNull();
-  // A disabled button gets no drag events, and the web view would then open the dropped file.
-  expect(zone().disabled).toBe(false);
-  expect(zone().getAttribute("aria-disabled")).toBe("true");
-  const over = createEvent.dragOver(zone());
-  fireEvent(zone(), over);
-  const drop = createEvent.drop(zone(), { dataTransfer: { files: [file("a.wav")] } });
-  fireEvent(zone(), drop);
-  expect([over.defaultPrevented, drop.defaultPrevented]).toEqual([true, true]);
-  expect(api.upload).not.toHaveBeenCalled();
-  expect(select("Audio source").value).toBe("system");
-  expect(select("Audio source").disabled).toBe(true);
+  expect(screen.queryByRole("heading", { name: "Import audio" })).toBeNull();
+  expect(screen.queryByLabelText("Audio source")).toBeNull();
+  rerender(<MeetingActions {...props} />);
+  expect(screen.getByRole("button", { name: "Start recording" })).toBeTruthy();
+  expect(screen.getByRole("heading", { name: "Import audio" })).toBeTruthy();
 });
 
 it("points to Settings when a model is not ready", async () => {

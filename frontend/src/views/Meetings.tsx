@@ -48,7 +48,6 @@ export function Meetings({
             <LivePanel live={live} onStop={onStop} onPause={onPause} onResume={onResume} variant="page"
               reminder={reminder} onDismissReminder={onDismissReminder} quiet={quiet} onKeep={onKeep} />
           )}
-          recordingSources={Object.keys(live.sourceLabels)}
           microphoneDenied={microphoneDenied}
           notice={recordingNotice}
           onRecord={onRecord}

@@ -11,10 +11,8 @@ interface Props {
   settings: Settings | null;
   jobs?: Job[];
   recording: boolean;
-  /** The running recording, in place of the Start button. */
+  /** The running recording, in place of the two cards. */
   liveCard?: ReactNode;
-  /** What the running recording listens to; it can also have been started from the Flow Bar. */
-  recordingSources?: string[];
   microphoneDenied?: boolean;
   notice?: string | null;
   onRecord: (sources: MeetingAudioSource[]) => void;
@@ -32,7 +30,7 @@ const SOURCE_OPTIONS: Record<string, MeetingAudioSource[]> = {
 };
 
 export function MeetingActions({
-  caps, settings, jobs, recording, liveCard, recordingSources = [], microphoneDenied = false, notice,
+  caps, settings, jobs, recording, liveCard, microphoneDenied = false, notice,
   onRecord, onUploaded, onOpenSettings, onOpenSystemSettings,
   onSettingsChange,
 }: Props) {
@@ -58,10 +56,7 @@ export function MeetingActions({
   const liveBlocked = !!blocked || liveNeedsPreparation;
   const uploadBlocked = !!blocked || recording || uploading || savingLanguage || finalNeedsPreparation;
   const captureSources = SOURCE_OPTIONS[source];
-  const shownSource = !recording || !recordingSources.length ? source
-    : recordingSources.length > 1 ? "both" : recordingSources[0];
-  // Not next to "Stop the recording to add a file".
-  const rejected = recording ? [] : badFiles;
+  const rejected = badFiles;
   const micBlocked = microphoneDenied && captureSources.includes("microphone");
 
   const recent = settings?.recent_languages ?? [];
@@ -156,13 +151,13 @@ export function MeetingActions({
                         onChange={(code) => void saveLanguage({ live_language: code, language: code })} />
       </div>
       {languageNotice && <p className="meeting-actions__status is-error" role="alert">{languageNotice}</p>}
-      <div className="tnew__cards">
+      {recording ? liveCard : <div className="tnew__cards">
         <section className="tnew__card" aria-labelledby="tnew-record">
           <div>
             <h3 id="tnew-record">Live Recording</h3>
             <p>Live text, then a final transcript.</p>
           </div>
-          {recording ? liveCard : micBlocked && !micAlertClosed ? (
+          {micBlocked && !micAlertClosed ? (
             <Alert tone="error" title="Parello can’t hear you" actions={<>
               <button className="fb-btn" type="button" onClick={() => setMicAlertClosed(true)}>Not now</button>
               <button className="fb-btn is-primary" type="button" onClick={onOpenSystemSettings}>Open System Settings</button>
@@ -177,7 +172,7 @@ export function MeetingActions({
           )}
           <label className="tr-option tnew__source">
             <span>Record from</span>
-            <select aria-label="Audio source" value={shownSource} disabled={recording}
+            <select aria-label="Audio source" value={source}
                     onChange={(event) => { setSource(event.currentTarget.value); setMicAlertClosed(false); }}>
               <option value="microphone">Microphone</option>
               <option value="system">System audio</option>
@@ -197,9 +192,8 @@ export function MeetingActions({
                   onClick={() => { if (!uploadBlocked) picker.current?.click(); }}>
             <svg aria-hidden="true" width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.8" strokeLinecap="round" strokeLinejoin="round"><path d="M12 16V4" /><path d="m7 9 5-5 5 5" /><path d="M5 20h14" /></svg>
             <span>
-              {recording ? "Stop the recording to add a file"
-                : rejected.length ? `“${rejected[0]}”${rejected.length > 1 ? ` and ${rejected.length - 1} more` : ""} can’t be transcribed. Click to try another file`
-                  : "Click to upload or drop a file here"}
+              {rejected.length ? `“${rejected[0]}”${rejected.length > 1 ? ` and ${rejected.length - 1} more` : ""} can’t be transcribed. Click to try another file`
+                : "Click to upload or drop a file here"}
             </span>
           </button>
           {rejected.length > 0 && (
@@ -209,7 +203,7 @@ export function MeetingActions({
             </div>
           )}
         </section>
-      </div>
+      </div>}
       <input
         ref={picker}
         className="meeting-actions__picker"

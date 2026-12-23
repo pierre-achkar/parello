@@ -257,39 +257,39 @@ input.is-invalid, .is-invalid input { border-color: var(--danger) !important; bo
 .rw-check { color: var(--flow-accent-text); flex: none; }
 #transform-prompt[readonly] { background: var(--flow-group); color: var(--muted); }
 /* ---- Transcribe: live recording ---- */
-.rec-live { display: flex; flex-direction: column; gap: 12px; padding: 14px; border-radius: 12px; background: var(--white); border: 1px solid color-mix(in srgb, var(--danger) 30%, var(--line-soft)); }
-.rec-live__top { display: flex; align-items: center; gap: 8px; font-size: 13px; font-weight: 600; color: var(--ink); }
-.rec-live__dot { width: 10px; height: 10px; border-radius: 50%; background: #e5243b; box-shadow: 0 0 0 4px rgba(229, 36, 59, .18); animation: pulse 1.4s infinite; }
+.rec-live { display: flex; flex-direction: column; border-radius: var(--radius-md); background: var(--flow-group); border: 1px solid color-mix(in srgb, var(--danger) 30%, var(--line-soft)); }
+.rec-live__top { display: flex; align-items: center; gap: 14px; padding: 14px 20px; color: var(--ink); font-size: 13.5px; font-weight: 600; }
+.rec-live__state { min-width: 74px; }
+.rec-live__dot { flex: none; width: 10px; height: 10px; border-radius: 50%; background: #e5243b; box-shadow: 0 0 0 4px rgba(229, 36, 59, .18); animation: pulse 1.4s infinite; }
 .rec-live__time { margin-left: auto; font-variant-numeric: tabular-nums; font-size: 18px; font-weight: 600; letter-spacing: -.01em; }
-.rec-live__meter { display: flex; align-items: center; gap: 3px; height: 28px; }
+.rec-live__meter { display: flex; flex: 0 1 200px; align-items: center; gap: 3px; height: 20px; }
 .rec-live__meter i { flex: 1; height: 100%; border-radius: 2px; background: var(--accent); opacity: .75; transform-origin: center; transition: transform .1s linear; }
 .rec-live.is-paused { border-color: var(--line-soft); }
 .rec-live.is-paused .rec-live__dot { background: var(--muted-2); box-shadow: none; animation: none; }
 .rec-live.is-paused .rec-live__meter i { opacity: .25; }
-.rec-live__text { min-height: 66px; padding: 10px 12px; border-radius: 8px; background: var(--flow-window); font-size: 13px; line-height: 1.5; color: var(--muted); }
-.rec-live__text p { margin: 0; }
-.rec-live__text p.is-current { color: var(--ink); }
-.rec-live__text:empty::before, .rec-live__text:not(:has(p))::before { content: "Listening…"; color: var(--muted-2); font-style: italic; }
+.rec-live .live-reminder { margin: 0 8px 8px; background: var(--flow-window); }
+.rec-live__main { position: relative; margin: 0 8px; border-radius: 8px; background: var(--flow-window); }
+.rec-live__text { height: clamp(220px, 44vh, 460px); overflow-y: auto; padding: 18px 12px 24px; border-radius: 8px; color: var(--ink); font-size: 15px; line-height: 1.6; }
+.rec-live__text p { max-width: 72ch; margin: 0 0 12px; }
+.rec-live__text p.is-draft { color: var(--muted); }
+.rec-live__text:not(:has(p))::before { content: "Listening…"; color: var(--muted); font-style: italic; }
 .rec-live.is-paused .rec-live__text:not(:has(p))::before { content: "Nothing is being recorded."; }
-/* All the earlier text, scrolling inside the card */
-.rec-live__text.is-full { max-height: 320px; overflow-y: auto; color: var(--ink); }
-.rec-live__text.is-full:focus-visible { outline: 2px solid var(--focus); outline-offset: 2px; }
-.rec-live__text.is-full p + p { margin-top: 6px; }
-.rec-live__more { align-self: flex-start; margin-top: -4px; padding: 0; border: 0; background: none; color: var(--flow-accent-text); font: 600 12.5px/1.5 var(--font); cursor: pointer; }
-.rec-live__more:hover { text-decoration: underline; }
-.rec-live__note { color: var(--muted); font-size: 12px; line-height: 1.45; }
-.rec-live__note:empty { margin-top: -12px; }
-.rec-live .live-reminder { margin: 0; }
+.rec-live__text:focus-visible { outline: 2px solid var(--focus); outline-offset: -2px; }
+:root[data-pointer] .rec-live__text:focus { outline: none; }
+.rec-live__back { position: absolute; left: 50%; bottom: 14px; display: inline-flex; align-items: center; gap: 6px; height: 32px; padding: 0 14px; transform: translateX(-50%);
+  border: 1px solid var(--line); border-radius: 999px; background: var(--white); color: var(--flow-accent-text); font: 600 12.5px var(--font); cursor: pointer; box-shadow: 0 4px 14px rgba(10, 40, 45, .14); }
+.rec-live__back:hover { border-color: var(--accent); }
+.rec-live__foot { display: flex; flex-wrap: wrap; align-items: center; gap: 8px 14px; padding: 12px 20px; color: var(--muted); font-size: 12.5px; }
+.rec-live__note { flex: 1; min-width: 0; line-height: 1.45; }
 .rec-live__btns { display: flex; gap: 8px; }
 .rec-live__btns .list-btn { display: inline-flex; align-items: center; gap: 6px; }
 .rec-stop { display: inline-flex; align-items: center; gap: 7px; margin-left: auto; height: 32px; padding: 0 14px; border: 0; border-radius: 8px; background: #e5243b; color: #fff; font: 600 13px var(--font); cursor: pointer; }
 .rec-stop:hover:not(:disabled) { filter: brightness(1.06); }
 .rec-stop:disabled { opacity: .5; cursor: default; }
-.rec-stop:focus-visible, .rec-live__more:focus-visible { outline: 2px solid var(--focus); outline-offset: 2px; }
+.rec-stop:focus-visible, .rec-live__back:focus-visible { outline: 2px solid var(--focus); outline-offset: 2px; }
 /* The quiet warning floats at the bottom of the window, above where a message appears. */
 .toast-slot { position: fixed; left: 50%; bottom: 76px; z-index: 890; width: max-content; max-width: calc(100vw - 32px); transform: translateX(-50%); }
 @media (min-width: 781px) { body:has(.live-panel) .toast-slot { left: calc((100vw - 404px) / 2); max-width: calc(100vw - 436px); } }
-:where(:root)[data-color-scheme="dark"] .rec-live { background: var(--flow-group); }
 .tprog { display: block; height: 4px; margin-top: 6px; max-width: 320px; border-radius: 99px; background: var(--accent-soft); overflow: hidden; }
 .tprog i { display: block; height: 100%; border-radius: 99px; background: var(--accent); transition: width .25s linear; }
 .tprog.is-unmeasured i { width: 35%; animation: tprog-slide 1.2s ease-in-out infinite alternate; }

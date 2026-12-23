@@ -82,23 +82,31 @@ it("makes clear that speaker labels are added after live recording", () => {
 const sentences = (count: number) => Array.from({ length: count }, (_, index) => segment(index, `Sentence ${index}.`));
 const shown = (container: HTMLElement) => [...container.querySelectorAll(".rec-live__text p")].map((p) => p.textContent);
 
-it("shows only the last three lines on the card, the newest one marked", () => {
-  const { container } = render(<LivePanel live={liveState(sentences(5))} speakerish={false} {...actions} variant="page" />);
-  expect(shown(container)).toEqual(["Sentence 2.", "Sentence 3.", "Sentence 4."]);
-  expect([...container.querySelectorAll("p.is-current")].map((p) => p.textContent)).toEqual(["Sentence 4."]);
+it("shows the running text on the card, with the words still being heard marked", () => {
+  const live = liveState([...sentences(4), segment(4, "Sentence 4", "provisional")]);
+  const { container } = render(<LivePanel live={{ ...live, sourceLabels: { microphone: "Microphone", system: "System audio" } }} {...actions} variant="page" />);
+  expect(shown(container)).toEqual(["Sentence 0.", "Sentence 1.", "Sentence 2.", "Sentence 3.", "Sentence 4"]);
+  expect([...container.querySelectorAll("p.is-draft")].map((p) => p.textContent)).toEqual(["Sentence 4"]);
   expect(container.querySelector(".rec-live__state")?.textContent).toBe("Recording");
+  expect(screen.getByText("Microphone + System audio")).toBeTruthy();
+  expect(screen.queryByRole("button", { name: "Return to live" })).toBeNull();
 });
 
-it("keeps the full earlier text behind Show earlier transcript", () => {
-  const { container } = render(<LivePanel live={liveState(sentences(250))} speakerish={false} {...actions} variant="page" />);
-  fireEvent.click(screen.getByRole("button", { name: "Show earlier transcript" }));
+it("stays where the user scrolled on the card until Return to live", () => {
+  const { container, rerender } = render(<LivePanel live={liveState(sentences(250))} {...actions} variant="page" />);
+  const box = screen.getByRole("log", { name: "Live transcript" });
+  Object.defineProperty(box, "scrollHeight", { configurable: true, value: 12_000 });
+  Object.defineProperty(box, "clientHeight", { configurable: true, value: 400 });
   expect(shown(container)).toHaveLength(100);
-  fireEvent.click(screen.getByRole("button", { name: "Show earlier transcript" }));
-  expect(shown(container)).toHaveLength(200);
-  // Reaching the end by scrolling must not take the button away from under the pointer.
-  fireEvent.scroll(screen.getByRole("region", { name: "Live transcript" }));
+  box.scrollTop = 50;
+  fireEvent.scroll(box);
+  rerender(<LivePanel live={liveState(sentences(251))} {...actions} variant="page" />);
+  expect(box.scrollTop).toBe(50);
   fireEvent.click(screen.getByRole("button", { name: "Return to live" }));
-  expect(shown(container)).toEqual(["Sentence 247.", "Sentence 248.", "Sentence 249."]);
+  expect(box.scrollTop).toBe(12_000);
+  expect(shown(container).at(-1)).toBe("Sentence 250.");
+  expect(document.activeElement).toBe(box);
+  expect(screen.queryByRole("button", { name: "Return to live" })).toBeNull();
 });
 
 it.each(["page", "floating"] as const)("turns Pause into Resume and can still stop while paused (%s)", (variant) => {

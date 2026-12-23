@@ -58,12 +58,7 @@ struct FlowBarView: View {
             } else if isRewriteActive {
                 selectedRewriteContent
                     .frame(maxWidth: .infinity, maxHeight: .infinity)
-                    .background(FlowBarPalette.ink, in: RoundedRectangle(cornerRadius: 20, style: .continuous))
-                    .overlay {
-                        RoundedRectangle(cornerRadius: 20, style: .continuous)
-                            .strokeBorder(FlowBarPalette.border, lineWidth: 1)
-                    }
-                    .shadow(color: .black.opacity(0.26), radius: 12, x: 0, y: 5)
+                    .modifier(FlowBarCard(radius: 14))
             } else {
                 bar
                     .padding(edgePadding)
@@ -94,11 +89,15 @@ struct FlowBarView: View {
 
     /// Keeps the bar the same gap from the screen edge as the panel frame calculator expects.
     private var edgePadding: EdgeInsets {
-        switch edge {
-        case .bottom: EdgeInsets(top: 0, leading: 0, bottom: 6, trailing: 0)
-        case .top: EdgeInsets(top: 6, leading: 0, bottom: 0, trailing: 0)
-        case .left: EdgeInsets(top: 0, leading: 6, bottom: 0, trailing: 0)
-        case .right: EdgeInsets(top: 0, leading: 0, bottom: 0, trailing: 6)
+        // The resting line has its own padding, so there is more to point at.
+        let gap: CGFloat = scene == .resting ? 2 : 8
+        // Room for the shadow beside a message that fills the panel.
+        let side: CGFloat = scene == .resting ? 0 : 10
+        return switch edge {
+        case .bottom: EdgeInsets(top: 0, leading: side, bottom: gap, trailing: side)
+        case .top: EdgeInsets(top: gap, leading: side, bottom: 0, trailing: side)
+        case .left: EdgeInsets(top: 0, leading: gap, bottom: 0, trailing: side)
+        case .right: EdgeInsets(top: 0, leading: side, bottom: 0, trailing: gap)
         }
     }
 
@@ -111,9 +110,8 @@ struct FlowBarView: View {
             EmptyView()
         case .resting:
             Capsule()
-                .fill(FlowBarPalette.ink)
+                .fill(FlowBarPalette.accent.opacity(0.75))
                 .frame(width: vertical ? 8 : 40, height: vertical ? 40 : 8)
-                .overlay(Capsule().strokeBorder(FlowBarPalette.border, lineWidth: 1))
                 .padding(6)
                 .contentShape(Rectangle())
                 .accessibilityElement()
@@ -129,8 +127,8 @@ struct FlowBarView: View {
     private var tipText: String? {
         switch scene {
         case .controls(let tip): return tip
-        case .recording: return recordingReminder ? RecordingIndicator.reminderText : nil
-        case .suggestion: return vertical ? RecordingIndicator.suggestionText : nil
+        case .recording: return recordingReminder ? RecordingIndicator.reminderLabel : nil
+        case .suggestion: return vertical ? RecordingIndicator.suggestionLabel : nil
         case .error(let message, _): return vertical ? message : nil
         case .inserted(let label, let warning?, _): return vertical ? "\(label). \(warning)" : nil
         default: return nil
@@ -152,80 +150,77 @@ struct FlowBarView: View {
         if case .recording = scene, let recordingQuiet {
             quietTip(recordingQuiet)
         } else if let tipText {
-            Text(tipText)
-                .font(.system(size: 13))
-                .foregroundStyle(FlowBarPalette.text)
-                .lineLimit(4)
-                .multilineTextAlignment(.leading)
-                .fixedSize(horizontal: false, vertical: true)
-                .padding(.horizontal, 13)
-                .padding(.vertical, 6)
-                .frame(maxWidth: 230)
-                .background(FlowBarPalette.ink, in: RoundedRectangle(cornerRadius: 15, style: .continuous))
-                .overlay(RoundedRectangle(cornerRadius: 15, style: .continuous).strokeBorder(FlowBarPalette.border, lineWidth: 1))
-                .shadow(color: .black.opacity(0.28), radius: 9, x: 0, y: 5)
+            HStack(spacing: 6) {
+                if case .recording = scene {
+                    Image(systemName: "person.2")
+                        .font(.system(size: 11, weight: .semibold))
+                        .foregroundStyle(FlowBarPalette.accent)
+                        .accessibilityHidden(true)
+                }
+                // As wide as its text; a long problem message wraps at the panel's width.
+                Text(tipText)
+                    .font(.system(size: 12, weight: .medium))
+                    .foregroundStyle(FlowBarPalette.text)
+                    .lineLimit(4)
+                    .multilineTextAlignment(.leading)
+                    .fixedSize(horizontal: false, vertical: true)
+                    .accessibilityLabel(tipText == RecordingIndicator.reminderLabel ? RecordingIndicator.reminderText : tipText)
+            }
+            .padding(.horizontal, 10)
+            .padding(.vertical, 6)
+            .modifier(FlowBarCard(radius: 8))
         }
     }
 
-    /// The no-speech warning: icon, title over the countdown, and "Keep recording", on one row so nothing wraps.
+    /// The no-speech warning: the countdown and "Keep" on one line.
     /// The countdown ticks from a deadline; VoiceOver hears the caption once (announced by the panel), not every second.
     private func quietTip(_ quiet: MeetingQuietWarning) -> some View {
         HStack(spacing: 10) {
-            Image(systemName: "waveform.slash")
-                .font(.system(size: 14, weight: .semibold))
-                .foregroundStyle(FlowBarPalette.warning)
-                .frame(width: 22)
-                .accessibilityHidden(true)
             TimelineView(.periodic(from: .now, by: 1)) { context in
-                VStack(alignment: .leading, spacing: 1) {
-                    Text(MeetingQuietWarning.title)
-                        .font(.system(size: 13, weight: .semibold))
-                        .foregroundStyle(FlowBarPalette.text)
-                        .accessibilityLabel(quiet.stopsAt == nil ? "No speech for 2 minutes. Is the meeting over?" : "No speech for 2 minutes. Recording is about to stop.")
-                    Text(quiet.detail(now: context.date))
-                        .font(.system(size: 12, weight: .medium).monospacedDigit())
-                        .foregroundStyle(quiet.stopsAt == nil ? FlowBarPalette.secondaryText : FlowBarPalette.warning)
-                        .accessibilityHidden(true)
-                }
-                .lineLimit(1)
-                .fixedSize()
-            }
-            Spacer(minLength: 4)
-            Button(action: actions.keepMeeting) {
-                Text(MeetingQuietWarning.keepLabel)
-                    .font(.system(size: 12, weight: .semibold))
-                    .foregroundStyle(FlowBarPalette.ink)
+                Text("No speech. \(quiet.detail(now: context.date))")
+                    .font(.system(size: 12, weight: .medium).monospacedDigit())
+                    .foregroundStyle(FlowBarPalette.text)
                     .lineLimit(1)
                     .fixedSize()
-                    .padding(.horizontal, 12)
-                    .frame(height: 28)
-                    .background(FlowBarPalette.parrot, in: Capsule())
-                    .contentShape(Capsule())
+                    .accessibilityLabel(quiet.stopsAt == nil ? "No speech for 2 minutes. Is the meeting over?" : "No speech for 2 minutes. Recording is about to stop.")
             }
-            .buttonStyle(.plain)
-            .accessibilityLabel(MeetingQuietWarning.keepLabel)
-            .accessibilityHint("Continues the recording and clears the warning.")
+            textButton("Keep", label: MeetingQuietWarning.keepLabel, prominent: true, action: actions.keepMeeting)
+                .accessibilityHint("Continues the recording and clears the warning.")
         }
-        .padding(.leading, 12)
-        .padding(.trailing, 8)
-        .padding(.vertical, 8)
-        .frame(width: 320)
-        .background(FlowBarPalette.ink, in: RoundedRectangle(cornerRadius: 16, style: .continuous))
-        .overlay(RoundedRectangle(cornerRadius: 16, style: .continuous).strokeBorder(FlowBarPalette.border, lineWidth: 1))
-        .shadow(color: .black.opacity(0.28), radius: 9, x: 0, y: 5)
+        .padding(.leading, 11)
+        .padding(.trailing, 5)
+        .frame(height: 34)
+        .modifier(FlowBarCard(radius: 10))
     }
 
     private var pill: some View {
-        let layout = vertical ? AnyLayout(VStackLayout(spacing: 6)) : AnyLayout(HStackLayout(spacing: 6))
+        let layout = vertical ? AnyLayout(VStackLayout(spacing: 6)) : AnyLayout(HStackLayout(spacing: 8))
         return layout { pillContent }
             .foregroundStyle(FlowBarPalette.text)
             .padding(5)
-            .frame(minHeight: vertical ? nil : 40, alignment: .center)
-            .frame(minWidth: vertical ? 40 : nil)
-            .background(FlowBarPalette.ink, in: Capsule())
-            .overlay(Capsule().strokeBorder(FlowBarPalette.border, lineWidth: 1))
-            .shadow(color: .black.opacity(0.28), radius: 9, x: 0, y: 5)
-            .contentShape(Capsule())
+            // A dot, an icon or a waveform at the start needs more room than a button does.
+            .padding(vertical ? .top : .leading, startsWithButton ? 0 : 6)
+            .padding(vertical ? .bottom : .trailing, endsWithButton ? 0 : 6)
+            .frame(minWidth: vertical ? 48 : nil, minHeight: vertical ? nil : 34)
+            .modifier(FlowBarCard(radius: 10))
+            .contentShape(RoundedRectangle(cornerRadius: 10, style: .continuous))
+    }
+
+    private var startsWithButton: Bool {
+        switch scene {
+        case .controls, .listening: true
+        case .suggestion: vertical
+        default: false
+        }
+    }
+
+    private var endsWithButton: Bool {
+        switch scene {
+        case .listening(_, let canFinish): canFinish
+        case .working(_, let canCancel): canCancel
+        case .inserted(_, _, let offersCopyPaste): offersCopyPaste
+        default: true
+        }
     }
 
     @ViewBuilder
@@ -234,19 +229,20 @@ struct FlowBarView: View {
         case .hidden, .resting:
             EmptyView()
         case .controls:
-            roundButton(label: "Start dictation", action: actions.dictate) {
-                Image(systemName: "mic.fill").font(.system(size: 13, weight: .semibold))
+            smallButton(label: "Start dictation", action: actions.dictate) {
+                Image(systemName: "mic").font(.system(size: 12, weight: .semibold))
             }
-            roundButton(label: "Record a meeting", action: actions.recordMeeting) {
-                Circle().fill(FlowBarPalette.record).frame(width: 12, height: 12)
+            smallButton(label: "Record a meeting", action: actions.recordMeeting) {
+                Circle().fill(FlowBarPalette.record).frame(width: 9, height: 9)
             }
-            roundButton(label: "Open Parello", action: actions.openWorkspace) {
-                Image(nsImage: NSApp.applicationIconImage).resizable().frame(width: 18, height: 18)
+            smallButton(label: "Open Parello", action: actions.openWorkspace) {
+                Image(nsImage: NSApp.applicationIconImage).resizable().frame(width: 17, height: 17)
             }
         case .listening(let label, let canFinish):
             smallButton(symbol: "xmark", label: "Cancel dictation", action: actions.cancel)
             WaveformBars(level: audioLevel, mode: canFinish ? .live : .slow)
-            if !vertical { statusText(label) }
+            // The waveform says it is listening; only the wait before it needs words.
+            if !vertical, !canFinish { statusText(label) }
             if canFinish {
                 smallButton(symbol: "checkmark", label: "Finish dictation", prominent: true, action: actions.finish)
             }
@@ -258,14 +254,14 @@ struct FlowBarView: View {
             }
         case .inserted(let label, let warning, let offersCopyPaste):
             Image(systemName: warning == nil ? "checkmark" : "exclamationmark.triangle.fill")
-                .font(.system(size: 13, weight: .bold))
+                .font(.system(size: 12, weight: .bold))
                 .foregroundStyle(warning == nil ? FlowBarPalette.success : FlowBarPalette.warning)
-                .frame(width: 24, height: 24)
+                .frame(minWidth: 14, minHeight: 14)
                 .accessibilityHidden(true)
             if !vertical {
                 if let warning {
                     VStack(alignment: .leading, spacing: 1) {
-                        Text(label).font(.system(size: 13, weight: .medium)).lineLimit(1)
+                        Text(label).font(.system(size: 12, weight: .medium)).lineLimit(1)
                         Text(warning).font(.caption).foregroundStyle(FlowBarPalette.secondaryText).lineLimit(2)
                     }
                 } else {
@@ -278,18 +274,16 @@ struct FlowBarView: View {
             }
         case .recording(let startedAt):
             Circle().fill(recordingQuiet == nil && !recordingPaused ? FlowBarPalette.record : FlowBarPalette.warning)
-                .frame(width: 10, height: 10).accessibilityHidden(true)
+                .frame(width: 8, height: 8).accessibilityHidden(true)
             TimelineView(.periodic(from: .now, by: 1)) { context in
                 let elapsed = FlowBarPresentation.recordingLabel(since: startedAt, now: context.date, paused: recordingPaused)
                 Button(action: actions.openLiveMeeting) {
                     Text(elapsed)
-                        .font(.system(size: 13, weight: .medium).monospacedDigit())
+                        .font(.system(size: 12, weight: .medium).monospacedDigit())
                         // One fixed width, so "Paused" and the clock swap without wrapping or moving the bar.
                         .lineLimit(1)
                         .minimumScaleFactor(0.8)
-                        .frame(width: vertical ? 44 : 50)
-                        .padding(.horizontal, vertical ? 0 : 4)
-                        .frame(minHeight: 28)
+                        .frame(width: vertical ? 40 : 44, height: 24)
                         .contentShape(Rectangle())
                 }
                 .buttonStyle(.plain)
@@ -297,20 +291,19 @@ struct FlowBarView: View {
                 .help("Open the live transcript")
             }
             smallButton(label: "Stop recording", action: actions.stopMeeting) {
-                RoundedRectangle(cornerRadius: 2).fill(FlowBarPalette.record).frame(width: 10, height: 10)
+                RoundedRectangle(cornerRadius: 2).fill(FlowBarPalette.record).frame(width: 9, height: 9)
             }
         case .suggestion:
-            Circle().fill(FlowBarPalette.record).frame(width: 10, height: 10).accessibilityHidden(true)
-            if !vertical { statusText(RecordingIndicator.suggestionText) }
             if vertical {
-                smallButton(label: "Record this meeting", prominent: true, action: actions.recordSuggestion) {
-                    Circle().fill(FlowBarPalette.record).frame(width: 10, height: 10)
+                smallButton(label: "Record this meeting", action: actions.recordSuggestion) {
+                    Circle().fill(FlowBarPalette.record).frame(width: 9, height: 9)
                 }
-                smallButton(symbol: "xmark", label: "Dismiss meeting suggestion", action: actions.dismissSuggestion)
             } else {
-                suggestionButton("Record", label: "Record this meeting", action: actions.recordSuggestion)
-                suggestionButton("Dismiss", label: "Dismiss meeting suggestion", action: actions.dismissSuggestion)
+                Circle().fill(FlowBarPalette.record).frame(width: 8, height: 8).accessibilityHidden(true)
+                statusText(RecordingIndicator.suggestionLabel)
+                textButton("Record", label: "Record this meeting", prominent: true, action: actions.recordSuggestion)
             }
+            smallButton(symbol: "xmark", label: "Dismiss meeting suggestion", action: actions.dismissSuggestion)
         case .error(let message, let recovery):
             Image(systemName: "exclamationmark.circle.fill")
                 .foregroundStyle(FlowBarPalette.error)
@@ -320,14 +313,13 @@ struct FlowBarView: View {
                     .font(.system(size: 12, weight: .medium))
                     .lineLimit(2)
                     .fixedSize(horizontal: false, vertical: true)
-                    .frame(maxWidth: 270, alignment: .leading)
             }
             recoveryButton(recovery)
         }
     }
 
     private func statusText(_ text: String) -> some View {
-        Text(text).font(.system(size: 13, weight: .medium)).lineLimit(1).padding(.horizontal, 2)
+        Text(text).font(.system(size: 12, weight: .medium)).lineLimit(1)
     }
 
     @ViewBuilder
@@ -336,30 +328,21 @@ struct FlowBarView: View {
         if vertical {
             smallButton(symbol: Self.symbol(for: recovery), label: recovery.title, action: action)
         } else {
-            Button(action: action) {
-                Text(recovery.title)
-                    .font(.system(size: 12, weight: .semibold))
-                    .lineLimit(1)
-                    .padding(.horizontal, 12)
-                    .frame(minHeight: 28)
-                    .background(FlowBarPalette.surface, in: Capsule())
-                    .contentShape(Capsule())
-            }
-            .buttonStyle(.plain)
-            .accessibilityLabel(recovery.title)
-            .help(recovery.title)
+            textButton(recovery.label, label: recovery.title, action: action)
         }
     }
 
-    private func suggestionButton(_ title: String, label: String, action: @escaping () -> Void) -> some View {
+    private func textButton(_ title: String, label: String, prominent: Bool = false, action: @escaping () -> Void) -> some View {
         Button(action: action) {
             Text(title)
                 .font(.system(size: 12, weight: .semibold))
+                .foregroundStyle(prominent ? FlowBarPalette.onAccent : FlowBarPalette.text)
                 .lineLimit(1)
-                .padding(.horizontal, 12)
-                .frame(minHeight: 28)
-                .background(FlowBarPalette.surface, in: Capsule())
-                .contentShape(Capsule())
+                .fixedSize()
+                .padding(.horizontal, 10)
+                .frame(height: 24)
+                .background(prominent ? FlowBarPalette.accent : FlowBarPalette.surface, in: RoundedRectangle(cornerRadius: 6, style: .continuous))
+                .contentShape(Rectangle())
         }
         .buttonStyle(.plain)
         .accessibilityLabel(label)
@@ -377,29 +360,15 @@ struct FlowBarView: View {
 
     // MARK: Buttons
 
-    private func roundButton<Label: View>(
-        label: String, action: @escaping () -> Void, @ViewBuilder content: () -> Label
-    ) -> some View {
-        Button(action: action) {
-            content()
-                .frame(width: 38, height: 30)
-                .background(FlowBarPalette.surface, in: Capsule())
-                .contentShape(Capsule())
-        }
-        .buttonStyle(.plain)
-        .accessibilityLabel(label)
-        .help(label)
-    }
-
     private func smallButton<Label: View>(
         label: String, prominent: Bool = false, action: @escaping () -> Void, @ViewBuilder content: () -> Label
     ) -> some View {
         Button(action: action) {
             content()
-                .frame(width: 28, height: 28)
-                .background(prominent ? Color.white : FlowBarPalette.surface, in: Circle())
-                .foregroundStyle(prominent ? FlowBarPalette.ink : FlowBarPalette.text)
-                .contentShape(Circle())
+                .frame(width: 24, height: 24)
+                .background(prominent ? FlowBarPalette.accent : FlowBarPalette.surface, in: RoundedRectangle(cornerRadius: 6, style: .continuous))
+                .foregroundStyle(prominent ? FlowBarPalette.onAccent : FlowBarPalette.text)
+                .contentShape(Rectangle())
         }
         .buttonStyle(.plain)
         .accessibilityLabel(label)
@@ -408,7 +377,7 @@ struct FlowBarView: View {
 
     private func smallButton(symbol: String, label: String, prominent: Bool = false, action: @escaping () -> Void) -> some View {
         smallButton(label: label, prominent: prominent, action: action) {
-            Image(systemName: symbol).font(.system(size: 12, weight: .bold))
+            Image(systemName: symbol).font(.system(size: 11, weight: .bold))
         }
     }
 
@@ -569,10 +538,10 @@ struct FlowBarView: View {
                 .frame(minHeight: 34)
                 .padding(.horizontal, 11)
                 .background(
-                    primary ? FlowBarPalette.text : FlowBarPalette.surface,
+                    primary ? FlowBarPalette.accent : FlowBarPalette.surface,
                     in: RoundedRectangle(cornerRadius: 10, style: .continuous)
                 )
-                .foregroundStyle(primary ? FlowBarPalette.ink : FlowBarPalette.text)
+                .foregroundStyle(primary ? FlowBarPalette.onAccent : FlowBarPalette.text)
         }
         .buttonStyle(.plain)
         .disabled(disabled)
@@ -595,13 +564,13 @@ private struct WaveformBars: View {
             HStack(spacing: 2) {
                 ForEach(0..<7, id: \.self) { index in
                     Capsule()
-                        .fill(FlowBarPalette.text.opacity(index.isMultiple(of: 3) ? 1 : 0.78))
+                        .fill(FlowBarPalette.accent)
                         .frame(width: 2.5, height: height(for: index, time: time))
                         .animation(mode == .live && !reduceMotion ? .easeOut(duration: 0.12) : nil, value: level)
                 }
             }
         }
-        .frame(width: 28, height: 22)
+        .frame(width: 30, height: 18)
         .accessibilityHidden(true)
     }
 
@@ -612,22 +581,46 @@ private struct WaveformBars: View {
         case .live: scale = reduceMotion ? 0.58 : min(1, max(0.18, Double(level) * 1.8))
         case .slow: scale = reduceMotion ? 0.58 : 0.5 + 0.25 * sin(time * 1.6 + Double(index) * 0.7)
         }
-        return max(3, 20 * scale * stagger)
+        return max(3, 18 * scale * stagger)
     }
 }
 
-/// The Flow Bar is graphite with light text in both appearances.
+/// The card behind the bar and its messages.
+private struct FlowBarCard: ViewModifier {
+    let radius: CGFloat
+
+    func body(content: Content) -> some View {
+        let shape = RoundedRectangle(cornerRadius: radius, style: .continuous)
+        content
+            // The shadow belongs to the card alone; on the whole view every button would cast one too.
+            .background(shape.fill(FlowBarPalette.card).shadow(color: FlowBarPalette.shadow, radius: 7, x: 0, y: 4))
+            .overlay(shape.strokeBorder(FlowBarPalette.border, lineWidth: 1))
+    }
+}
+
+/// The workspace's colours (frontend/src/styles), light and dark with the app's appearance.
 enum FlowBarPalette {
-    static let ink = Color(red: 0x11 / 255, green: 0x11 / 255, blue: 0x11 / 255)
-    static let text = Color(red: 0xF5 / 255, green: 0xF5 / 255, blue: 0xF7 / 255)
-    static let secondaryText = Color(red: 0xBD / 255, green: 0xBD / 255, blue: 0xC4 / 255)
-    static let surface = Color.white.opacity(0.12)
-    static let border = Color.white.opacity(0.18)
-    static let record = Color(red: 1, green: 0x45 / 255, blue: 0x3A / 255)
-    static let error = Color(red: 1, green: 0x8D / 255, blue: 0x97 / 255)
-    static let warning = Color(red: 1, green: 0xB3 / 255, blue: 0x40 / 255)
+    static let card = dynamic(0xFFFFFF, 0x1D2B30)
+    static let text = dynamic(0x0F2429, 0xE8F0F1)
+    static let secondaryText = dynamic(0x4B5E63, 0xA3B3B7)
+    static let surface = dynamic(0xE8EFF1, 0x2C3D43)
+    static let border = dynamic(0xCFDBDE, 0x34474C)
+    static let accent = dynamic(0x0F7C80, 0x5CC4C4)
+    static let onAccent = dynamic(0xFFFFFF, 0x082322)
+    static let record = dynamic(0xE5243B, 0xFF5A4F)
+    static let error = dynamic(0xD0102A, 0xFF9AA2)
+    static let warning = dynamic(0xB26A00, 0xFFB84D)
+    static let success = dynamic(0x28724D, 0x6FDC9A)
+    static let shadow = Color(red: 10 / 255, green: 40 / 255, blue: 45 / 255).opacity(0.18)
+    /// The snap targets are drawn over the whole screen, not on a card.
     static let parrot = Color(red: 0x2B / 255, green: 0xBF / 255, blue: 0xB8 / 255)
-    static let success = Color(red: 0x62 / 255, green: 0xD9 / 255, blue: 0x8D / 255)
+
+    private static func dynamic(_ light: Int, _ dark: Int) -> Color {
+        Color(nsColor: NSColor(name: nil) { appearance in
+            let hex = appearance.bestMatch(from: [.aqua, .darkAqua]) == .darkAqua ? dark : light
+            return NSColor(srgbRed: CGFloat(hex >> 16) / 255, green: CGFloat(hex >> 8 & 0xFF) / 255, blue: CGFloat(hex & 0xFF) / 255, alpha: 1)
+        })
+    }
 }
 
 /// Dashed drop targets shown on the screen being dragged over; the nearest one is highlighted.

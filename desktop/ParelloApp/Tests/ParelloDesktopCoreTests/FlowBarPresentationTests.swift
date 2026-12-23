@@ -186,6 +186,12 @@ final class MeetingSuggestionSceneTests: XCTestCase {
         guard case .recording = scene(meeting: .recording(startedAt: Date()), suggestion: true) else { return XCTFail() }
     }
 
+    func testSettingsButtonsAreShortOnTheBarAndKeepTheirFullName() {
+        XCTAssertEqual(FlowBarRecovery.openMicrophoneSettings.label, "Settings")
+        XCTAssertEqual(FlowBarRecovery.openMicrophoneSettings.title, "Open System Settings")
+        XCTAssertEqual(FlowBarRecovery.copyText.label, "Copy text")
+    }
+
     func testSuggestionHasAPanelSize() {
         XCTAssertGreaterThan(FlowBarLayout.windowSize(for: .suggestion, edge: .bottom).width, 300)
         XCTAssertGreaterThan(FlowBarLayout.windowSize(for: .suggestion, edge: .left).height, 100)

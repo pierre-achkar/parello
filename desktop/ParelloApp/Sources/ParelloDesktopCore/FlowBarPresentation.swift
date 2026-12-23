@@ -53,7 +53,10 @@ public enum MeetingBarState: Equatable, Sendable {
 
 /// The menu bar recording indicator and the participant reminder.
 public enum RecordingIndicator {
-    public static let suggestionText = "Meeting detected — Record?"
+    /// The short texts on the bar. VoiceOver hears the longer ones below, without the dot and the time beside them.
+    public static let suggestionLabel = "Record this meeting?"
+    public static let reminderLabel = "Let participants know"
+    public static let suggestionText = "Meeting detected. Record this meeting?"
     public static let reminderText = "Tell participants you're recording."
 
     /// The menu bar item exists only while a meeting records and the user kept the indicator on.
@@ -112,6 +115,14 @@ public enum FlowBarRecovery: Equatable, Sendable {
     case retryDictation
     case retryMeeting
     case openParello
+
+    /// The words on the bar's button; `title` is its full name.
+    public var label: String {
+        switch self {
+        case .openMicrophoneSettings, .openAccessibilitySettings: "Settings"
+        default: title
+        }
+    }
 
     public var title: String {
         switch self {
@@ -200,32 +211,32 @@ public enum FlowBarPresentation {
 public enum FlowBarLayout {
     public static func windowSize(for scene: FlowBarScene, edge: FlowBarEdge, reminder: Bool = false, quiet: Bool = false) -> CGSize {
         // The quiet warning is a tip with a button, taller than the reminder.
-        if quiet, case .recording = scene { return edge.isVertical ? CGSize(width: 390, height: 120) : CGSize(width: 350, height: 120) }
+        if quiet, case .recording = scene { return edge.isVertical ? CGSize(width: 350, height: 120) : CGSize(width: 290, height: 106) }
         // The reminder is a tip beside or above the recording pill.
-        if reminder, case .recording = scene { return edge.isVertical ? CGSize(width: 250, height: 120) : CGSize(width: 250, height: 104) }
+        if reminder, case .recording = scene { return edge.isVertical ? CGSize(width: 250, height: 120) : CGSize(width: 200, height: 96) }
         let size: CGSize
         if edge.isVertical {
             switch scene {
             case .hidden: size = .zero
             case .resting: size = CGSize(width: 20, height: 56)
-            case .controls: size = CGSize(width: 220, height: 144)
-            case .listening: size = CGSize(width: 64, height: 150)
-            case .working, .recording: size = CGSize(width: 64, height: 120)
-            case .inserted(_, let warning, _): size = warning == nil ? CGSize(width: 64, height: 64) : CGSize(width: 300, height: 120)
+            case .controls: size = CGSize(width: 290, height: 130)
+            case .listening: size = CGSize(width: 70, height: 124)
+            case .working, .recording: size = CGSize(width: 70, height: 120)
+            case .inserted(_, let warning, _): size = warning == nil ? CGSize(width: 70, height: 64) : CGSize(width: 300, height: 120)
             case .error: size = CGSize(width: 300, height: 120)
-            case .suggestion: size = CGSize(width: 290, height: 150)
+            case .suggestion: size = CGSize(width: 250, height: 110)
             }
         } else {
             switch scene {
             case .hidden: size = .zero
             case .resting: size = CGSize(width: 56, height: 20)
-            case .controls: size = CGSize(width: 220, height: 88)
+            case .controls: size = CGSize(width: 230, height: 96)
             case .listening: size = CGSize(width: 240, height: 56)
             case .working: size = CGSize(width: 190, height: 56)
             case .recording: size = CGSize(width: 190, height: 56)
             case .inserted(_, let warning, _): size = warning == nil ? CGSize(width: 170, height: 56) : CGSize(width: 460, height: 68)
             case .error: size = CGSize(width: 480, height: 68)
-            case .suggestion: size = CGSize(width: 360, height: 56)
+            case .suggestion: size = CGSize(width: 310, height: 56)
             }
         }
         return size

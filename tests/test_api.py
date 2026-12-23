@@ -1124,7 +1124,8 @@ def test_live_socket_sends_changed_segment_suffix_and_lag(client, live_ready, mo
 
 
 def test_live_worker_error_keeps_durable_capture_active(client, live_ready, monkeypatch):
-    monkeypatch.setattr(FakeLiveSession, "poll", lambda self: [("error", "decoder stopped")])
+    events = [("error", "decoder stopped")]  # once, like the real worker; repeats could overtake the job
+    monkeypatch.setattr(FakeLiveSession, "poll", lambda self: [events.pop()] if events else [])
     with client.websocket_connect("/api/live", headers=TestLiveSocket.LOOPBACK) as ws:
         ws.send_json({"type": "start", "sample_rate": 16_000})
         assert ws.receive_json()["type"] == "capture_ready"

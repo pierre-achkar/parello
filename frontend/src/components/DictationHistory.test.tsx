@@ -65,6 +65,16 @@ it("shows the search from ten dictations, or while searching", () => {
   expect(screen.getByRole("searchbox")).toBeTruthy();
 });
 
+it("moves the keyboard to the search with Command-K or Control-K", () => {
+  setup([item], { total: 10 });
+  const search = screen.getByRole("searchbox", { name: "Search your dictations" });
+  fireEvent.keyDown(window, { key: "k", metaKey: true });
+  expect(document.activeElement).toBe(search);
+  search.blur();
+  fireEvent.keyDown(window, { key: "K", ctrlKey: true });
+  expect(document.activeElement).toBe(search);
+});
+
 it("shows word-level changes once, in the sheet, and can use the original", async () => {
   const { user, onUseOriginal } = setup([item]);
   await user.click(screen.getByRole("article"));

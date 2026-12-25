@@ -283,8 +283,8 @@ const cleanupIs = (patch: Partial<DictationCapabilities["cleanup"]>) =>
 
 it("warns when the cleanup model is not installed and leads to Models", async () => {
   const { user, onOpenModels } = setup(cleanupIs({ runtime: "reachable", model_status: "missing" }));
-  expect(await screen.findByText("Cleanup model missing")).toBeTruthy();
-  expect(screen.getByText("qwen3.5:4b isn’t installed in Ollama, so rewrites can’t run.")).toBeTruthy();
+  expect(await screen.findByText("Local AI model not downloaded")).toBeTruthy();
+  expect(screen.getByText("The local AI model isn’t downloaded yet, so rewrites can’t run.")).toBeTruthy();
   await user.click(screen.getByRole("button", { name: "Open Models" }));
   expect(onOpenModels).toHaveBeenCalledOnce();
 });
@@ -293,7 +293,7 @@ it("does not call the model missing when only Ollama is not running", async () =
   const { user, onOpenModels, onRetryCapabilities } = setup(cleanupIs({ runtime: "unreachable", model_status: "unknown", error: "Ollama is not reachable locally." }));
   expect(await screen.findByText("Ollama isn’t running right now")).toBeTruthy();
   expect(screen.getByText("Rewrites pause until it is back.")).toBeTruthy();
-  expect(screen.queryByText("Cleanup model missing")).toBeNull();
+  expect(screen.queryByText("Local AI model not downloaded")).toBeNull();
   await user.click(screen.getByRole("button", { name: "Open Models" }));
   expect(onOpenModels).toHaveBeenCalledOnce();
   await user.click(screen.getByRole("button", { name: "Test again" }));

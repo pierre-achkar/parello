@@ -148,9 +148,12 @@ export default function App() {
   const wasInstalling = useRef(localAi.installing);
   const wasBusy = useRef(speech.busy);
   useEffect(() => {
-    if (wasInstalling.current && localAi.installed) nativeBridge.notifyReady("local-ai");
+    if (wasInstalling.current && localAi.installed) {
+      nativeBridge.notifyReady("local-ai");
+      void refreshDictationCapabilities();   // the Brief tab must stop offering the download
+    }
     wasInstalling.current = localAi.installing;
-  }, [localAi.installing, localAi.installed]);
+  }, [localAi.installing, localAi.installed, refreshDictationCapabilities]);
   useEffect(() => {
     if (wasBusy.current && speech.ready) nativeBridge.notifyReady("speech");
     wasBusy.current = speech.busy;
@@ -418,6 +421,10 @@ export default function App() {
                 speakerPackReady={speech.speakers?.status === "ready"}
                 speakerPackMissing={speech.speakers?.status === "missing"}
                       polishModel={dictationPreferences?.local_model}
+                      missingModel={dictationCapabilities?.cleanup.model_status === "missing" ? {
+                        size: speech.localAi?.options.find(({ id }) => id === dictationPreferences?.local_model)?.size_label ?? null,
+                        onInstalled: () => { void refreshDictationCapabilities(); reloadSpeech(); },
+                      } : undefined}
                       briefTemplate={settings?.brief_template}
                       openBrief={briefReturn === pageRoute.job}
                       onOpenModels={() => openSettings("models")}

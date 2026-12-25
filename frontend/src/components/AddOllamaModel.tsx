@@ -71,11 +71,6 @@ export function AddOllamaModel({ open, onClose, onInstalled }: Props) {
     setReport((current) => current === report ? next : current);
   });
 
-  function close() {
-    if (installing) void api.cancelLocalInstall().catch(() => undefined);
-    onClose();
-  }
-
   async function run(action: () => Promise<void>, fallback: string) {
     setError("");
     setBusy(true);
@@ -87,7 +82,7 @@ export function AddOllamaModel({ open, onClose, onInstalled }: Props) {
     : install?.state === "loading" ? "Loading in Ollama…" : "";
 
   return (
-    <Modal open={open} onClose={close} size="compact" title="Add Ollama model">
+    <Modal open={open} onClose={onClose} size="compact" title="Add Ollama model">
       <div className="list-editor">
         <label htmlFor="ollama-model-id">Ollama model ID</label>
         <div style={{ display: "flex", gap: 8 }}>
@@ -109,13 +104,20 @@ export function AddOllamaModel({ open, onClose, onInstalled }: Props) {
         {progress && <p role="status">{progress}</p>}
         {error && <p className="is-error" role="alert">{error}</p>}
         <div className="list-editor-actions">
-          <Button variant="ghost" onClick={close}>Cancel</Button>
-          <Button variant="primary" disabled={!report?.can_download || busy || installing}
-            onClick={() => void run(async () => {
-              setInstall(await api.installLocalModel(report!.model));
-            }, "The download could not start.")}>
-            {report?.installed ? "Use model" : "Download and use"}
-          </Button>
+          {installing ? <>
+            <Button variant="ghost" disabled={busy} onClick={() => void run(async () => {
+              setInstall(await api.cancelLocalInstall());
+            }, "The download could not be cancelled.")}>Cancel download</Button>
+            <Button variant="primary" onClick={onClose}>Continue in the background</Button>
+          </> : <>
+            <Button variant="ghost" onClick={onClose}>Cancel</Button>
+            <Button variant="primary" disabled={!report?.can_download || busy}
+              onClick={() => void run(async () => {
+                setInstall(await api.installLocalModel(report!.model));
+              }, "The download could not start.")}>
+              {report?.installed ? "Use model" : "Download and use"}
+            </Button>
+          </>}
         </div>
       </div>
     </Modal>

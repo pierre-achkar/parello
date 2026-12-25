@@ -216,6 +216,15 @@ class TestInstall:
         s = wait_done(client)
         assert s["state"] == "failed" and "file does not exist" in s["message"]
 
+    def test_pull_connection_error_is_put_plainly(self, client, fake):
+        fake.pull_lines = [{"error": 'pull model manifest: Get "https://registry.ollama.ai/v2/library/x/manifests/y": '
+                                     'dial tcp: lookup registry.ollama.ai: no such host'}]
+        self.start(client)
+        s = wait_done(client)
+        assert s["state"] == "failed"
+        assert s["message"] == "The download stopped. Check your internet connection, then try again."
+        assert "registry.ollama.ai" not in s["message"] and "dial tcp" not in s["message"]
+
     def test_load_failure(self, client, fake):
         fake.generate_error = True
         self.start(client)

@@ -107,18 +107,38 @@ it("keeps the old model and shows an alert when the install fails", async () => 
   expect(picker().value).toBe("");
 });
 
-it("cancels a running install and keeps the old model", async () => {
-  const user = userEvent.setup();
+/** A download started from the dialog; `current` is what the backend reports. */
+async function startDownload(user: ReturnType<typeof userEvent.setup>) {
+  let current = install({ state: "idle", model: null });
+  vi.spyOn(api, "getLocalInstall").mockImplementation(async () => current);
+  vi.spyOn(api, "installLocalModel").mockImplementation(async () => current = install());
+  const cancel = vi.spyOn(api, "cancelLocalInstall").mockImplementation(async () => current = install({ state: "cancelled" }));
   await openDialog(user);
   await check(user, report());
-  vi.spyOn(api, "installLocalModel").mockResolvedValue(install());
-  vi.spyOn(api, "getLocalInstall").mockResolvedValue(install());
-  const cancel = vi.spyOn(api, "cancelLocalInstall").mockResolvedValue(install({ state: "cancelled" }));
   await user.click(await screen.findByRole("button", { name: "Download and use" }));
   await screen.findByText("Downloading… 0%");
-  await user.click(screen.getByRole("button", { name: "Cancel" }));
-  expect(cancel).toHaveBeenCalled();
+  return cancel;
+}
+
+it.each(["Continue in the background", "Close add ollama model", "Escape"])("keeps downloading after %s and shows it in the Models row", async (how) => {
+  const user = userEvent.setup();
+  const cancel = await startDownload(user);
+  if (how === "Escape") await user.keyboard("{Escape}");
+  else await user.click(screen.getByRole("button", { name: how }));
   expect(screen.queryByRole("dialog")).toBeNull();
+  expect(cancel).not.toHaveBeenCalled();
+  expect(await screen.findByText("llama3:8b · Downloading… 0%")).toBeTruthy();
+});
+
+it("stops the download with Cancel download and keeps the dialog open", async () => {
+  const user = userEvent.setup();
+  const cancel = await startDownload(user);
+  expect(screen.queryByRole("button", { name: "Cancel" })).toBeNull();
+  await user.click(screen.getByRole("button", { name: "Cancel download" }));
+  expect(cancel).toHaveBeenCalledOnce();
+  expect(await screen.findByRole("button", { name: "Download and use" })).toBeTruthy();
+  expect(screen.getByRole("button", { name: "Cancel" })).toBeTruthy();
+  expect(screen.queryByText("Downloading… 0%")).toBeNull();
   expect(picker().value).toBe("");
 });
 

@@ -287,6 +287,14 @@ def test_local_model_inspection_never_marks_cloud_model_ready(monkeypatch):
     assert requests == []
 
 
+def test_local_model_inspection_reports_a_missing_model_in_plain_words(monkeypatch):
+    monkeypatch.setattr(ollama, "dictation_request_json", lambda path, payload, timeout_s: {"models": []})
+    status = cleanup.LocalOllamaClient().inspect()
+
+    assert status["model_status"] == "missing"
+    assert status["error"] == ollama.MODEL_NOT_DOWNLOADED
+
+
 @pytest.mark.parametrize("model,overrides", [
     ("qwen3.5:4b-cloud", {}),
     (MODEL, {"remote_host": "https://ollama.com", "remote_model": "qwen3.5:4b"}),

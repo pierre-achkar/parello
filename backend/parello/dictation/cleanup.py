@@ -281,7 +281,7 @@ class LocalOllamaClient:
             if isinstance(item, dict) and self.model in {item.get("name"), item.get("model")}
         ), None)
         if record is None:
-            raise _ModelVerificationError("The selected local cleanup model is not installed.", missing=True)
+            raise _ModelVerificationError(ollama.MODEL_NOT_DOWNLOADED, missing=True)
         if _has_remote_metadata(record):
             raise _ModelVerificationError("Remote Ollama models are not available for dictation cleanup.")
         size, digest = record.get("size"), record.get("digest")

@@ -2,6 +2,7 @@ import { useCallback, useEffect, useRef, useState } from "react";
 
 import { api } from "../api";
 import type { CleanupMode, DictationPreferences } from "../dictation/types";
+import { useLocalAiDownload } from "../hooks/useLocalAiDownload";
 import { useRecheck } from "../hooks/useRecheck";
 import { isPreparationBusy, projectPreparation } from "../models/preparationState";
 import type { ModelsOverview } from "../types";
@@ -98,6 +99,12 @@ export function ModelPicker({ onRetryCapabilities, onPreferencesChanged, onSpeec
   const full = !!speech?.disk_warning && !speech.ready && !busy;
   useRecheck(!saving && !testing && !adding && (full || Boolean(statusError) || (local !== undefined && !local.ready)), load);
 
+  function installed() {
+    void load();
+    void refreshCapabilities.current().catch(() => undefined);
+  }
+  const download = useLocalAiDownload(local?.effective.model, installed);
+
   async function save(action: () => Promise<void>, fallback: string) {
     reads.current += 1;
     setError("");
@@ -111,7 +118,8 @@ export function ModelPicker({ onRetryCapabilities, onPreferencesChanged, onSpeec
     }
   }
 
-  const localName = (local?.options.find((option) => option.id === local.effective.model)?.label ?? local?.effective.model ?? "")
+  const localOption = local?.options.find((option) => option.id === local.effective.model);
+  const localName = (localOption?.label ?? local?.effective.model ?? "")
     .replace(/\s*\(Ollama\)$/, "");
 
   async function changeLocalModel(model: string) {
@@ -155,7 +163,8 @@ export function ModelPicker({ onRetryCapabilities, onPreferencesChanged, onSpeec
   const active = busy && op.model === speech?.id;
   const failed = op.status === "failed" && op.model === speech?.id;
   const display = projectPreparation(op);
-  const offline = local?.runtime === "unreachable" && !local.ready;
+  const offline = !download.busy && local?.runtime === "unreachable" && !local.ready;
+  const missing = !local?.ready && !offline && local?.model_status === "missing";
   const mode = local?.cleanup_mode ?? (local?.cleanup_enabled === false ? "off" : "minimal");
 
   return (
@@ -217,14 +226,15 @@ export function ModelPicker({ onRetryCapabilities, onPreferencesChanged, onSpeec
           <div className="list-grow" style={{ flexBasis: "100%" }}>
             <label className="list-title" htmlFor="model-local_ai">Local AI model{offline && ` · ${localName}`}</label>
             <div className="list-sub">Used for text polishing, Rewrites and briefs. Runs in Ollama on this Mac.</div>
-            <div className="list-sub" role="status">{local.ready ? testResult || "Ready in Ollama"
+            <div className="list-sub" role="status">{download.busy ? `${download.other ? `${download.other} · ` : ""}${download.progress}`
+              : local.ready ? testResult || "Ready in Ollama"
               : offline ? "Ollama isn’t running right now."
-              : local.model_status === "missing" ? `Not installed in Ollama. In Terminal run: ollama pull ${local.effective.model}`
-              : local.status_error || "Managed in Ollama; Parello never downloads it."}</div>
+              : missing ? `Not downloaded${localOption?.size_label ? ` · ${localOption.size_label}` : ""}`
+              : local.status_error || "Parello couldn’t check this model."}</div>
           </div>
           {offline && <span className="pill pill--warn">Offline</span>}
           {/* Remount on open/close: WebKit keeps "Add model…" selected internally, so a second pick fires no change. */}
-          <select key={String(adding)} id="model-local_ai" style={{ flex: 1, maxWidth: "none" }} disabled={saving} value={local.selected?.model ?? ""}
+          <select key={String(adding)} id="model-local_ai" style={{ flex: 1, maxWidth: "none" }} disabled={saving || download.busy} value={local.selected?.model ?? ""}
             onChange={(event) => {
               const value = event.currentTarget.value;
               if (value === ADD) setAdding(true);
@@ -237,14 +247,19 @@ export function ModelPicker({ onRetryCapabilities, onPreferencesChanged, onSpeec
             <option disabled>──────────</option>
             <option value={ADD}>Add model…</option>
           </select>
-          {local.ready
+          {download.busy
+            ? download.canCancel && <Button variant="ghost" onClick={() => void download.cancel()}>Cancel download</Button>
+            : local.ready
             ? <button type="button" className="list-btn" disabled={testing} onClick={() => void testLocal()}>
                 {testing && <span className="spin" />}{testing ? "Testing…" : "Test"}
               </button>
             : offline
             ? <button type="button" className="fb-btn" style={{ color: "var(--flow-accent-text)" }} disabled={testing}
                 onClick={() => void lookAgain()}>{testing ? "Testing…" : "Test again"}</button>
+            : missing
+            ? <button type="button" className="list-btn" disabled={saving} onClick={() => void download.start()}>{download.again ? "Retry download" : "Download"}</button>
             : <button type="button" className="list-btn is-plain" onClick={() => void load()}>Check Again</button>}
+          {download.error && <p className="list-caption is-error" role="alert">{download.error}</p>}
         </div>}
         {local && <div className="list-row">
           <div className="list-grow">
@@ -262,10 +277,12 @@ export function ModelPicker({ onRetryCapabilities, onPreferencesChanged, onSpeec
           </select>
         </div>}
       </div>
-      {adding && <AddOllamaModel open onClose={() => setAdding(false)} onInstalled={() => {
+      {adding && <AddOllamaModel open onClose={() => {
         setAdding(false);
-        void load();
-        void refreshCapabilities.current().catch(() => undefined);
+        void download.refresh();   // a download started there keeps running
+      }} onInstalled={() => {
+        setAdding(false);
+        installed();
       }} />}
     </section>
   );

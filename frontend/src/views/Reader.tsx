@@ -15,7 +15,7 @@ import { CheckIcon, ChevLeft } from "../icons";
 import { nativeBridge } from "../dictation/nativeBridge";
 import { fmtDur, formatCaptureGap, isActive, jobDisplayTitle, provenanceLine } from "../format";
 import type { Job, Transcript, TranscriptLine } from "../types";
-import { BriefTab } from "./reader/BriefTab";
+import { BriefTab, type MissingModel } from "./reader/BriefTab";
 import { LineSpeaker } from "./reader/LineSpeaker";
 import { MiniPlayer } from "./reader/MiniPlayer";
 import { PolishBar } from "./reader/PolishBar";
@@ -45,6 +45,8 @@ interface Props {
   speakerPackMissing?: boolean;
   /** The local model that polishes transcripts and writes briefs. */
   polishModel?: string;
+  /** Set while that model is not on this Mac. */
+  missingModel?: MissingModel;
 }
 
 type ReaderTab = "transcript" | "brief";
@@ -216,7 +218,7 @@ const Line = memo(function Line({ line, index, needle, playing, changed, speaker
   );
 });
 
-export function Reader({ jobId, jobs, briefTemplate, onBriefTemplate, openBrief, onOpenModels, onManageTemplates, onBack, onOpenJob, onRefresh, speakerPackReady, speakerPackMissing, polishModel }: Props) {
+export function Reader({ jobId, jobs, briefTemplate, onBriefTemplate, openBrief, onOpenModels, onManageTemplates, onBack, onOpenJob, onRefresh, speakerPackReady, speakerPackMissing, polishModel, missingModel }: Props) {
   const openId = useRef(jobId);
   openId.current = jobId;
   const [storedJob, setStoredJob] = useState<Job | null>(null);
@@ -913,7 +915,7 @@ export function Reader({ jobId, jobs, briefTemplate, onBriefTemplate, openBrief,
         // component's own `job` state only re-fetches when `status`
         // changes, which a brief generating in the background never does.
         <BriefTab key={`${job.id}-${transcriptRevision}`} job={fromList ?? job}
-          onRefresh={onRefresh} speakerSlots={speakerColorSlots.current} model={polishModel}
+          onRefresh={onRefresh} speakerSlots={speakerColorSlots.current} model={polishModel} missingModel={missingModel}
           defaultTemplate={briefTemplate ?? "protocol"} onTemplate={onBriefTemplate}
           focusPicker={focusPicker === jobId} onPickerFocused={() => setFocusPicker(null)}
           onManage={onManageTemplates} onOpenModels={onOpenModels} />

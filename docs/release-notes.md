@@ -12,6 +12,7 @@
 - **Tasks in the Meeting protocol.** Its action items can be ticked off, and show an owner and a date when somebody said them. Check them before you rely on them: the model sometimes lists a suggestion nobody agreed to. Other templates show plain lines.
 - **Dictation history.** Open a dictation to see what cleanup changed, and switch between the original and the cleaned text.
 - **Mac menus.** Copy, paste, undo, select all and Quit now work from the keyboard and the menu bar.
+- **Download the AI model in the app.** Settings › Models and the Brief tab offer a Download button with the size and progress, instead of a Terminal command. Closing “Add model…” no longer stops a download.
 
 **What is different**
 

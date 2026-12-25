@@ -32,6 +32,8 @@ DEFAULT_BASE_URL = "http://127.0.0.1:11434"
 DEFAULT_MODEL = "qwen3.5:4b"
 DICTATION_BASE_URL = "http://127.0.0.1:11434"
 DICTATION_ENDPOINTS = frozenset({"api/tags", "api/show", "api/chat"})
+MODEL_NOT_DOWNLOADED = "The local AI model isn’t downloaded yet. Download it in Settings › Models."
+NOT_RUNNING = "Ollama isn’t running right now. Try again in a moment."
 
 # Deliberately generous chars-per-token for German/English mixed text, used
 # only to size num_ctx -- never to decide whether to send. Overestimating
@@ -152,11 +154,12 @@ class OllamaProvider:
 
         try:
             body = _post(f"{self.base_url}/api/chat", payload, COMPLETE_TIMEOUT)
+        except urllib.error.HTTPError as exc:
+            if exc.code == 404:
+                raise LLMError(MODEL_NOT_DOWNLOADED) from exc
+            raise LLMError(f"Ollama request failed: {exc}") from exc
         except urllib.error.URLError as exc:
-            raise LLMError(
-                f"Could not reach Ollama at {self.base_url}: {exc.reason}. "
-                f"Is `ollama serve` running?"
-            ) from exc
+            raise LLMError(NOT_RUNNING) from exc
         except Exception as exc:
             raise LLMError(f"Ollama request failed: {exc}") from exc
 
@@ -166,8 +169,7 @@ class OllamaProvider:
                 f"{self.model} returned no summary text. Try again, or choose a different "
                 f"Local AI model in Settings › Models."
                 if info else
-                f"{self.model} is not available in Ollama. Pull it with `ollama pull {self.model}`, "
-                f"or choose a different Local AI model in Settings › Models."
+                MODEL_NOT_DOWNLOADED
             )
         return LLMResponse(
             content=content,

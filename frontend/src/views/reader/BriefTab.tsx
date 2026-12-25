@@ -5,6 +5,7 @@ import { BriefPanel } from "../../components/BriefPanel";
 import { useCopy } from "../../components/DictationSheet";
 import { Alert } from "../../components/ui/Alert";
 import { toast } from "../../components/ui/Toast";
+import { useLocalAiDownload } from "../../hooks/useLocalAiDownload";
 import { jobDisplayTitle } from "../../format";
 import type { Brief, BriefTemplate, Job } from "../../types";
 import { CopyTool, FindTool } from "./TranscriptTools";
@@ -29,12 +30,37 @@ export function pickBriefTemplate(jobId: string, template: string) {
 
 const message = (reason: unknown) => reason instanceof Error ? reason.message : "Try again.";
 
+/** Set while the model that writes briefs is known not to be on this Mac. */
+export interface MissingModel { size: string | null; onInstalled: () => void }
+
+/** Instead of "Generate brief", which could only fail. */
+function ModelDownload({ model, size, onInstalled }: MissingModel & { model: string }) {
+  const download = useLocalAiDownload(model, onInstalled);
+  return (
+    <div className="brief-cta">
+      <p>The local AI model isn’t downloaded yet. Parello uses it to write briefs.</p>
+      {download.busy ? (
+        <>
+          <p role="status">{download.other && `${download.other} · `}{download.progress}</p>
+          {download.canCancel && <button className="btn ghost" type="button" onClick={() => void download.cancel()}>Cancel download</button>}
+        </>
+      ) : (
+        <button className="btn" type="button" onClick={() => void download.start()}>
+          {download.again ? "Retry download" : size ? `Download (${size})` : "Download"}
+        </button>
+      )}
+      {download.error && <p className="list-caption is-error" role="alert">{download.error}</p>}
+    </div>
+  );
+}
+
 interface Props {
   job: Job;
   onRefresh: () => void;
   speakerSlots: ReadonlyMap<string, number>;
   /** The local model that writes briefs. */
   model?: string;
+  missingModel?: MissingModel;
   defaultTemplate: string;
   onTemplate?: (id: string) => void;
   /** Just back from Templates. `onPickerFocused` is called once the picker has the focus. */
@@ -49,7 +75,7 @@ interface Props {
  *
  *  A brief being written is known from two places: `writing` for requests of this window,
  *  at once, and `job.brief_generating`, the server's answer, for anything else. */
-export function BriefTab({ job, onRefresh, speakerSlots, model, defaultTemplate, onTemplate, focusPicker, onPickerFocused, onManage, onOpenModels }: Props) {
+export function BriefTab({ job, onRefresh, speakerSlots, model, missingModel, defaultTemplate, onTemplate, focusPicker, onPickerFocused, onManage, onOpenModels }: Props) {
   const jobId = job.id;
   const [templates, setTemplates] = useState<BriefTemplate[]>([]);
   const [brief, setBrief] = useState<Brief | null | undefined>(undefined);   // undefined = not loaded
@@ -358,6 +384,8 @@ export function BriefTab({ job, onRefresh, speakerSlots, model, defaultTemplate,
               <i style={{ width: "84%" }} />
               <i style={{ width: "66%" }} />
             </div>
+          ) : missingModel && model ? (
+            <ModelDownload model={model} {...missingModel} />
           ) : (
             <div className="brief-cta">
               <p>No brief yet. Generate one from the transcript and the speaker labels above.</p>

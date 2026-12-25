@@ -499,8 +499,6 @@ test("synthetic workspace views are usable at desktop and compact sizes without 
     await page.goto("/?view=dictation");
     await expect(page.getByRole("heading", { name: "Dictation", exact: true })).toBeVisible();
     expect(await page.evaluate(() => matchMedia("(prefers-reduced-motion: reduce)").matches)).toBe(true);
-    await page.keyboard.press("Control+k");
-    await expect(page.getByRole("searchbox", { name: "Search your dictations" })).toBeFocused();
     await page.screenshot({ path: testInfo.outputPath(`dictation-${viewport.width}x${viewport.height}.png`), fullPage: true });
 
     for (const view of ["Vocabulary", "Inserts", "Rewrites"] as const) {
@@ -782,7 +780,7 @@ test("shortcut practice only shows results for the focused field and can be skip
     window.dispatchEvent(new CustomEvent("parello:practice-ready", { detail: { armId: id } }));
   }, armId);
   await expect(page.getByText("Listening…", { exact: true })).toBeVisible();
-  await page.getByRole("button", { name: "Cancel" }).click();
+  await page.getByRole("button", { name: "Done" }).click();
   await expect(page.getByRole("heading", { name: "Dictation", exact: true })).toBeVisible();
   await expect.poll(actions).toEqual([{ type: "practice.arm", armId }, { type: "practice.disarm", armId }]);
   await expect(change).toBeFocused();

@@ -10,7 +10,7 @@ final class WorkspaceWindow: NSWindowController, NSWindowDelegate {
         let content = WorkspaceViewController(controller: controller, onRetry: onRetry)
         workspace = content
         let window = NSWindow(
-            contentRect: NSRect(x: 0, y: 0, width: 960, height: 640),
+            contentRect: NSRect(origin: .zero, size: WorkspaceWindowFrame.contentSize),
             styleMask: [.titled, .closable, .miniaturizable, .resizable],
             backing: .buffered,
             defer: false
@@ -19,9 +19,7 @@ final class WorkspaceWindow: NSWindowController, NSWindowDelegate {
         // Closing hides the window; the workspace page (and any meeting recording) keeps running.
         window.isReleasedWhenClosed = false
         window.title = "Parello"
-        window.minSize = NSSize(width: 760, height: 520)
-        window.center()
-        window.contentViewController = content
+        WorkspaceWindowFrame.attach(content, to: window)
         window.delegate = self
     }
 

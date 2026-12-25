@@ -4,7 +4,7 @@ import { afterEach, expect, it, vi } from "vitest";
 
 import { api } from "../api";
 import { nativeBridge } from "../dictation/nativeBridge";
-import type { ModelsOverview } from "../types";
+import type { LocalModelInstall, ModelsOverview } from "../types";
 import { ModelPicker } from "./ModelPicker";
 import { overview } from "./modelsFixture";
 
@@ -153,4 +153,92 @@ it("says how fast the local model answered", async () => {
   vi.mocked(api.testLocalModel).mockResolvedValue({ ok: false, model: "qwen3.5:4b", elapsed_ms: 15_000, message: "The model did not answer." });
   await user.click(screen.getByRole("button", { name: "Test" }));
   expect(await screen.findByText("The model did not answer.")).toBeTruthy();
+});
+
+/** The Local AI model in use is not on this Mac. */
+function missing(): ModelsOverview {
+  const data = overview({}, { local_ai: { ready: false, runtime: "reachable", model_status: "missing" } });
+  data.roles[2].options[0] = { ...data.roles[2].options[0], size_label: "9.5 GB" };
+  return data;
+}
+const localInstall = (patch: Partial<LocalModelInstall> = {}): LocalModelInstall => ({
+  state: "idle", model: null, completed: 0, total: 0, message: "", ...patch,
+});
+const running = localInstall({ state: "downloading", model: "qwen3.5:4b", completed: 37, total: 100 });
+const localRow = async () => (await screen.findByRole("combobox", { name: "Local AI model" })).closest(".list-row") as HTMLElement;
+
+it("offers to download a Local AI model that is not on this Mac, with its size", async () => {
+  vi.spyOn(api, "getModels").mockResolvedValue(missing());
+  vi.spyOn(api, "getLocalInstall").mockResolvedValue(localInstall());
+  const start = vi.spyOn(api, "installLocalModel").mockResolvedValue(running);
+  const user = userEvent.setup();
+  renderPicker();
+  const row = await localRow();
+  expect(within(row).getByText("Not downloaded · 9.5 GB")).toBeTruthy();
+  expect(row.textContent).not.toMatch(/ollama pull|Terminal/);
+  await user.click(within(row).getByRole("button", { name: "Download" }));
+  expect(start).toHaveBeenCalledExactlyOnceWith("qwen3.5:4b");
+});
+
+it("shows a running Local AI download and can cancel it", async () => {
+  vi.spyOn(api, "getModels").mockResolvedValue(missing());
+  vi.spyOn(api, "getLocalInstall").mockResolvedValue(running);
+  const cancel = vi.spyOn(api, "cancelLocalInstall").mockResolvedValue({ ...running, state: "cancelled" });
+  const user = userEvent.setup();
+  renderPicker();
+  const row = await localRow();
+  expect(await within(row).findByText("Downloading… 37%")).toBeTruthy();
+  expect((within(row).getByRole("combobox") as HTMLSelectElement).disabled).toBe(true);
+  await user.click(within(row).getByRole("button", { name: "Cancel download" }));
+  expect(cancel).toHaveBeenCalledOnce();
+  expect(await within(row).findByRole("button", { name: "Retry download" })).toBeTruthy();
+});
+
+it("names another model that is downloading, even when the selected one is ready", async () => {
+  vi.spyOn(api, "getModels").mockResolvedValue(overview({}, { local_ai: { ready: true, runtime: "reachable" } }));
+  vi.spyOn(api, "getLocalInstall").mockResolvedValue({ ...running, model: "smollm:135m", completed: 40 });
+  renderPicker();
+  expect(await screen.findByText("smollm:135m · Downloading… 40%")).toBeTruthy();
+  expect(screen.queryByText("Ready in Ollama")).toBeNull();
+});
+
+it("shows the running download when the start is refused because one already runs", async () => {
+  vi.spyOn(api, "getModels").mockResolvedValue(missing());
+  vi.spyOn(api, "getLocalInstall").mockResolvedValueOnce(localInstall()).mockResolvedValue(running);
+  vi.spyOn(api, "installLocalModel").mockRejectedValue(new Error("Another download is running."));
+  const user = userEvent.setup();
+  renderPicker();
+  await user.click(within(await localRow()).getByRole("button", { name: "Download" }));
+  expect(await screen.findByText("Downloading… 37%")).toBeTruthy();
+  expect(screen.queryByRole("alert")).toBeNull();
+});
+
+it("reloads the models and refreshes the capabilities once the Local AI download is ready", async () => {
+  const load = vi.spyOn(api, "getModels").mockResolvedValueOnce(missing())
+    .mockResolvedValue(overview({}, { local_ai: { ready: true, runtime: "reachable" } }));
+  vi.spyOn(api, "getLocalInstall").mockResolvedValueOnce(running).mockResolvedValue({ ...running, state: "ready" });
+  const refresh = vi.fn().mockResolvedValue(undefined);
+  render(<ModelPicker onRetryCapabilities={refresh} />);
+  expect(await screen.findByText("Ready in Ollama", undefined, { timeout: 3000 })).toBeTruthy();
+  expect(load).toHaveBeenCalledTimes(2);
+  expect(refresh).toHaveBeenCalledOnce();
+});
+
+it("says Retry download after a failed attempt and why it failed", async () => {
+  vi.spyOn(api, "getModels").mockResolvedValue(missing());
+  vi.spyOn(api, "getLocalInstall").mockResolvedValue(
+    localInstall({ state: "failed", model: "qwen3.5:4b", message: "The download stopped." }));
+  renderPicker();
+  expect(await screen.findByRole("button", { name: "Retry download" })).toBeTruthy();
+  expect(screen.getByRole("alert").textContent).toBe("The download stopped.");
+});
+
+it("says why a download of another model failed", async () => {
+  vi.spyOn(api, "getModels").mockResolvedValue(missing());
+  vi.spyOn(api, "getLocalInstall").mockResolvedValueOnce({ ...running, model: "smollm:135m" }).mockResolvedValue(
+    localInstall({ state: "failed", model: "smollm:135m", message: "The download stopped. Check your internet connection, then try again." }));
+  renderPicker();
+  expect((await screen.findByRole("alert", undefined, { timeout: 3000 })).textContent)
+    .toBe("smollm:135m: The download stopped. Check your internet connection, then try again.");
+  expect(within(await localRow()).getByRole("button", { name: "Download" })).toBeTruthy();
 });

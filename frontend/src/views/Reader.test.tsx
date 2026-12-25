@@ -5,7 +5,7 @@ import { afterEach, expect, it, vi } from "vitest";
 import { api } from "../api";
 import { nativeBridge } from "../dictation/nativeBridge";
 import { toast, Toasts } from "../components/ui/Toast";
-import type { Brief, Job, Transcript } from "../types";
+import type { Brief, Job, LocalModelInstall, Transcript } from "../types";
 import { Reader, relatedVersions } from "./Reader";
 import { pickBriefTemplate } from "./reader/BriefTab";
 
@@ -15,6 +15,7 @@ vi.mock("../api", () => ({
     audioUrl: vi.fn((id: string) => `/api/jobs/${id}/audio`),
     renameSpeakers: vi.fn(), setLineSpeaker: vi.fn(), resetSpeakers: vi.fn(),
     polishTranscript: vi.fn(),
+    installLocalModel: vi.fn(), getLocalInstall: vi.fn(), cancelLocalInstall: vi.fn(),
     getBrief: vi.fn(), generateBrief: vi.fn(), tickBriefTask: vi.fn(), fileText: vi.fn(), listBriefTemplates: vi.fn(async () => ({ templates: [] })),
   },
 }));
@@ -841,6 +842,69 @@ it("shows the empty brief action without importing a sibling's brief", async () 
   expect(await screen.findByText("No brief yet. Generate one from the transcript and the speaker labels above.")).toBeTruthy();
   expect(screen.queryByText("First version brief")).toBeNull();
   expect(api.generateBrief).not.toHaveBeenCalled();
+});
+
+it("offers to download a missing model instead of generating a brief", async () => {
+  const job = makeReaderJob();
+  vi.mocked(api.getJob).mockResolvedValue(job);
+  vi.mocked(api.transcript).mockResolvedValue({ kind: "plain", speakers: [], lines: [
+    { start: 0, end: 1, speaker: null, text: "Transcript text." },
+  ] });
+  vi.mocked(api.getBrief).mockResolvedValue(null);
+  const running = { state: "downloading" as const, model: "gemma4:e4b", completed: 37, total: 100, message: "" };
+  vi.mocked(api.getLocalInstall).mockResolvedValueOnce({ ...running, state: "idle", model: null })
+    .mockResolvedValue({ ...running, state: "ready" });
+  vi.mocked(api.installLocalModel).mockResolvedValue(running);
+  const onInstalled = vi.fn();
+  render(<Reader jobId={job.id} jobs={[job]} polishModel="gemma4:e4b"
+    missingModel={{ size: "9.5 GB", onInstalled }} onBack={vi.fn()} onRefresh={vi.fn()} />);
+  fireEvent.click(await screen.findByRole("button", { name: "Brief" }));
+  expect(await screen.findByText("The local AI model isn’t downloaded yet. Parello uses it to write briefs.")).toBeTruthy();
+  expect(screen.queryByRole("button", { name: "Generate brief" })).toBeNull();
+  fireEvent.click(screen.getByRole("button", { name: "Download (9.5 GB)" }));
+  expect(api.installLocalModel).toHaveBeenCalledWith("gemma4:e4b");
+  expect((await screen.findByText("Downloading… 37%")).getAttribute("role")).toBe("status");
+  expect(screen.getByRole("button", { name: "Cancel download" })).toBeTruthy();
+  await waitFor(() => expect(onInstalled).toHaveBeenCalledOnce(), { timeout: 3000 });
+});
+
+/** The Brief tab with the model reported missing, while the download status is as given. */
+async function openMissingModelBrief(...states: LocalModelInstall[]) {
+  const job = makeReaderJob();
+  vi.mocked(api.getJob).mockResolvedValue(job);
+  vi.mocked(api.transcript).mockResolvedValue({ kind: "plain", speakers: [], lines: [
+    { start: 0, end: 1, speaker: null, text: "Transcript text." },
+  ] });
+  vi.mocked(api.getBrief).mockResolvedValue(null);
+  vi.mocked(api.getLocalInstall).mockReset();
+  for (const state of states.slice(0, -1)) vi.mocked(api.getLocalInstall).mockResolvedValueOnce(state);
+  vi.mocked(api.getLocalInstall).mockResolvedValue(states[states.length - 1]);
+  const onInstalled = vi.fn();
+  render(<Reader jobId={job.id} jobs={[job]} polishModel="gemma4:e4b"
+    missingModel={{ size: "9.5 GB", onInstalled }} onBack={vi.fn()} onRefresh={vi.fn()} />);
+  fireEvent.click(await screen.findByRole("button", { name: "Brief" }));
+  await screen.findByText("The local AI model isn’t downloaded yet. Parello uses it to write briefs.");
+  return onInstalled;
+}
+const readyInstall: LocalModelInstall = { state: "ready", model: "gemma4:e4b", completed: 100, total: 100, message: "" };
+
+it("looks again when the model finished downloading while the Brief tab was away", async () => {
+  const onInstalled = await openMissingModelBrief(readyInstall);
+  await waitFor(() => expect(onInstalled).toHaveBeenCalledOnce());
+});
+
+it("ignores a finished download of another model", async () => {
+  const onInstalled = await openMissingModelBrief({ ...readyInstall, model: "smollm:135m" });
+  await act(async () => {});
+  expect(api.getLocalInstall).toHaveBeenCalled();
+  expect(onInstalled).not.toHaveBeenCalled();
+});
+
+it("looks again only once for a download it watched finishing", async () => {
+  const onInstalled = await openMissingModelBrief({ ...readyInstall, state: "downloading", completed: 37 }, readyInstall);
+  await waitFor(() => expect(onInstalled).toHaveBeenCalled(), { timeout: 3000 });
+  await act(async () => {});
+  expect(onInstalled).toHaveBeenCalledOnce();
 });
 
 it("refreshes brief staleness after a speaker rename while the brief tab is open", async () => {

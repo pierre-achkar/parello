@@ -143,6 +143,16 @@ def _set(ctx, **fields) -> None:
         ctx.local_install.update(fields)
 
 
+# ponytail: keyword match on Ollama's error text; use its error codes if it ever exposes them.
+def _plain_pull_error(text: str) -> str:
+    offline = ("no such host", "dial tcp", "connection refused", "connection reset", "network is unreachable",
+               "timeout", "deadline exceeded", "max retries exceeded", "unexpected eof")
+    if not any(word in text.lower() for word in offline):
+        return text
+    log.info("Model download failed: %s", text)
+    return "The download stopped. Check your internet connection, then try again."
+
+
 def _install(ctx, model: str) -> None:
     cancel = ctx.local_install_cancel
     try:
@@ -152,7 +162,7 @@ def _install(ctx, model: str) -> None:
                 if cancel.is_set():
                     break
                 if line.get("error"):
-                    raise RuntimeError(str(line["error"]))
+                    raise RuntimeError(_plain_pull_error(str(line["error"])))
                 _set(ctx, **{k: line[k] for k in ("completed", "total") if k in line})
         finally:
             pull.close()

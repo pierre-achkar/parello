@@ -25,12 +25,14 @@ ENTRIES: tuple[dict[str, Any], ...] = (
     {"id": PARAKEET_ID, "family": "parakeet", "label": "Parakeet TDT v3",
      "roles": SPEECH_ROLES, "languages": "25 European languages, including English and German",
      "size_bytes": int(2.5 * GB), "size_label": "2.5 GB"},
+    # Download sizes from Ollama's registry (December 2026), shown as labels; the install itself
+    # checks the exact size and the free disk space.
     {"id": POLISHING_DEFAULT, "family": "ollama", "label": "Qwen 3.5 4B (Ollama)",
      "roles": ("polishing",), "languages": "English and German",
-     "size_bytes": None, "size_label": None},
+     "size_bytes": int(4.0 * GB), "size_label": "4 GB"},
     {"id": POLISHING_LARGE, "family": "ollama", "label": "Gemma 4 E4B (Ollama)",
      "roles": ("polishing",), "languages": "English, German and many more", "license": "Apache-2.0",
-     "size_bytes": None, "size_label": None},
+     "size_bytes": int(9.5 * GB), "size_label": "9.5 GB"},
 )
 
 _REPO_ID = re.compile(r"^[A-Za-z0-9][A-Za-z0-9._-]{0,95}/[A-Za-z0-9][A-Za-z0-9._-]{0,95}$")

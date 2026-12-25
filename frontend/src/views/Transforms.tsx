@@ -380,9 +380,9 @@ export function Transforms({
               <button className="fb-btn is-primary" type="button" onClick={() => void onRetryCapabilities()}>Test again</button>
             </>}>Rewrites pause until it is back.</Alert>
           ) : (
-            <Alert tone="warn" title={cleanup.model_status === "missing" ? "Cleanup model missing" : "Cleanup model can’t be used"}
+            <Alert tone="warn" title={cleanup.model_status === "missing" ? "Local AI model not downloaded" : "Cleanup model can’t be used"}
                    actions={<button className="fb-btn is-primary" type="button" onClick={onOpenModels}>Open Models</button>}>
-              {cleanup.model_status === "missing" ? `${cleanup.model} isn’t installed in Ollama, so rewrites can’t run.`
+              {cleanup.model_status === "missing" ? "The local AI model isn’t downloaded yet, so rewrites can’t run."
                 : `${cleanup.model}. ${cleanup.error || "It isn’t ready."}`}
             </Alert>
           )}

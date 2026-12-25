@@ -48,8 +48,7 @@ def _llm_capabilities(settings: dict) -> dict:
             "model": local_model,
             "context_length": local_ctx,
             "error": None if local_ok else
-                     f"Ollama isn't reachable, or {local_model!r} isn't pulled "
-                     f"(`ollama pull {local_model}`).",
+                     "Ollama isn’t running, or the local AI model isn’t downloaded yet.",
         },
     }
 

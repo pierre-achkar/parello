@@ -53,3 +53,6 @@ def test_models_row_offers_gemma_and_keeps_a_pinned_qwen_selected(tmp_path, monk
     assert local["recommended"]["model"] == "gemma4:e4b"
     assert local["selected"] == {"model": "qwen3.5:4b", "family": "ollama", "custom": False}
     assert [o["id"] for o in local["options"]] == ["qwen3.5:4b", "gemma4:e4b"]
+    sizes = {o["id"]: o["size_label"] for o in local["options"]}
+    assert sizes == {"qwen3.5:4b": "4 GB", "gemma4:e4b": "9.5 GB"}
+    assert all(o["size_bytes"] > 0 for o in local["options"])

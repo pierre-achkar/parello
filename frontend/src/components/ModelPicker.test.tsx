@@ -88,6 +88,8 @@ it("words a speech download like the other rows, with the percent rounded down",
   vi.spyOn(api, "getDictationModelDownload").mockResolvedValue(operation);
   renderPicker();
   expect(await screen.findByText(/^Downloading… 37%$/)).toBeTruthy();
+  // The row says one thing at a time: no "Not downloaded" next to the progress.
+  expect(screen.queryByText("Not downloaded · 2.5 GB")).toBeNull();
 });
 
 it("cancels a download that an earlier visit started", async () => {

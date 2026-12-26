@@ -1,13 +1,16 @@
 import { act, cleanup, render, screen, waitFor, within } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
-import { afterEach, expect, it, vi } from "vitest";
+import { afterEach, beforeEach, expect, it, vi } from "vitest";
 
 import { api } from "../api";
 import { nativeBridge } from "../dictation/nativeBridge";
-import type { LocalModelInstall, ModelsOverview } from "../types";
+import { KEEP_RUNNING } from "../models/preparationState";
+import type { LocalModelCheck, LocalModelInstall, ModelsOverview } from "../types";
 import { ModelPicker } from "./ModelPicker";
 import { overview } from "./modelsFixture";
 
+// No size from Ollama's site unless a test says otherwise, so the catalog label shows.
+beforeEach(() => { vi.spyOn(api, "checkLocalModel").mockRejectedValue(new Error("offline")); });
 afterEach(() => { cleanup(); vi.restoreAllMocks(); });
 
 const renderPicker = () => render(<ModelPicker onRetryCapabilities={vi.fn().mockResolvedValue(undefined)} />);
@@ -187,18 +190,18 @@ it("shows a running Local AI download and can cancel it", async () => {
   const user = userEvent.setup();
   renderPicker();
   const row = await localRow();
-  expect(await within(row).findByText("Downloading… 37%")).toBeTruthy();
+  expect(await within(row).findByText("Downloading… 37% of 0.1 GB")).toBeTruthy();
   expect((within(row).getByRole("combobox") as HTMLSelectElement).disabled).toBe(true);
   await user.click(within(row).getByRole("button", { name: "Cancel download" }));
   expect(cancel).toHaveBeenCalledOnce();
-  expect(await within(row).findByRole("button", { name: "Retry download" })).toBeTruthy();
+  expect(await within(row).findByRole("button", { name: "Download" })).toBeTruthy();
 });
 
 it("names another model that is downloading, even when the selected one is ready", async () => {
   vi.spyOn(api, "getModels").mockResolvedValue(overview({}, { local_ai: { ready: true, runtime: "reachable" } }));
   vi.spyOn(api, "getLocalInstall").mockResolvedValue({ ...running, model: "smollm:135m", completed: 40 });
   renderPicker();
-  expect(await screen.findByText("smollm:135m · Downloading… 40%")).toBeTruthy();
+  expect(await screen.findByText("smollm:135m · Downloading… 40% of 0.1 GB")).toBeTruthy();
   expect(screen.queryByText("Ready in Ollama")).toBeNull();
 });
 
@@ -209,7 +212,7 @@ it("shows the running download when the start is refused because one already run
   const user = userEvent.setup();
   renderPicker();
   await user.click(within(await localRow()).getByRole("button", { name: "Download" }));
-  expect(await screen.findByText("Downloading… 37%")).toBeTruthy();
+  expect(await screen.findByText("Downloading… 37% of 0.1 GB")).toBeTruthy();
   expect(screen.queryByRole("alert")).toBeNull();
 });
 
@@ -241,4 +244,61 @@ it("says why a download of another model failed", async () => {
   expect((await screen.findByRole("alert", undefined, { timeout: 3000 })).textContent)
     .toBe("smollm:135m: The download stopped. Check your internet connection, then try again.");
   expect(within(await localRow()).getByRole("button", { name: "Download" })).toBeTruthy();
+});
+
+it("shows the size from Ollama's site, and asks only for a missing model", async () => {
+  const check = vi.mocked(api.checkLocalModel).mockResolvedValue({ size_bytes: 9_461_576_343 } as LocalModelCheck);
+  const data = missing();
+  data.roles[2].options[0] = { ...data.roles[2].options[0], size_label: "6 GB" };
+  const load = vi.spyOn(api, "getModels").mockResolvedValue(data);
+  vi.spyOn(api, "getLocalInstall").mockResolvedValue(localInstall());
+  renderPicker();
+  expect(await screen.findByText("Not downloaded · 9.5 GB")).toBeTruthy();
+  expect(check).toHaveBeenCalledExactlyOnceWith("qwen3.5:4b");
+  cleanup();
+  check.mockClear();
+  load.mockResolvedValue(overview({}, { local_ai: { ready: true, runtime: "reachable" } }));
+  renderPicker();
+  expect(await screen.findByText("Ready in Ollama")).toBeTruthy();
+  expect(check).not.toHaveBeenCalled();
+});
+
+it("says not to quit during a download, then cancels to a fresh Download", async () => {
+  vi.spyOn(api, "getModels").mockResolvedValue(missing());
+  vi.spyOn(api, "getLocalInstall").mockResolvedValueOnce({ ...running, completed: 3_515_000_000, total: 9_500_000_000 })
+    .mockResolvedValue({ ...running, state: "cancelled" });
+  vi.spyOn(api, "cancelLocalInstall").mockResolvedValue({ ...running, state: "cancelling" });
+  const user = userEvent.setup();
+  renderPicker();
+  const row = await localRow();
+  expect(await within(row).findByText("Downloading… 37% of 9.5 GB")).toBeTruthy();
+  expect(within(row).getByText(KEEP_RUNNING)).toBeTruthy();
+  await user.click(within(row).getByRole("button", { name: "Cancel download" }));
+  expect(within(row).getByText("Cancelling…")).toBeTruthy();
+  expect(within(row).queryByRole("button", { name: "Cancel download" })).toBeNull();
+  expect(await within(row).findByRole("button", { name: "Download" }, { timeout: 3000 })).toBeTruthy();
+  expect(within(row).queryByText(KEEP_RUNNING)).toBeNull();
+});
+
+it.each([["minimal", true], ["polished", true], ["off", false]] as const)("warns that %s cleanup needs the model: %s", async (cleanup_mode, shown) => {
+  const data = missing();
+  data.roles[2] = { ...data.roles[2], cleanup_mode };
+  vi.spyOn(api, "getModels").mockResolvedValue(data);
+  vi.spyOn(api, "getLocalInstall").mockResolvedValue(localInstall());
+  renderPicker();
+  await localRow();
+  expect(screen.queryByText(/^Cleanup needs the local AI model/) !== null).toBe(shown);
+});
+
+it("does not warn about cleanup once the model is ready", async () => {
+  vi.spyOn(api, "getModels").mockResolvedValue(overview({}, { local_ai: { ready: true, runtime: "reachable", cleanup_mode: "minimal" } }));
+  renderPicker();
+  await localRow();
+  expect(screen.queryByText(/^Cleanup needs/)).toBeNull();
+});
+
+it("says not to quit while the speech model downloads", async () => {
+  vi.spyOn(api, "getModels").mockResolvedValue(downloading());
+  renderPicker();
+  expect(await screen.findByText(KEEP_RUNNING)).toBeTruthy();
 });

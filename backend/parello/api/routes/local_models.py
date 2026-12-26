@@ -2,15 +2,20 @@
 
 from __future__ import annotations
 
+import functools
+import http.client
 import json
 import logging
 import os
 import re
+import socket
 import threading
+import time
 import urllib.error
+import urllib.parse
 import urllib.request
 from pathlib import Path
-from typing import Any, Iterator
+from typing import Any, Callable, Iterator
 
 from fastapi import APIRouter, HTTPException
 
@@ -26,7 +31,12 @@ log = logging.getLogger(__name__)
 _NAME = re.compile(r"^[a-z0-9][a-z0-9._-]*(/[a-z0-9._-]+)*(:[A-Za-z0-9._-]+)?$")
 REGISTRY = "https://registry.ollama.ai/v2"
 GIB = 2**30
-_BUSY = ("downloading", "loading")
+_BUSY = ("downloading", "loading", "cancelling")
+_PIECE = re.compile(r"sha256-([0-9a-f]{64})(?:[.-].+)?")  # finished, or still being written (.tmp)
+_DIGEST = re.compile(rb"sha256:([0-9a-f]{64})")
+_MANIFEST_MAX = 16 * 2**20
+_SETTLE_SECONDS = 1.0  # Ollama stops writing within a second of the closed connection (measured, 0.40.21)
+_STOPPED = "The download stopped. Check your internet connection, then try again."
 
 
 def _opener() -> urllib.request.OpenerDirector:
@@ -41,41 +51,67 @@ def _ollama_json(path: str, payload: dict | None, timeout: float) -> dict:
         return json.load(r)
 
 
-def _ollama_pull(model: str) -> Iterator[dict]:
-    """Yield Ollama's streamed pull progress; closing the generator closes the connection."""
-    req = urllib.request.Request(f"{DICTATION_BASE_URL}/api/pull",
-                                 data=json.dumps({"model": model, "stream": True}).encode(),
-                                 headers={"Content-Type": "application/json"})
-    with _opener().open(req, timeout=60) as r:
-        for line in r:
+def _ollama_pull(model: str, on_open: Callable[[Callable[[], None]], None] | None = None) -> Iterator[dict]:
+    """Yield Ollama's streamed pull progress; closing the generator closes the connection.
+
+    `on_open` is handed a function that ends the stream from another thread. A stalled download sends no line
+    for over a minute (measured), so a read that is waiting has to be woken up for Cancel to work."""
+    url = urllib.parse.urlsplit(DICTATION_BASE_URL)
+    conn = http.client.HTTPConnection(url.hostname, url.port, timeout=60)  # no proxy, like _opener()
+    try:
+        conn.request("POST", "/api/pull", json.dumps({"model": model, "stream": True}),
+                     {"Content-Type": "application/json"})
+        sock = conn.sock
+        if on_open:
+            on_open(lambda: sock.shutdown(socket.SHUT_RDWR))
+        response = conn.getresponse()
+        if response.status >= 400:
+            raise OSError(f"Ollama answered {response.status}.")
+        for line in response:
             if line.strip():
                 yield json.loads(line)
+    finally:
+        conn.close()
 
 
-def _registry_size(model: str) -> int | None:
-    """Bytes of the model's layers from the Ollama registry; None if unknowable; LookupError if unknown to it."""
+@functools.lru_cache(maxsize=8)  # failures raise and are not remembered
+def _registry_manifests(model: str) -> tuple[dict, ...]:
+    """The model's build manifests from the Ollama registry (several when it ships as GGUF and MLX)."""
     name, _, tag = model.partition(":")
     parts = name.split("/")
-    if len(parts) > 2 or (len(parts) == 2 and "." in parts[0]):
-        return None
     namespace, short = (parts[0], parts[1]) if len(parts) == 2 else ("library", parts[0])
+
     def manifest(ref: str) -> dict:
         req = urllib.request.Request(f"{REGISTRY}/{namespace}/{short}/{ref}", headers={
             "Accept": "application/vnd.ollama.manifest.list.v2+json, application/vnd.docker.distribution.manifest.v2+json"})
         with urllib.request.urlopen(req, timeout=10) as r:
             return json.load(r)
 
+    found = manifest(f"manifests/{tag}")
+    if "manifests" not in found:
+        return (found,)
+    return tuple({"_digest": child["digest"], **manifest(f"blobs/{child['digest']}")} for child in found["manifests"])
+
+
+def _in_registry(model: str) -> bool:
+    """False for models kept on other hosts, which the Ollama registry cannot describe."""
+    parts = model.partition(":")[0].split("/")
+    return len(parts) == 1 or (len(parts) == 2 and "." not in parts[0])
+
+
+def _registry_size(model: str) -> int | None:
+    """Bytes of the model's layers from the Ollama registry; None if unknowable; LookupError if unknown to it."""
+    if not _in_registry(model):
+        return None
+
     def total(found: dict) -> int | None:
         sizes = [x.get("size") for x in [found.get("config") or {"size": 0}, *found["layers"]]]
         return sum(sizes) if all(isinstance(s, int) for s in sizes) else None
 
     try:
-        found = manifest(f"manifests/{tag}")
-        if "manifests" not in found:
-            return total(found)
         # One model can come in several builds (GGUF, MLX) and Ollama picks one itself.
         # ponytail: report the largest so the label and disk check never understate.
-        totals = [total(manifest(f"blobs/{child['digest']}")) for child in found["manifests"]]
+        totals = [total(found) for found in _registry_manifests(model)]
         return max(totals) if totals and all(totals) else None
     except urllib.error.HTTPError as exc:
         if exc.code == 404:
@@ -85,8 +121,65 @@ def _registry_size(model: str) -> int | None:
         return None
 
 
+def _registry_pieces(model: str) -> frozenset[str]:
+    """Hex digests of every piece of every build of the model; empty if they cannot be known."""
+    if not _in_registry(model):
+        return frozenset()
+    try:
+        digests: list[str] = []
+        for found in _registry_manifests(model):
+            digests += [x["digest"] for x in [found.get("config"), *found["layers"]] if x]
+            if "_digest" in found:
+                digests.append(found["_digest"])
+        return frozenset(d.removeprefix("sha256:") for d in digests)
+    except Exception:
+        return frozenset()
+
+
 def _models_dir() -> Path:
     return Path(os.environ.get("OLLAMA_MODELS") or Path.home() / ".ollama" / "models")
+
+
+def _digests_in_use(store: Path) -> set[str]:
+    """Every piece an installed model needs: named in a manifest, or in a manifest that is itself kept as a piece."""
+    todo: list[str] = []
+    for root in ("manifests", "manifests-v2"):
+        for path in (store / root).rglob("*"):
+            if path.is_symlink():
+                todo.append(os.readlink(path).rpartition("sha256-")[2])
+            if path.is_file():
+                todo += [d.decode() for d in _DIGEST.findall(path.read_bytes())]
+    keep: set[str] = set()
+    while todo:
+        digest = todo.pop()
+        if digest in keep:
+            continue
+        keep.add(digest)
+        blob = store / "blobs" / f"sha256-{digest}"
+        if blob.is_file() and blob.stat().st_size <= _MANIFEST_MAX:
+            with blob.open("rb") as f:
+                if f.read(1) == b"{":  # a manifest kept as a piece names further pieces
+                    todo += [d.decode() for d in _DIGEST.findall(b"{" + f.read())]
+    return keep
+
+
+def _remove_unfinished(pieces: frozenset[str]) -> None:
+    """After Cancel: delete this model's downloaded pieces, except any an installed model also uses."""
+    if not pieces:
+        return
+    store = _models_dir()
+    try:
+        for _ in range(5):  # look again until a pass finds nothing left
+            time.sleep(_SETTLE_SECONDS)
+            keep = _digests_in_use(store)
+            found = [p for p in (store / "blobs").iterdir()
+                     if (m := _PIECE.fullmatch(p.name)) and m[1] in pieces and m[1] not in keep]
+            for path in found:
+                path.unlink(missing_ok=True)
+            if not found:
+                break
+    except OSError:
+        log.info("The cancelled download could not be removed.", exc_info=True)
 
 
 def normalize(model: Any) -> str:
@@ -150,13 +243,22 @@ def _plain_pull_error(text: str) -> str:
     if not any(word in text.lower() for word in offline):
         return text
     log.info("Model download failed: %s", text)
-    return "The download stopped. Check your internet connection, then try again."
+    return _STOPPED
 
 
 def _install(ctx, model: str) -> None:
     cancel = ctx.local_install_cancel
+
+    def opened(stop: Callable[[], None]) -> None:
+        with ctx.local_install_lock:
+            ctx.local_install_stop = stop
+        if cancel.is_set():  # cancelled before there was a connection to end
+            stop()
+
     try:
-        pull = _ollama_pull(model)
+        # Cached by the check in install(), unless the model is already installed (then it does not ask the registry).
+        pieces = _registry_pieces(model)
+        pull = _ollama_pull(model, opened)
         try:
             for line in pull:
                 if cancel.is_set():
@@ -164,9 +266,18 @@ def _install(ctx, model: str) -> None:
                 if line.get("error"):
                     raise RuntimeError(_plain_pull_error(str(line["error"])))
                 _set(ctx, **{k: line[k] for k in ("completed", "total") if k in line})
+        except TimeoutError:
+            # A stalled download: Ollama sends no line and no error (measured: silent for 80 s).
+            if not cancel.is_set():
+                raise RuntimeError(_STOPPED) from None
+        except Exception:
+            if not cancel.is_set():  # Cancel ends a waiting read by closing the connection
+                raise
         finally:
+            ctx.local_install_stop = None
             pull.close()
         if cancel.is_set():
+            _remove_unfinished(pieces)
             return _set(ctx, state="cancelled", message="Download cancelled.")
         _set(ctx, state="loading", message="")
         try:
@@ -216,5 +327,14 @@ def install_status(ctx: Ctx) -> dict:
 
 @router.delete("/api/models/local_ai/install")
 def cancel_install(ctx: Ctx) -> dict:
-    ctx.local_install_cancel.set()
+    with ctx.local_install_lock:
+        if ctx.local_install["state"] in ("downloading", "loading"):
+            ctx.local_install["state"] = "cancelling"
+        ctx.local_install_cancel.set()  # before the connection closes, so the install sees a cancel, not an error
+        stop = ctx.local_install_stop
+    if stop:
+        try:
+            stop()
+        except OSError:
+            pass  # already closed
     return install_status(ctx)

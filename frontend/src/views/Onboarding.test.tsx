@@ -6,6 +6,7 @@ import { api } from "../api";
 import { overview, row } from "../components/modelsFixture";
 import { useLocalAiSetup } from "../hooks/useLocalAiSetup";
 import { useSpeechSetup } from "../hooks/useSpeechSetup";
+import { KEEP_RUNNING } from "../models/preparationState";
 import type { DictationCapabilities, LocalModelCheck, LocalModelInstall } from "../types";
 import { DictationSetup, Onboarding, type DictationSetupProps, type OnboardingProps } from "./Onboarding";
 import { snap } from "./snapshotFixture";
@@ -73,6 +74,7 @@ it("shows one deduplicated speech model row and downloads it", async () => {
   expect(download).toHaveBeenCalledWith("dictation");
   expect(props.onSkip).toHaveBeenCalledOnce();
   expect(await screen.findByRole("button", { name: "Cancel download" })).toBeTruthy();
+  expect(screen.getByText(KEEP_RUNNING)).toBeTruthy();
   expect(screen.queryByRole("textbox", { name: "Practice dictation" })).toBeNull();
 });
 
@@ -247,6 +249,7 @@ it("opens Parello while Local AI is still downloading", async () => {
   vi.spyOn(api, "getLocalInstall").mockResolvedValue(localInstall({ state: "downloading", model: "qwen3.5:4b", completed: 1, total: 2 }));
   const { props, user } = setup();
   expect(await screen.findByText("Downloading… 50%")).toBeTruthy();
+  expect(screen.getByText(KEEP_RUNNING)).toBeTruthy();
   await user.click(screen.getByRole("button", { name: "Open Parello" }));
   expect(props.onFinish).toHaveBeenCalledOnce();
 });

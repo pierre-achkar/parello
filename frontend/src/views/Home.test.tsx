@@ -169,3 +169,15 @@ it("shows the loading state, then an error with retry", async () => {
   await userEvent.click(screen.getByRole("button", { name: "Try again" }));
   expect(view.props.onRetryJobs).toHaveBeenCalledOnce();
 });
+
+it("shows the setup note only when given one", () => {
+  vi.mocked(api.listDictationHistory).mockReturnValue(new Promise(() => {}));
+  vi.mocked(api.insights).mockReturnValue(new Promise(() => {}));
+  vi.mocked(api.getDictationPreferences).mockReturnValue(new Promise(() => {}));
+  const props = { jobs: [], jobsLoading: false, jobsError: null, setupStatus: "Downloading…",
+    onFinishSetup: vi.fn(), onOpenJob: vi.fn(), onOpenDictation: vi.fn(), onRetryJobs: vi.fn() };
+  const view = render(<Home {...props} />);
+  expect(screen.queryByText("Keep it open.")).toBeNull();
+  view.rerender(<Home {...props} setupNote="Keep it open." />);
+  expect(screen.getByText("Keep it open.")).toBeTruthy();
+});

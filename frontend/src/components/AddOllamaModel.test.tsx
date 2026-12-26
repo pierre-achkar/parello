@@ -1,8 +1,9 @@
-import { act, cleanup, render, screen, waitFor } from "@testing-library/react";
+import { act, cleanup, render, screen, waitFor, within } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import { afterEach, expect, it, vi } from "vitest";
 
 import { api } from "../api";
+import { KEEP_RUNNING } from "../models/preparationState";
 import type { LocalModelCheck, LocalModelInstall } from "../types";
 import { ModelPicker } from "./ModelPicker";
 import { overview } from "./modelsFixture";
@@ -83,8 +84,8 @@ it("shows progress, then closes and selects the new model only once the backend 
   vi.spyOn(api, "installLocalModel").mockResolvedValue(install());
   vi.spyOn(api, "getLocalInstall").mockImplementation(async () => states.length > 1 ? states.shift()! : states[0]);
   await user.click(await screen.findByRole("button", { name: "Download and use" }));
-  expect(await screen.findByText("Downloading… 0%")).toBeTruthy();
-  expect(await screen.findByText("Downloading… 42%")).toBeTruthy();
+  expect(await screen.findByText("Downloading… 0% of 0.1 GB")).toBeTruthy();
+  expect(await screen.findByText("Downloading… 42% of 0.1 GB")).toBeTruthy();
   expect(await screen.findByText("Loading in Ollama…")).toBeTruthy();
   expect(screen.queryByText(/Ready/)).toBeNull();
   vi.mocked(api.getModels).mockResolvedValue(overview({}, { local_ai: {
@@ -116,7 +117,7 @@ async function startDownload(user: ReturnType<typeof userEvent.setup>) {
   await openDialog(user);
   await check(user, report());
   await user.click(await screen.findByRole("button", { name: "Download and use" }));
-  await screen.findByText("Downloading… 0%");
+  await screen.findByText("Downloading… 0% of 0.1 GB");
   return cancel;
 }
 
@@ -127,7 +128,7 @@ it.each(["Continue in the background", "Close add ollama model", "Escape"])("kee
   else await user.click(screen.getByRole("button", { name: how }));
   expect(screen.queryByRole("dialog")).toBeNull();
   expect(cancel).not.toHaveBeenCalled();
-  expect(await screen.findByText("llama3:8b · Downloading… 0%")).toBeTruthy();
+  expect(await screen.findByText("llama3:8b · Downloading… 0% of 0.1 GB")).toBeTruthy();
 });
 
 it("stops the download with Cancel download and keeps the dialog open", async () => {
@@ -138,7 +139,7 @@ it("stops the download with Cancel download and keeps the dialog open", async ()
   expect(cancel).toHaveBeenCalledOnce();
   expect(await screen.findByRole("button", { name: "Download and use" })).toBeTruthy();
   expect(screen.getByRole("button", { name: "Cancel" })).toBeTruthy();
-  expect(screen.queryByText("Downloading… 0%")).toBeNull();
+  expect(screen.queryByText("Downloading… 0% of 0.1 GB")).toBeNull();
   expect(picker().value).toBe("");
 });
 
@@ -167,4 +168,15 @@ it.each([
   await openDialog(user);
   await check(user, report({ disk: "insufficient", free_disk_gb, can_download: false }));
   expect(await screen.findByText(text)).toBeTruthy();
+});
+
+it("says not to quit while installing, and waits while cancelling", async () => {
+  const user = userEvent.setup();
+  const cancel = await startDownload(user);
+  expect(screen.getAllByText(KEEP_RUNNING).length).toBeGreaterThan(0);
+  cancel.mockResolvedValue(install({ state: "cancelling" }));
+  await user.click(screen.getByRole("button", { name: "Cancel download" }));
+  const dialog = screen.getByRole("dialog");
+  expect(within(dialog).getByText("Cancelling…")).toBeTruthy();
+  expect((within(dialog).getByRole("button", { name: "Cancel download" }) as HTMLButtonElement).disabled).toBe(true);
 });

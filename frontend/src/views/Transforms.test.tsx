@@ -351,3 +351,15 @@ it("starts a new rewrite when the list could not be loaded", async () => {
   await user.click(row(/New rewrite/));
   expect(document.activeElement).toBe(screen.getByRole("textbox", { name: "Rewrite name" }));
 });
+
+it("says rewrites need the model when every dictation is rewritten and it is missing", () => {
+  setup({ capabilities: { ...capabilities, cleanup: { ...capabilities.cleanup, model_status: "missing" } } });
+  expect(screen.getByText("Rewrites need the local AI model. Until it is downloaded, dictation is inserted exactly as recognised.")).toBeTruthy();
+  expect(screen.queryByText("Each dictation is cleaned with the rewrite marked “In use”.")).toBeNull();
+});
+
+it("describes the rewrite in use once the model is ready", () => {
+  setup({ capabilities: { ...capabilities, cleanup: { ...capabilities.cleanup, status: "ready", model_status: "installed" } } });
+  expect(screen.getByText("Each dictation is cleaned with the rewrite marked “In use”.")).toBeTruthy();
+  expect(screen.queryByText(/^Rewrites need the local AI model/)).toBeNull();
+});

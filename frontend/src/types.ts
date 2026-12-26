@@ -474,7 +474,7 @@ export interface LocalModelCheck {
 }
 
 export interface LocalModelInstall {
-  state: "idle" | "downloading" | "loading" | "ready" | "failed" | "cancelled";
+  state: "idle" | "downloading" | "loading" | "cancelling" | "ready" | "failed" | "cancelled";
   model: string | null; completed: number; total: number; message: string;
 }
 

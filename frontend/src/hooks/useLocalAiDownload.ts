@@ -1,14 +1,16 @@
 import { useCallback, useEffect, useRef, useState } from "react";
 
 import { api } from "../api";
+import { sizeGb } from "../models/preparationState";
 import type { LocalModelInstall } from "../types";
 
 const POLL_MS = 1000;
-const running = (install: LocalModelInstall | null) => install?.state === "downloading" || install?.state === "loading";
+const running = (install: LocalModelInstall | null) =>
+  install?.state === "downloading" || install?.state === "loading" || install?.state === "cancelling";
 
 /** One download of a Local AI model, as Settings › Models and the Brief tab offer it.
  *  The backend downloads one model at a time and keeps going when the screen that started it closes. */
-export function useLocalAiDownload(model: string | undefined, onInstalled: () => void) {
+export function useLocalAiDownload(model: string | undefined, onInstalled: () => void, lookUpSize = false) {
   const [install, setInstall] = useState<LocalModelInstall | null>(null);
   const [problem, setProblem] = useState("");
   const done = useRef(onInstalled);
@@ -20,6 +22,16 @@ export function useLocalAiDownload(model: string | undefined, onInstalled: () =>
   /** A status read that started before Download or Cancel is out of date. */
   const changes = useRef(0);
   const busy = running(install);
+  const [looked, setLooked] = useState<{ model: string; size: string } | null>(null);
+  // Opt-in: the lookup contacts registry.ollama.ai (through the backend), so only where a download is offered.
+  useEffect(() => {
+    if (!lookUpSize || !model) return;
+    let live = true;
+    api.checkLocalModel(model).then(({ size_bytes }) => {
+      if (live && size_bytes) setLooked({ model, size: `${sizeGb(size_bytes)} GB` });
+    }).catch(() => undefined);   // the screen keeps its own size label
+    return () => { live = false; };
+  }, [lookUpSize, model]);
 
   const apply = useCallback((next: LocalModelInstall) => {
     const first = !seenStatus.current;
@@ -85,10 +97,12 @@ export function useLocalAiDownload(model: string | undefined, onInstalled: () =>
     busy,
     other: busy && install!.model !== model ? install!.model : null,
     progress: install?.state === "downloading"
-      ? `Downloading…${install.total > 0 ? ` ${Math.floor(install.completed / install.total * 100)}%` : ""}`
+      ? `Downloading…${install.total > 0 ? ` ${Math.floor(install.completed / install.total * 100)}% of ${sizeGb(install.total)} GB` : ""}`
+      : install?.state === "cancelling" ? "Cancelling…"
       : install?.state === "loading" ? "Loading the model…" : "",
     canCancel: install?.state === "downloading",
-    again: last === "failed" || last === "cancelled",
+    again: last === "failed",
+    size: looked && looked.model === model ? looked.size : null,
     error: problem || (last === "failed" ? install!.message : ""),
     start, cancel, refresh,
   };

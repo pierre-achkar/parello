@@ -295,6 +295,17 @@ def test_local_model_inspection_reports_a_missing_model_in_plain_words(monkeypat
     assert status["error"] == ollama.MODEL_NOT_DOWNLOADED
 
 
+def test_cleanup_without_the_model_keeps_the_words_as_recognised(monkeypatch):
+    """Settings and Rewrites promise this while the model is missing."""
+    monkeypatch.setattr(ollama, "dictation_request_json", lambda path, payload, timeout_s: {"models": []})
+    raw = "Keep 42 items."
+    result = cleanup.cleanup_text(raw, "en", None, cleanup.LocalOllamaClient())
+
+    assert result.text == raw
+    assert result.applied is False
+    assert result.warning == ollama.MODEL_NOT_DOWNLOADED
+
+
 @pytest.mark.parametrize("model,overrides", [
     ("qwen3.5:4b-cloud", {}),
     (MODEL, {"remote_host": "https://ollama.com", "remote_model": "qwen3.5:4b"}),

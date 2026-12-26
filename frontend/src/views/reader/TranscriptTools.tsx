@@ -21,7 +21,7 @@ interface Props {
   /** What Copy puts on the clipboard. */
   text: string;
   /** Left out when this transcript cannot be polished. */
-  polish?: { busy: boolean; done: boolean; run: () => void };
+  polish?: { busy: boolean; done: boolean; run: () => void; /** Why polishing is not possible. */ blocked?: string };
 }
 
 /** A search button that turns into a field. */
@@ -83,8 +83,10 @@ export function TranscriptTools({ query, onQuery, speakers, slots, who, onWho, t
       <span className="rt-sep" aria-hidden="true" />
       <CopyTool label="Copy transcript" copied={copied} onCopy={copy} />
       {polish && (
-        <button className={`rt-icon${polish.done ? " is-active" : ""}`} type="button" aria-label={polishLabel} title={polishLabel}
-                disabled={polish.busy} onClick={polish.run}>
+        <button className={`rt-icon${polish.done ? " is-active" : ""}`} type="button" aria-label={polishLabel} title={polish.blocked ?? polishLabel}
+                // Not `disabled`, so that the hover text and keyboard focus still work.
+                aria-disabled={polish.blocked ? true : undefined}
+                disabled={polish.busy} onClick={polish.blocked ? undefined : polish.run}>
           <TransformIcon size={16} />
         </button>
       )}

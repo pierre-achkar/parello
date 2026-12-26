@@ -15,6 +15,7 @@ interface Props {
   jobsError: string | null;
   setupStatus?: string;
   setupLabel?: string;
+  setupNote?: string;
   speechFraction?: number | null;
   onFinishSetup: () => void;
   onOpenJob: (id: string) => void;
@@ -30,7 +31,7 @@ export function greeting(hour: number, name: string) {
 }
 
 export function Home({
-  name = "", jobs, jobsLoading, jobsError, setupStatus, setupLabel = "Finish speech setup", speechFraction,
+  name = "", jobs, jobsLoading, jobsError, setupStatus, setupLabel = "Finish speech setup", setupNote, speechFraction,
   onFinishSetup, onOpenJob, onOpenDictation, onRetryJobs,
 }: Props) {
   const history = useDictationHistory();
@@ -109,6 +110,7 @@ export function Home({
           <div role="status">
             {setupStatus}
             {speechFraction != null && <progress className="ob-bar" aria-label="Downloading Parakeet" max={1} value={speechFraction} />}
+            {setupNote && <div className="list-sub">{setupNote}</div>}
           </div>
           <button type="button" onClick={onFinishSetup}>{setupLabel}</button>
         </div>

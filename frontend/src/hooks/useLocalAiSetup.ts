@@ -1,6 +1,7 @@
 import { useEffect, useState } from "react";
 
 import { api } from "../api";
+import { sizeGb } from "../models/preparationState";
 import type { LocalModelCheck, LocalModelInstall, ModelRow } from "../types";
 
 const RECHECK_MS = 2000;
@@ -19,7 +20,7 @@ export function useLocalAiSetup(row: ModelRow | undefined, active: boolean) {
   const [tries, setTries] = useState(0);
   const [include, setInclude] = useState(false);
   const [failed, setFailed] = useState(false);
-  const installing = install?.state === "downloading" || install?.state === "loading";
+  const installing = install?.state === "downloading" || install?.state === "loading" || install?.state === "cancelling";
 
   useEffect(() => {
     let live = true;
@@ -50,12 +51,13 @@ export function useLocalAiSetup(row: ModelRow | undefined, active: boolean) {
   const installed = check?.installed === true || (install?.state === "ready" && install.model === model);
   const canDownload = Boolean(check?.can_download) && !installed && !installing;
   const bytes = check?.size_bytes;
-  const size = bytes && bytes > 0 ? `${(bytes / 1_000_000_000).toFixed(1)} GB` : "";
+  const size = bytes && bytes > 0 ? `${sizeGb(bytes)} GB` : "";
 
   let status = "Checking…";
   if (installed) status = "Installed";
   else if (installing) {
     status = install!.state === "loading" ? "Loading the model…"
+      : install!.state === "cancelling" ? "Cancelling…"
       : `Downloading…${install!.total > 0 ? ` ${Math.floor(install!.completed / install!.total * 100)}%` : ""}`;
   } else if (install?.state === "failed" || failed) status = install?.message || FAILED;
   else if (check?.ollama === "not_running") {

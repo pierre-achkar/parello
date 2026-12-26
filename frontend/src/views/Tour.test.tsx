@@ -3,6 +3,7 @@ import userEvent from "@testing-library/user-event";
 import { afterEach, beforeEach, expect, it, vi } from "vitest";
 
 import type { SpeechSetup } from "../hooks/useSpeechSetup";
+import { KEEP_RUNNING } from "../models/preparationState";
 import { snap } from "./snapshotFixture";
 import { Tour, type TourProps } from "./Tour";
 
@@ -60,6 +61,13 @@ it("asks for Input Monitoring only when the shortcut needs it", () => {
   expect(screen.queryByText("Input Monitoring")).toBeNull();
   update({ snapshot: { ...running, shortcuts: { ...running.shortcuts, running: false } } });
   expect(screen.getByText("Input Monitoring")).toBeTruthy();
+});
+it("says not to quit only while the speech model downloads", () => {
+  step(2);
+  const { update } = setup({ speech: speech() });
+  expect(screen.queryByText(KEEP_RUNNING)).toBeNull();
+  update({ speech: speech({ busy: true }) });
+  expect(screen.getByText(KEEP_RUNNING)).toBeTruthy();
 });
 it("can go on while the model still downloads", async () => {
   step(2);

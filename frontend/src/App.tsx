@@ -3,6 +3,7 @@
 import { useCallback, useEffect, useRef, useState } from "react";
 
 import { api } from "./api";
+import { KEEP_RUNNING } from "./models/preparationState";
 import { BriefStatusBar } from "./components/BriefStatusBar";
 import { InterruptedRecordings } from "./components/InterruptedRecordings";
 import { LiveReturn } from "./components/LiveReturn";
@@ -241,6 +242,7 @@ export default function App() {
   }
 
   const speechNeedsAttention = !speech.ready && Boolean(speech.busy || speech.option || speech.statusError);
+  const downloading = speech.busy || speech.speakers?.status === "downloading" || localAi.installing;
   const setupStatus = speechNeedsAttention
     ? speech.busy || speech.retry || speech.statusError || speech.option?.runtime_available === false
       ? speech.status : "Offline speech isn’t set up yet."
@@ -358,7 +360,8 @@ export default function App() {
                 jobsLoading={jobsLoading}
                 jobsError={jobsError}
                 setupStatus={setupStatus}
-                setupLabel={speech.busy || speech.speakers?.status === "downloading" || localAi.installing ? "View download"
+                setupNote={downloading ? KEEP_RUNNING : undefined}
+                setupLabel={downloading ? "View download"
                   : speech.ready ? "Speaker label setup" : "Finish speech setup"}
                 speechFraction={speech.fraction}
                 onFinishSetup={openSpeechSetup}

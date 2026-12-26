@@ -435,6 +435,8 @@ export interface ModelOption {
   ready: boolean | null;
   installed?: boolean | null;
   disk_warning: string | null;
+  /** Local AI models only: how the model sits in this Mac's memory (an estimate). */
+  fit?: LocalModelCheck["fit"] | null;
   license?: string | null;
   language_grades?: Record<string, { letter: string | null; label: string }>;
   capabilities?: { streaming?: boolean; translate?: boolean } | null;
@@ -445,7 +447,8 @@ export interface ModelRow {
   role: ModelRole;
   title: string;
   comparison_languages?: string[];
-  recommended: { model: string; reason: string; off?: boolean };
+  /** `low_memory`: offered, but not called "Recommended" (little memory). */
+  recommended: { model: string; reason: string; low_memory?: boolean };
   selected: { model: string; family: string; custom: boolean } | null;
   effective: { model: string; family: string | null };
   options: ModelOption[];

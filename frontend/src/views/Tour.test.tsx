@@ -12,7 +12,7 @@ const speech = (patch = {}) => ({ option: { label: "Parakeet TDT v3", size_label
   speakers: { status: "missing" }, speakerRequest: false, reload: vi.fn(), download: vi.fn(async () => {}),
   downloadSpeakers: vi.fn(async () => {}), ...patch }) as unknown as SpeechSetup;
 const localAi = { model: "m", title: "Local AI · Test · 3.3 GB", installed: false, installing: false, canPick: true,
-  include: false, setInclude: vi.fn(), start: vi.fn(async () => {}), status: "" } as unknown as TourProps["localAi"];
+  include: false, setInclude: vi.fn(), start: vi.fn(async () => {}), status: "", why: "" } as unknown as TourProps["localAi"];
 
 function setup(patch: Partial<TourProps> = {}) {
   const props: TourProps = { speech: speech({ ready: true }), localAi, snapshot: snap(), name: "", onSaveName: vi.fn(async () => {}),
@@ -209,6 +209,19 @@ it("starts Local AI only when it is switched on", async () => {
   expect(start).not.toHaveBeenCalled();
   await user.click(box);
   expect(start).toHaveBeenCalledOnce();
+});
+
+it("says why this model until there is a status to show", () => {
+  step(2);
+  const why = "Test. Recommended for this Mac.";
+  const { update } = setup({ localAi: { ...localAi, why } });
+  expect(screen.getByText(why)).toBeTruthy();
+  update({ localAi: { ...localAi, why, status: "Not downloaded" } });
+  expect(screen.getByText(why)).toBeTruthy();
+  expect(screen.queryByText("Not downloaded")).toBeNull();
+  update({ localAi: { ...localAi, why, status: "Downloading… 37%" } });
+  expect(screen.getByText("Downloading… 37%")).toBeTruthy();
+  expect(screen.queryByText(why)).toBeNull();
 });
 
 it("lets macOS ask for the microphone first, and never by itself", async () => {

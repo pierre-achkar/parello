@@ -30,7 +30,6 @@ log = logging.getLogger(__name__)
 
 _NAME = re.compile(r"^[a-z0-9][a-z0-9._-]*(/[a-z0-9._-]+)*(:[A-Za-z0-9._-]+)?$")
 REGISTRY = "https://registry.ollama.ai/v2"
-GIB = 2**30
 _BUSY = ("downloading", "loading", "cancelling")
 _PIECE = re.compile(r"sha256-([0-9a-f]{64})(?:[.-].+)?")  # finished, or still being written (.tmp)
 _DIGEST = re.compile(rb"sha256:([0-9a-f]{64})")
@@ -208,10 +207,8 @@ def check_model(model: str) -> dict[str, Any]:
         except LookupError:
             raise HTTPException(404, f"Ollama has no model called {model}.") from None
     if isinstance(size, int) and size > 0:
-        need = size / GIB * 1.2 + 1  # estimate: weights plus runtime/context overhead
+        need, out["fit"] = catalog.memory_fit(size, memory)
         out["size_bytes"], out["need_gb"] = size, round(need, 1)
-        if memory:
-            out["fit"] = "fits" if need <= 0.6 * memory else "tight" if need <= 0.75 * memory else "too_large"
         if free is not None:
             out["disk"] = "ok" if free * catalog.GB >= (0 if out["installed"] else size) + catalog.DISK_HEADROOM_BYTES else "insufficient"
     out["can_download"] = out["fit"] != "too_large" and out["disk"] != "insufficient"

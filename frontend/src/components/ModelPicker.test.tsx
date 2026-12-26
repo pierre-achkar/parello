@@ -179,6 +179,64 @@ const localInstall = (patch: Partial<LocalModelInstall> = {}): LocalModelInstall
 const running = localInstall({ state: "downloading", model: "qwen3.5:4b", completed: 37, total: 100 });
 const localRow = async () => (await screen.findByRole("combobox", { name: "Local AI model" })).closest(".list-row") as HTMLElement;
 
+const SMALL_MAC = "The lightest model we tested. It may run slowly on this Mac's 8 GB of memory; close other apps while using it.";
+const recommendedOption = () => within(screen.getByRole("combobox", { name: "Local AI model" })).getAllByRole("option")[0].textContent;
+
+it("says why the model is recommended for this Mac", async () => {
+  const data = overview();
+  vi.spyOn(api, "getModels").mockResolvedValue(data);
+  renderPicker();
+  const line = within(await localRow()).getByText(data.roles[2].recommended.reason);
+  expect(line.classList.contains("is-warn")).toBe(false);
+  expect(recommendedOption()).toBe("Recommended — Qwen 3.5 4B (Ollama)");
+});
+
+it("does not call the model recommended on a Mac with little memory", async () => {
+  vi.spyOn(api, "getModels").mockResolvedValue(overview({}, { local_ai: {
+    recommended: { model: "qwen3.5:4b", reason: SMALL_MAC, low_memory: true },
+  } }));
+  renderPicker();
+  expect(within(await localRow()).getByText(SMALL_MAC).classList.contains("is-warn")).toBe(true);
+  expect(recommendedOption()).toBe("Qwen 3.5 4B (Ollama)");
+});
+
+it.each([
+  ["tight", "May run slowly; close other apps while using it."],
+  ["too_large", "Too large for this Mac's memory."],
+  ["fits", null],
+] as const)("warns when the chosen model is heavy for this Mac: %s", async (fit, warning) => {
+  const data = overview();
+  const [first] = data.roles[2].options;
+  data.roles[2] = { ...data.roles[2], options: [first, { ...first, id: "gemma4:12b", label: "Gemma 4 12B", fit }],
+    selected: { model: "gemma4:12b", family: "ollama", custom: false }, effective: { model: "gemma4:12b", family: "ollama" } };
+  vi.spyOn(api, "getModels").mockResolvedValue(data);
+  renderPicker();
+  const row = await localRow();
+  expect(within(row).queryByText(data.roles[2].recommended.reason)).toBeNull();
+  if (warning) expect(within(row).getByText(warning).classList.contains("is-warn")).toBe(true);
+  else expect(row.textContent).not.toMatch(/this Mac's memory|run (well|slowly)/);
+});
+
+it.each([
+  ["too_large", true, "Too large for this Mac's memory."],
+  ["tight", false, ""],
+] as const)("greys out Download when the chosen model is too large for this Mac: %s", async (fit, disabled, title) => {
+  const data = missing();
+  data.roles[2].options[0] = { ...data.roles[2].options[0], fit };
+  vi.spyOn(api, "getModels").mockResolvedValue(data);
+  vi.spyOn(api, "getLocalInstall").mockResolvedValue(localInstall());
+  const start = vi.spyOn(api, "installLocalModel").mockResolvedValue(running);
+  const user = userEvent.setup();
+  renderPicker();
+  const button = within(await localRow()).getByRole("button", { name: "Download" }) as HTMLButtonElement;
+  expect(button.disabled).toBe(disabled);
+  expect(button.title).toBe(title);
+  if (disabled) {
+    await user.click(button);
+    expect(start).not.toHaveBeenCalled();
+  }
+});
+
 it("offers to download a Local AI model that is not on this Mac, with its size", async () => {
   vi.spyOn(api, "getModels").mockResolvedValue(missing());
   vi.spyOn(api, "getLocalInstall").mockResolvedValue(localInstall());

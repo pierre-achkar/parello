@@ -15,6 +15,7 @@
 - **Download the AI model in the app.** Settings › Models and the Brief tab offer a Download button with the size and progress, instead of a Terminal command. Closing “Add model…” no longer stops a download. Cancelling removes what was downloaded, so the next download starts fresh. Do not quit Parello while a model downloads; closing the window is fine.
 - **Clearer when the AI model is missing.** Polish transcript is greyed out and says why. Dictation cleanup and **Apply to every dictation** say that they need the model, and that your words are inserted as recognised until then.
 - **A download shows on every page.** While a model downloads, the sidebar says so on every page, with the progress and “Don’t quit Parello”. Click the line to open **Settings › Models**, where you can cancel. Home now also shows AI model downloads that you started in Settings or on the Brief tab, and Parello tells you when the model is ready.
+- **A lighter AI model for small Macs.** Qwen 3.5 2B (3.2 GB) is in the model list. Parello suggests it on Macs with less than 16 GB of memory.
 
 **What is different**
 
@@ -29,9 +30,10 @@
 - Vocabulary is sorted by name; stars are no longer shown.
 - Parello asks before a new setting deletes recording audio sooner.
 - **Open in Finder** selects the transcript's folder instead of opening it.
-- The smaller local AI model, Qwen 3.5 4B, is listed as about 4 GB, the size of its largest download. The model is the same.
+- The local AI model Qwen 3.5 4B is listed as about 4 GB, the size of its largest download. The model is the same.
 - The Parello window opens at its full size, and reopens with the size and position you left it in.
 - “Add model…” now says what this Mac has: its memory and its free disk space. **Settings › Models** names the free disk space too.
+- **Settings › Models** and first-run setup now say why a local AI model is recommended for this Mac. If you choose a model that is heavy for this Mac's memory, Parello says so before the download. If it is too large for this Mac, **Download** is greyed out.
 
 ## Parello 0.1.2
 

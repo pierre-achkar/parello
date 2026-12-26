@@ -12,7 +12,7 @@ afterEach(() => {
 });
 
 const copy: EntryCopy = {
-  title: "Vocabulary", lede: "", addButton: "", keyLabel: "Term", valueLabel: "Replace with (optional)",
+  title: "Vocabulary", lede: "", addButton: "", keyLabel: "Term", valueLabel: "Change to",
   cardLabel: "Words", searchLabel: "Search", count: (n) => `${n} terms`, emptyText: "Nothing here yet.",
   duplicate: (key) => `“${key}” is already in your vocabulary.`, rowTitle: (key) => key, rowSub: (value) => value,
 };
@@ -35,15 +35,17 @@ function setup(kind: "term" | "insert") {
 }
 
 const term = () => screen.getByRole("textbox", { name: "Term" });
+const changeTo = () => screen.getByRole("textbox", { name: "Change to" });
 async function add(user: ReturnType<typeof userEvent.setup>, word: string) {
   await user.click(screen.getByRole("button", { name: "Add term" }));
-  await user.type(term(), `${word}{Enter}`);
+  await user.type(term(), word);
+  await user.type(changeTo(), "fix{Enter}");
 }
 
 it("adds with Enter, closes the row and says so", async () => {
   const { user, onAdd, onChanged } = setup("term");
   await add(user, "Achkar");
-  expect(onAdd).toHaveBeenCalledWith("Achkar", "");
+  expect(onAdd).toHaveBeenCalledWith("Achkar", "fix");
   expect(onChanged).toHaveBeenCalledOnce();
   expect(screen.queryByRole("textbox", { name: "Term" })).toBeNull();
   expect(screen.getByRole("status").textContent).toBe("Added “Achkar”");
@@ -72,8 +74,17 @@ it("does not save while an accent or IME choice is being made", async () => {
   const { user, onAdd } = setup("term");
   await user.click(screen.getByRole("button", { name: "Add term" }));
   await user.type(term(), "Achkar");
+  await user.type(changeTo(), "fix");
   fireEvent.keyDown(term(), { key: "Enter", isComposing: true });
   expect(onAdd).not.toHaveBeenCalled();
+});
+
+it("does not save a term without its second field", async () => {
+  const { user, onAdd } = setup("term");
+  await user.click(screen.getByRole("button", { name: "Add term" }));
+  await user.type(term(), "Achkar{Enter}");
+  expect(onAdd).not.toHaveBeenCalled();
+  expect(screen.getByRole("button", { name: "Add" })).toHaveProperty("disabled", true);
 });
 
 it("keeps what was typed when saving fails", async () => {
@@ -124,7 +135,7 @@ it("finishes deleting a word before adding it again", async () => {
   expect(onDelete).toHaveBeenCalledOnce();
   expect(onAdd).not.toHaveBeenCalled();
   await act(async () => finish());
-  expect(onAdd).toHaveBeenCalledWith("Helios", "");
+  expect(onAdd).toHaveBeenCalledWith("Helios", "fix");
 });
 
 it("does not add when that delete fails, and brings the row back with the reason", async () => {
@@ -152,7 +163,7 @@ it("finishes a delete before another row takes over its word", async () => {
 });
 
 function Renaming() {
-  const [entries, setEntries] = useState<Entry[]>([{ id: "renamed", key: "Helos", value: "" }]);
+  const [entries, setEntries] = useState<Entry[]>([{ id: "renamed", key: "Helos", value: "Sun" }]);
   return <EntryList kind="term" entries={entries} copy={{ ...copy, addButton: "Add term" }}
                     onAdd={async () => null} onDelete={async () => null} onChanged={() => {}}
                     onUpdate={async (id, key, value) => setEntries([{ id, key, value }])} />;

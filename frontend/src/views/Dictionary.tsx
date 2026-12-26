@@ -11,18 +11,19 @@ interface Props {
 
 const COPY: EntryCopy = {
   title: "Vocabulary",
-  lede: "Teach Parello how to spell names and terms.",
-  addButton: "Add term",
+  lede: "Fix words that dictation gets wrong.",
+  addButton: "New term",
   cardLabel: "Vocabulary terms",
   searchLabel: "Search your vocabulary",
-  keyLabel: "Term",
-  valueLabel: "Replace with (optional)",
+  keyLabel: "Parello writes",
+  valueLabel: "Change to",
   valueMax: 120,
   count: (total) => `${total} ${total === 1 ? "term" : "terms"}`,
-  emptyText: "Nothing here yet. Use “Add term” to add your first term.",
+  emptyText: "Nothing here yet. Use “New term” to add your first term.",
   duplicate: (key) => `“${key}” is already in your vocabulary.`,
   rowTitle: (key) => key,
-  rowSub: (value) => `Replaced with “${value}”`,
+  // A term saved before both fields were needed has no replacement, so it changes nothing.
+  rowSub: (value) => value ? `Replaced with “${value}”` : "No effect yet. Add what to change it to.",
 };
 
 export function Dictionary({ entries, onChanged }: Props) {

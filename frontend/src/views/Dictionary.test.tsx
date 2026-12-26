@@ -48,17 +48,47 @@ it("searches Unicode text with normalized and case-folded matching", async () =>
   expect(titles()).toEqual(["Café"]);
 });
 
-it("adds a term, sending an empty replacement as none", async () => {
+it("adds a term with what to change it to", async () => {
   const { onChanged, user } = setup();
   const add = vi.spyOn(api, "addDictionaryEntry").mockResolvedValue(entries[0]);
 
-  await user.click(screen.getByRole("button", { name: "Add term" }));
-  expect(screen.getByRole("textbox", { name: "Term" })).toHaveProperty("maxLength", 80);
-  expect(screen.getByRole("textbox", { name: "Replace with (optional)" })).toHaveProperty("maxLength", 120);
-  await user.type(screen.getByRole("textbox", { name: "Term" }), " Acronym {Enter}");
+  await user.click(screen.getByRole("button", { name: "New term" }));
+  expect(screen.getByRole("textbox", { name: "Parello writes" })).toHaveProperty("maxLength", 80);
+  expect(screen.getByRole("textbox", { name: "Change to" })).toHaveProperty("maxLength", 120);
+  await user.type(screen.getByRole("textbox", { name: "Parello writes" }), " Acronym ");
+  await user.type(screen.getByRole("textbox", { name: "Change to" }), "Abbreviation{Enter}");
 
-  expect(add).toHaveBeenCalledWith("Acronym", null);
+  expect(add).toHaveBeenCalledWith("Acronym", "Abbreviation");
   expect(onChanged).toHaveBeenCalledOnce();
+});
+
+it("needs both fields before a term can be added", async () => {
+  const { user } = setup();
+  const add = vi.spyOn(api, "addDictionaryEntry").mockResolvedValue(entries[0]);
+
+  await user.click(screen.getByRole("button", { name: "New term" }));
+  await user.type(screen.getByRole("textbox", { name: "Parello writes" }), "Acronym{Enter}");
+  expect(add).not.toHaveBeenCalled();
+  expect(screen.getByRole("button", { name: "Add" })).toHaveProperty("disabled", true);
+  await user.type(screen.getByRole("textbox", { name: "Change to" }), "Abbreviation");
+  expect(screen.getByRole("button", { name: "Add" })).toHaveProperty("disabled", false);
+});
+
+it("marks terms that were saved alone as having no effect yet", () => {
+  setup();
+  expect(screen.getAllByText("No effect yet. Add what to change it to.")).toHaveLength(2);
+  expect(screen.getByText("Replaced with “First”")).toBeTruthy();
+});
+
+it("lets a term saved alone be completed", async () => {
+  const { user } = setup();
+  const update = vi.spyOn(api, "updateDictionaryEntry").mockResolvedValue(entries[0]);
+
+  await user.click(screen.getByRole("button", { name: "Edit Zeta" }));
+  expect(screen.getByRole("button", { name: "Save" })).toHaveProperty("disabled", true);
+  await user.type(screen.getByRole("textbox", { name: "Change to" }), "Z{Enter}");
+
+  expect(update).toHaveBeenCalledWith("zeta", "Zeta", "Z", false);
 });
 
 it("shows what a replacement becomes", () => {
@@ -72,14 +102,14 @@ it("edits a saved entry and keeps its stored pin", async () => {
   const update = vi.spyOn(api, "updateDictionaryEntry").mockResolvedValue(entries[1]);
 
   await user.click(screen.getByRole("button", { name: "Edit Alpha" }));
-  await user.type(screen.getByRole("textbox", { name: "Term" }), " Team{Enter}");
+  await user.type(screen.getByRole("textbox", { name: "Parello writes" }), " Team{Enter}");
 
   expect(update).toHaveBeenCalledWith("alpha", "Alpha Team", "First", true);
 });
 
 it("shows separate empty and no-results states", async () => {
   const { user } = setup([]);
-  expect(screen.getByText("Nothing here yet. Use “Add term” to add your first term.")).toBeTruthy();
+  expect(screen.getByText("Nothing here yet. Use “New term” to add your first term.")).toBeTruthy();
   await user.type(screen.getByRole("searchbox", { name: "Search your vocabulary" }), "missing");
   expect(screen.getByText("Nothing matches “missing”.")).toBeTruthy();
 });

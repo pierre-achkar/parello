@@ -31,7 +31,7 @@
 - Parello asks before a new setting deletes recording audio sooner.
 - **Open in Finder** selects the transcript's folder instead of opening it.
 - The local AI model Qwen 3.5 4B is listed as about 4 GB, the size of its largest download. The model is the same.
-- The Parello window opens at its full size, and reopens with the size and position you left it in.
+- The first time Parello opens, its window fills the screen. On a very large monitor it opens at 1440 × 900 instead. After that it reopens with the size and position you left it in.
 - “Add model…” now says what this Mac has: its memory and its free disk space. **Settings › Models** names the free disk space too.
 - **Settings › Models** and first-run setup now say why a local AI model is recommended for this Mac. If you choose a model that is heavy for this Mac's memory, Parello says so before the download. If it is too large for this Mac, **Download** is greyed out.
 - A brief that gets stuck now stops by itself. A local AI model sometimes repeats one word without end, and Parello used to wait up to 15 minutes. Now it notices within seconds and tries again by itself, up to three attempts in all. Only if none of them finishes does it say so and offer **Try again**.

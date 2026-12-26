@@ -1,7 +1,7 @@
 import { useCallback, useEffect, useRef, useState } from "react";
 
 import { api } from "../api";
-import { sizeGb } from "../models/preparationState";
+import { installProgress, sizeGb } from "../models/preparationState";
 import type { LocalModelInstall } from "../types";
 
 const POLL_MS = 1000;
@@ -96,10 +96,7 @@ export function useLocalAiDownload(model: string | undefined, onInstalled: () =>
   return {
     busy,
     other: busy && install!.model !== model ? install!.model : null,
-    progress: install?.state === "downloading"
-      ? `Downloading…${install.total > 0 ? ` ${Math.floor(install.completed / install.total * 100)}% of ${sizeGb(install.total)} GB` : ""}`
-      : install?.state === "cancelling" ? "Cancelling…"
-      : install?.state === "loading" ? "Loading the model…" : "",
+    progress: installProgress(install),
     canCancel: install?.state === "downloading",
     again: last === "failed",
     size: looked && looked.model === model ? looked.size : null,

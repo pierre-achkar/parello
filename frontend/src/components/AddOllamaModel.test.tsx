@@ -64,7 +64,14 @@ it("describes the download and memory estimate", async () => {
   const user = userEvent.setup();
   await openDialog(user);
   await check(user, report());
-  expect(await screen.findByText("About 3.7 GB download · needs about 5.1 GB of memory (estimate). This Mac has 16 GB.")).toBeTruthy();
+  expect(await screen.findByText("About 3.7 GB download · needs about 5.1 GB of memory (estimate). This Mac has 16 GB of memory and 200 GB of free disk space.")).toBeTruthy();
+});
+
+it("names only what it knows about this Mac", async () => {
+  const user = userEvent.setup();
+  await openDialog(user);
+  await check(user, report({ free_disk_gb: null, disk: "unknown" }));
+  expect(await screen.findByText("About 3.7 GB download · needs about 5.1 GB of memory (estimate). This Mac has 16 GB of memory.")).toBeTruthy();
 });
 
 it("says when Ollama is not running and blocks the download", async () => {
@@ -86,7 +93,7 @@ it("shows progress, then closes and selects the new model only once the backend 
   await user.click(await screen.findByRole("button", { name: "Download and use" }));
   expect(await screen.findByText("Downloading… 0% of 0.1 GB")).toBeTruthy();
   expect(await screen.findByText("Downloading… 42% of 0.1 GB")).toBeTruthy();
-  expect(await screen.findByText("Loading in Ollama…")).toBeTruthy();
+  expect(await screen.findByText("Loading the model…")).toBeTruthy();
   expect(screen.queryByText(/Ready/)).toBeNull();
   vi.mocked(api.getModels).mockResolvedValue(overview({}, { local_ai: {
     selected: { model: "llama3:8b", family: "ollama", custom: true },

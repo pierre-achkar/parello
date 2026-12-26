@@ -1,7 +1,7 @@
 import { expect, it } from "vitest";
 
-import type { ModelPreparation } from "../types";
-import { projectPreparation } from "./preparationState";
+import type { LocalModelInstall, ModelPreparation } from "../types";
+import { installProgress, projectPreparation } from "./preparationState";
 
 const preparation = (patch: Partial<ModelPreparation> = {}): ModelPreparation => ({
   status: "downloading",
@@ -49,4 +49,16 @@ it("normalizes legacy downloads and exposes retry after failure", () => {
 it("keeps verification visible as a distinct step before readiness", () => {
   expect(projectPreparation(preparation({ phase: "checking" })))
     .toMatchObject({ label: "Verifying model files…", busy: true, canCancel: true });
+});
+
+it("uses one set of words for a running Local AI install", () => {
+  const install = (patch: Partial<LocalModelInstall> = {}): LocalModelInstall => ({
+    state: "downloading", model: "llama3:8b", completed: 0, total: 0, message: "", ...patch,
+  });
+  expect(installProgress(install())).toBe("Downloading…");
+  expect(installProgress(install({ completed: 1_480_000_000, total: 4_000_000_000 }))).toBe("Downloading… 37% of 4 GB");
+  expect(installProgress(install({ state: "loading" }))).toBe("Loading the model…");
+  expect(installProgress(install({ state: "cancelling" }))).toBe("Cancelling…");
+  expect(installProgress(install({ state: "ready" }))).toBe("");
+  expect(installProgress(null)).toBe("");
 });

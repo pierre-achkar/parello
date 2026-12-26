@@ -1,4 +1,4 @@
-import type { ModelPreparation } from "../types";
+import type { LocalModelInstall, ModelPreparation } from "../types";
 
 // Adapted from Handy's download-state priority and unknown-rate handling:
 // cjpais/Handy src/lib/models/downloadState.ts @ 7bfb2e2c934b798bcf6e3627653aed2439996f89.
@@ -9,6 +9,13 @@ export const KEEP_RUNNING = "Don’t quit Parello until the download finishes. C
 export const KEEP_RUNNING_SHORT = "Don’t quit Parello";
 /** Decimal GB, like the free space, rounded up so that a model never looks smaller than it is. */
 export const sizeGb = (bytes: number) => Math.ceil(bytes / 1e8) / 10;
+/** What a running Local AI install says, in every place that shows one. */
+export function installProgress(install: LocalModelInstall | null | undefined): string {
+  return install?.state === "downloading"
+    ? `Downloading…${install.total > 0 ? ` ${Math.floor(install.completed / install.total * 100)}% of ${sizeGb(install.total)} GB` : ""}`
+    : install?.state === "cancelling" ? "Cancelling…"
+    : install?.state === "loading" ? "Loading the model…" : "";
+}
 
 export type PreparationDisplay = {
   label: string;

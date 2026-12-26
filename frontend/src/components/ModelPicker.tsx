@@ -32,7 +32,7 @@ export function machineSummary(machine: ModelsOverview["machine"]): string {
   return [
     machine.chip,
     machine.memory_gb !== null ? `${machine.memory_gb} GB memory` : null,
-    machine.free_disk_gb !== null ? `${machine.free_disk_gb} GB free` : null,
+    machine.free_disk_gb !== null ? `${machine.free_disk_gb} GB free disk space` : null,
   ].filter(Boolean).join(" · ");
 }
 

@@ -107,3 +107,18 @@ def test_free_space_is_never_overstated(tmp_path):
     usage = SimpleNamespace(free=1_690_000_000)
     machine = catalog.machine_profile(sysctl=lambda _: None, disk_usage=lambda _: usage, cache_dir=tmp_path)
     assert machine["free_disk_gb"] == 1.6
+
+
+def test_memory_is_read_from_sysctl_by_its_full_path(tmp_path, monkeypatch):
+    # An app can be started with a search path that lacks /usr/sbin. Without the memory size
+    # no model is ever judged too large for this Mac.
+    commands = []
+
+    def run(command, **_):
+        commands.append(command)
+        return SimpleNamespace(stdout="17179869184\n")
+
+    monkeypatch.setattr(catalog.subprocess, "run", run)
+    machine = catalog.machine_profile(disk_usage=lambda _: SimpleNamespace(free=10**10), cache_dir=tmp_path)
+    assert machine["memory_gb"] == 16
+    assert {command[0] for command in commands} == {"/usr/sbin/sysctl"}

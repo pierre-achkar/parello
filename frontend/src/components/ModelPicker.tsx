@@ -183,10 +183,12 @@ export function ModelPicker({ onRetryCapabilities, onPreferencesChanged, onSpeec
           <div className="list-grow">
             <div className="list-title">Speech model · {speech?.label ?? "Parakeet TDT v3"}</div>
             <div className="list-sub">One download for dictation, live drafts, and final transcripts.</div>
-            <div className="list-sub" role="status">
-              {!speech?.runtime_available ? "Speech runtime not installed"
-                : speech.ready ? `Ready on this Mac · ${speech.size_label}` : `Not downloaded · ${speech.size_label}`}
-            </div>
+            {!active && (
+              <div className="list-sub" role="status">
+                {!speech?.runtime_available ? "Speech runtime not installed"
+                  : speech.ready ? `Ready on this Mac · ${speech.size_label}` : `Not downloaded · ${speech.size_label}`}
+              </div>
+            )}
             {languageUnsupported && (
               <div className="list-sub is-warn" role="status">
                 This model may not support your dictation language. Choose another language on the Dictation screen.

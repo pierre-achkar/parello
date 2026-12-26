@@ -13,6 +13,8 @@ import type {
   DictationHistoryItem, DictationHistoryPage, DictationPreferences,
 } from "./dictation/types";
 
+export const LOCAL_AI_INSTALL_STARTED = "local-ai-install-started";
+
 async function request<T>(path: string, init?: RequestInit): Promise<T> {
   const res = await fetch(path, init);
   if (!res.ok) {
@@ -82,8 +84,12 @@ export const api = {
   testLocalModel: () => request<LocalModelTest>("/api/models/local_ai/test", asJson({})),
   checkLocalModel: (model: string) =>
     request<LocalModelCheck>("/api/models/local_ai/check", asJson({ model })),
-  installLocalModel: (model: string) =>
-    request<LocalModelInstall>("/api/models/local_ai/install", asJson({ model })),
+  installLocalModel: async (model: string) => {
+    const install = await request<LocalModelInstall>("/api/models/local_ai/install", asJson({ model }));
+    // Whoever started it, the app shell shows the download on every page.
+    window.dispatchEvent(new Event(LOCAL_AI_INSTALL_STARTED));
+    return install;
+  },
   getLocalInstall: () => request<LocalModelInstall>("/api/models/local_ai/install"),
   getLocalFreeSpace: () => request<{ free_disk_gb: number | null }>("/api/models/local_ai/free-space"),
   cancelLocalInstall: () => request<LocalModelInstall>("/api/models/local_ai/install", { method: "DELETE" }),

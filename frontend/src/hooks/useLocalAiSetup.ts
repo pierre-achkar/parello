@@ -1,6 +1,6 @@
 import { useEffect, useState } from "react";
 
-import { api } from "../api";
+import { api, LOCAL_AI_INSTALL_STARTED } from "../api";
 import { sizeGb } from "../models/preparationState";
 import type { LocalModelCheck, LocalModelInstall, ModelRow } from "../types";
 
@@ -22,10 +22,13 @@ export function useLocalAiSetup(row: ModelRow | undefined, active: boolean) {
   const [failed, setFailed] = useState(false);
   const installing = install?.state === "downloading" || install?.state === "loading" || install?.state === "cancelling";
 
+  // Read at the start, and again when any screen starts a download.
   useEffect(() => {
     let live = true;
-    api.getLocalInstall().then((next) => { if (live) setInstall(next); }).catch(() => undefined);
-    return () => { live = false; };
+    const read = () => { api.getLocalInstall().then((next) => { if (live) setInstall(next); }).catch(() => undefined); };
+    read();
+    window.addEventListener(LOCAL_AI_INSTALL_STARTED, read);
+    return () => { live = false; window.removeEventListener(LOCAL_AI_INSTALL_STARTED, read); };
   }, []);
 
   const waiting = check?.ollama === "not_running" && tries < RECHECK_TRIES;
@@ -52,14 +55,18 @@ export function useLocalAiSetup(row: ModelRow | undefined, active: boolean) {
   const canDownload = Boolean(check?.can_download) && !installed && !installing;
   const bytes = check?.size_bytes;
   const size = bytes && bytes > 0 ? `${sizeGb(bytes)} GB` : "";
+  const downloading = install?.state === "downloading";
+  const percent = downloading && install.total > 0 ? Math.floor(install.completed / install.total * 100) : null;
+  // The running install, whichever model it is.
+  const progress = !installing ? ""
+    : install!.state === "loading" ? "Loading the model…"
+    : install!.state === "cancelling" ? "Cancelling…"
+    : `Downloading…${percent === null ? "" : ` ${percent}%`}`;
 
   let status = "Checking…";
   if (installed) status = "Installed";
-  else if (installing) {
-    status = install!.state === "loading" ? "Loading the model…"
-      : install!.state === "cancelling" ? "Cancelling…"
-      : `Downloading…${install!.total > 0 ? ` ${Math.floor(install!.completed / install!.total * 100)}%` : ""}`;
-  } else if (install?.state === "failed" || failed) status = install?.message || FAILED;
+  else if (installing) status = install!.model === model ? progress : `${install!.model} · ${progress}`;
+  else if (install?.state === "failed" || failed) status = install?.message || FAILED;
   else if (check?.ollama === "not_running") {
     status = waiting ? "Local AI is starting…" : "Local AI is not available. You can add it later in Settings › Models.";
   } else if (check) status = check.can_download ? "Not downloaded" : check.message;
@@ -73,6 +80,7 @@ export function useLocalAiSetup(row: ModelRow | undefined, active: boolean) {
 
   return {
     model, title: `Local AI · ${name}${size ? ` · ${size}` : ""}`, size, status, installed, installing,
+    downloading, percent, progress, finished: install?.state === "ready",
     include, setInclude, start,
     // A failed or cancelled earlier attempt can be retried.
     canPick: canDownload && check?.ollama === "running",

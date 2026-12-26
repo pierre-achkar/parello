@@ -224,7 +224,7 @@ export function Tour({
   const [tipTitle, tipText] = [
     [`Hold ${shortcut} anywhere.`, "Mail, Notes, Slack: I type straight into the app you are using."],
     ["Say “meeting link”.", "Inserts turn a short phrase into text you saved, like a link or your address."],
-    ["Names come out right.", "Add them to Vocabulary once and I will spell them your way."],
+    ["Names come out right.", "If dictation gets a name wrong, add the fix to Vocabulary once."],
   ][tip];
 
   // Step 3: System Settings can be open beside Parello, so do not wait for the focus alone.

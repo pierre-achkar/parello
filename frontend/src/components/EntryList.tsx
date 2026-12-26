@@ -21,6 +21,7 @@ export interface EntryCopy {
   emptyText: string;
   duplicate(key: string): string;
   rowTitle(key: string): string;
+  /** The line under the row's title, or "" for none. */
   rowSub(value: string): string;
   /** Why this value cannot be saved, or "". */
   check?(value: string): string;
@@ -69,7 +70,7 @@ export function EntryList({ kind, entries, copy, onAdd, onUpdate, onDelete, onCh
   const taken = (key: string, except: string | null) =>
     visible.some((entry) => entry.id !== except && fold(entry.key) === fold(key.trim()));
   const duplicate = form !== null && form.key.trim() !== "" && taken(form.key, form.id);
-  const cantSave = !form || form.busy || duplicate || !form.key.trim() || (insert && !form.value.trim());
+  const cantSave = !form || form.busy || duplicate || !form.key.trim() || !form.value.trim();
 
   const open = (entry?: Entry) => setForm({
     session: ++sessions.current, id: entry?.id ?? null, key: entry?.key ?? "", value: entry?.value ?? "",
@@ -211,7 +212,7 @@ export function EntryList({ kind, entries, copy, onAdd, onUpdate, onDelete, onCh
                 <>
                   <div className="list-grow">
                     <div className="list-title">{copy.rowTitle(entry.key)}</div>
-                    {entry.value && <div className="list-sub" style={{ whiteSpace: "pre-wrap" }}>{copy.rowSub(entry.value)}</div>}
+                    {copy.rowSub(entry.value) && <div className="list-sub" style={{ whiteSpace: "pre-wrap" }}>{copy.rowSub(entry.value)}</div>}
                   </div>
                   <button aria-label={`Edit ${entry.key}`} className="list-btn is-plain" type="button"
                           autoFocus={returnTo === entry.id} onBlur={() => setReturnTo("")}

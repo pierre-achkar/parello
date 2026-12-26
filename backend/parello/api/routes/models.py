@@ -70,6 +70,7 @@ def _option(item: dict[str, Any], machine: dict) -> dict[str, Any]:
         "license": item.get("license"), "accuracy": item.get("accuracy"), "capabilities": item.get("capabilities"),
         "curated": item.get("curated"), "mac_speed": item.get("mac_speed"),
         "language_grades": {},
+        "fit": catalog.memory_fit(item["size_bytes"], machine.get("memory_gb"))[1] if family == "ollama" else None,
     }
 
 
@@ -94,7 +95,8 @@ def _row(ctx: AppContext, role: str, machine: dict, available: dict[str, dict]) 
         if not catalog.entry(local):
             options.append({"id": local, "family": "ollama", "label": local, "languages": None, "language_options": [],
                             "size_bytes": None, "size_label": None, "custom": True,
-                            "runtime_available": True, "ready": None, "disk_warning": None})
+                            "runtime_available": True, "ready": None, "disk_warning": None,
+                            "fit": None})
         status = inspect_local_model(local)
         row.update(ready=status["status"] == "ready", runtime=status["runtime"],
                    model_status=status["model_status"], status_error=status["error"])

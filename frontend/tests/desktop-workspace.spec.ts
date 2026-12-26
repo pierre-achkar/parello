@@ -131,9 +131,9 @@ async function installFixtures(page: Page, setupVersion = 1, options: {
   };
   if (options.localAi) {
     modelsOverview.roles.push({
-      role: "local_ai", title: "Local AI", recommended: { model: "gemma4:e4b", reason: "Recommended." },
+      role: "local_ai", title: "Local AI", recommended: { model: "gemma4:e4b", reason: "Recommended for this Mac's 24 GB of memory: the best cleanup and briefs in our tests." },
       selected: null, effective: { model: "gemma4:e4b", family: "gemma" }, ready: false, model_status: "missing",
-      options: [{ id: "gemma4:e4b", family: "gemma", label: "Gemma 4 E4B (Ollama)", ready: false }],
+      options: [{ id: "gemma4:e4b", family: "gemma", label: "Gemma 4 E4B (Ollama)", ready: false, fit: "fits" }],
     });
   }
   await page.route("**/api/**", async (route) => {
@@ -604,6 +604,7 @@ test("a model download started in Settings shows in the sidebar on every page", 
   await sidebar.getByRole("button", { name: "Settings", exact: true }).click();
   const dialog = page.getByRole("dialog");
   await dialog.getByRole("button", { name: "Models", exact: true }).click();
+  await expect(dialog.getByText("Recommended for this Mac's 24 GB of memory: the best cleanup and briefs in our tests.")).toBeVisible();
   await dialog.getByRole("button", { name: "Download", exact: true }).click();
   await dialog.getByRole("button", { name: "Done", exact: true }).click();
   await expect(sidebar.getByText("Downloading Local AI…")).toBeVisible();

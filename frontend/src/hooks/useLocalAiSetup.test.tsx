@@ -22,6 +22,13 @@ async function startElsewhere(next: LocalModelInstall) {
   return hook.result;
 }
 
+it("says which model it is and why, and nothing without a row", () => {
+  vi.spyOn(api, "getLocalInstall").mockResolvedValue(install());
+  expect(renderHook(() => useLocalAiSetup(localRow, false)).result.current.why)
+    .toBe(`Qwen 3.5 4B. ${localRow.recommended.reason}`);
+  expect(renderHook(() => useLocalAiSetup(undefined, false)).result.current.why).toBe("");
+});
+
 it("picks up a download started on another screen", async () => {
   const result = await startElsewhere(install({ state: "downloading", model: "qwen3.5:4b", completed: 37, total: 100 }));
   expect(result.current).toMatchObject({ installing: true, downloading: true, percent: 37, progress: "Downloading… 37%", status: "Downloading… 37%" });

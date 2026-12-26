@@ -85,9 +85,9 @@ model files; they do not download weights in the background.
 
 Polishing, rewrites and meeting briefs are optional and use a local AI model
 through Ollama on `127.0.0.1:11434`. The recommended model depends on the Mac's
-memory: Gemma 4 E4B from 24 GB, Qwen 3.5 4B below that
-([benchmark](benchmarks/2026-12-09-local-models.md)). You can pick any other
-Ollama model in Settings → Models.
+memory: Gemma 4 E4B from 24 GB, Qwen 3.5 4B from 16 GB, and the lighter
+Qwen 3.5 2B below that ([benchmark](benchmarks/2026-12-26-local-models.md)).
+You can pick any other Ollama model in Settings → Models.
 
 The standalone app contains Ollama and starts it only when no Ollama is already
 running. A developer build uses the Ollama you installed (`brew install ollama`)
@@ -97,6 +97,7 @@ download the model, or you can pull it yourself:
 ```bash
 ollama pull gemma4:e4b   # 24 GB of memory or more
 ollama pull qwen3.5:4b   # 16 GB
+ollama pull qwen3.5:2b   # less than 16 GB
 ```
 
 If Local AI is unavailable, the recognized text is kept unchanged. Dictation

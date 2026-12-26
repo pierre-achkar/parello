@@ -364,7 +364,9 @@ export function Tour({
             <label>
               <span>
                 Local AI for briefs{localAi.size && ` · ${localAi.size}`}
-                {!["", "Checking…", "Not downloaded"].includes(localAi.status) && <span className="on-sub">{localAi.status}</span>}
+                {["", "Checking…", "Not downloaded"].includes(localAi.status)
+                  ? localAi.why && <span className="on-sub">{localAi.why}</span>
+                  : <span className="on-sub">{localAi.status}</span>}
               </span>
               <span className="sw">
                 <input type="checkbox" checked={localAi.installed || localAi.installing || localAi.include}

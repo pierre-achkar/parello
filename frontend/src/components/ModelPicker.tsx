@@ -6,7 +6,7 @@ import { useLocalAiDownload } from "../hooks/useLocalAiDownload";
 import { useRecheck } from "../hooks/useRecheck";
 import { isPreparationBusy, KEEP_RUNNING, projectPreparation } from "../models/preparationState";
 import type { ModelsOverview } from "../types";
-import { AddOllamaModel } from "./AddOllamaModel";
+import { AddOllamaModel, VERDICT } from "./AddOllamaModel";
 import { NotEnoughSpace } from "./NotEnoughSpace";
 import { Button } from "./ui/Button";
 import { toast } from "./ui/Toast";
@@ -167,6 +167,11 @@ export function ModelPicker({ onRetryCapabilities, onPreferencesChanged, onSpeec
   const missing = !local?.ready && !offline && local?.model_status === "missing";
   const mode = local?.cleanup_mode ?? (local?.cleanup_enabled === false ? "off" : "minimal");
   const localSize = download.size ?? localOption?.size_label;
+  const isRecommended = local?.effective.model === local?.recommended.model;
+  const heavy = localOption?.fit === "tight" || localOption?.fit === "too_large" ? VERDICT[localOption.fit] : null;
+  const tooLarge = localOption?.fit === "too_large";
+  const note = isRecommended ? local?.recommended.reason : heavy;
+  const warnNote = isRecommended ? local?.recommended.low_memory : true;
 
   return (
     <section aria-label="Models">
@@ -244,7 +249,7 @@ export function ModelPicker({ onRetryCapabilities, onPreferencesChanged, onSpeec
               if (value === ADD) setAdding(true);
               else void changeLocalModel(value);
             }}>
-            <option value="">Recommended — {local.options.find((option) => option.id === local.recommended.model)?.label ?? local.recommended.model}</option>
+            <option value="">{local.recommended.low_memory ? "" : "Recommended — "}{local.options.find((option) => option.id === local.recommended.model)?.label ?? local.recommended.model}</option>
             {local.options.filter((option) => option.id !== local.recommended.model).map((option) => (
               <option key={option.id} value={option.id}>{option.label}</option>
             ))}
@@ -261,8 +266,9 @@ export function ModelPicker({ onRetryCapabilities, onPreferencesChanged, onSpeec
             ? <button type="button" className="fb-btn" style={{ color: "var(--flow-accent-text)" }} disabled={testing}
                 onClick={() => void lookAgain()}>{testing ? "Testing…" : "Test again"}</button>
             : missing
-            ? <button type="button" className="list-btn" disabled={saving} onClick={() => void download.start()}>{download.again ? "Retry download" : "Download"}</button>
+            ? <button type="button" className="list-btn" disabled={saving || tooLarge} title={tooLarge ? VERDICT.too_large : undefined} onClick={() => void download.start()}>{download.again ? "Retry download" : "Download"}</button>
             : <button type="button" className="list-btn is-plain" onClick={() => void load()}>Check Again</button>}
+          {note && <div className={`list-sub${warnNote ? " is-warn" : ""}`} style={{ flexBasis: "100%" }}>{note}</div>}
           {download.error && <p className="list-caption is-error" role="alert">{download.error}</p>}
         </div>}
         {local && <div className="list-row">

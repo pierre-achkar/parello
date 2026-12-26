@@ -9,7 +9,7 @@ import { Button } from "./ui/Button";
 import { Modal } from "./ui/Modal";
 
 const POLL_MS = 500;
-const VERDICT: Record<LocalModelCheck["fit"], string> = {
+export const VERDICT: Record<LocalModelCheck["fit"], string> = {
   fits: "Should run well on this Mac.",
   tight: "May run slowly; close other apps while using it.",
   too_large: "Too large for this Mac's memory.",

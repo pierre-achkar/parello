@@ -16,7 +16,9 @@ LOW_MEMORY_GB = 16
 DISK_HEADROOM_BYTES = 2 * GB
 LARGE_MEMORY_GB = 24
 POLISHING_DEFAULT = "qwen3.5:4b"
-# Measured best for polishing and briefs (docs/benchmarks/2026-12-09-local-models.md);
+# The lightest model measured: the suggestion below 16 GB of memory, where the 4B's ~6 GB is too much.
+POLISHING_SMALL = "qwen3.5:2b"
+# Measured best for polishing and briefs (docs/benchmarks/2026-12-26-local-models.md);
 # its ~10 GB footprint makes it the default only from 24 GB of memory.
 POLISHING_LARGE = "gemma4:e4b"
 PARAKEET_ID = "mlx-community/parakeet-tdt-0.6b-v3"
@@ -27,6 +29,9 @@ ENTRIES: tuple[dict[str, Any], ...] = (
      "size_bytes": int(2.5 * GB), "size_label": "2.5 GB"},
     # Download sizes from Ollama's registry (December 2026), shown as labels; the install itself
     # checks the exact size and the free disk space.
+    {"id": POLISHING_SMALL, "family": "ollama", "label": "Qwen 3.5 2B (Ollama)",
+     "roles": ("polishing",), "languages": "English and German",
+     "size_bytes": int(3.2 * GB), "size_label": "3.2 GB"},
     {"id": POLISHING_DEFAULT, "family": "ollama", "label": "Qwen 3.5 4B (Ollama)",
      "roles": ("polishing",), "languages": "English and German",
      "size_bytes": int(4.0 * GB), "size_label": "4 GB"},
@@ -113,17 +118,32 @@ def disk_warning(model: dict, machine: dict) -> Optional[str]:
     return f"It needs {model['size_label']}{spare}, and {free:g} GB is free on this Mac."
 
 
+def memory_fit(size_bytes: int, memory_gb: Optional[int]) -> tuple[float, str]:
+    """What a loaded model needs (an estimate, in GiB) and how that sits in this Mac's memory."""
+    need = size_bytes / 2**30 * 1.2 + 1  # estimate: weights plus runtime/context overhead
+    if not memory_gb:
+        return need, "unknown"
+    return need, "fits" if need <= 0.6 * memory_gb else "tight" if need <= 0.75 * memory_gb else "too_large"
+
+
 def recommend(role: str, language: Optional[str], machine: dict) -> dict[str, Any]:
     if role == "polishing":
         low = is_low_memory(machine)
         memory = machine.get("memory_gb")
         large = memory is not None and memory >= LARGE_MEMORY_GB
-        return {
-            "model": POLISHING_LARGE if large else POLISHING_DEFAULT, "off": low,
-            "reason": "Polishing is off by default on Macs with less than 16 GB of memory." if low
-            else "Recommended: the most faithful polishing and briefs we measured; uses about 10 GB of memory."
-            if large else "Recommended: measured fast enough for dictation on Macs with 16 GB of memory.",
-        }
+        if memory is None:
+            reason = "Recommended: runs well on Macs with 16 GB of memory or more."
+        elif low:
+            reason = (f"The lightest model we tested. It may run slowly on this Mac's {memory} GB of memory; "
+                      "close other apps while using it.")
+        elif large:
+            reason = f"Recommended for this Mac's {memory} GB of memory: the best cleanup and briefs in our tests."
+        else:
+            name = entry(POLISHING_LARGE)["label"].removesuffix(" (Ollama)")
+            reason = (f"Recommended for this Mac's {memory} GB of memory. {name} gives better results, "
+                      "but may run slowly here.")
+        model = POLISHING_LARGE if large else POLISHING_SMALL if low else POLISHING_DEFAULT
+        return {"model": model, "low_memory": low, "reason": reason}
     if role not in SPEECH_ROLES:
         raise ValueError(f"Unknown model role: {role}")
     return {"model": PARAKEET_ID, "reason": "One download for dictation, live drafts, and final transcripts."}

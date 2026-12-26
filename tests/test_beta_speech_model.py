@@ -63,8 +63,8 @@ def test_api_exposes_one_shared_speech_download(tmp_path, monkeypatch):
 
 
 def test_polishing_and_disk_warnings_remain_separate():
-    assert catalog.recommend("polishing", "auto", {"memory_gb": 8})["off"]
-    assert not catalog.recommend("polishing", "auto", {"memory_gb": 16})["off"]
+    assert catalog.recommend("polishing", "auto", {"memory_gb": 8})["low_memory"]
+    assert not catalog.recommend("polishing", "auto", {"memory_gb": 16})["low_memory"]
     item = catalog.entry(catalog.PARAKEET_ID)
     assert catalog.disk_warning(item, {"free_disk_gb": 4})
     assert catalog.disk_warning(item, {"free_disk_gb": 5}) is None

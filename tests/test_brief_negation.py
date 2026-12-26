@@ -1,4 +1,7 @@
 """Briefs must not drop a negation. Bullets below are real qwen3.5:4b outputs."""
+import pytest
+
+from parello.llm.base import LLMError, LLMUnfinished
 from parello.llm.brief import negation_flips, with_negation_check
 
 SHIP = "Speaker 2: Great so we are not shipping on Monday it is the fourteenth not the thirteenth."
@@ -40,6 +43,51 @@ def test_regenerates_until_clean_and_keeps_warnings_otherwise():
     calls = []
     record = with_negation_check(lambda: calls.append(1) or dict(bad), SHIP)
     assert len(calls) == 3 and record["negation_warnings"] == ["Shipping is scheduled for Monday."]
+
+
+def passes(*results):
+    """A `make` that returns or raises `results` in order, and the list of its calls."""
+    queue, calls = iter(results), []
+
+    def make():
+        calls.append(1)
+        result = next(queue)
+        if isinstance(result, Exception):
+            raise result
+        return dict(result)
+
+    return make, calls
+
+
+GOOD = {"summary": ["We are not shipping on Monday."]}
+BAD = {"summary": ["Shipping is scheduled for Monday."]}
+STUCK = LLMUnfinished("qwen3.5:4b did not finish the brief. Try again please.")
+
+
+def test_a_pass_the_model_did_not_finish_is_tried_again():
+    make, calls = passes(STUCK, GOOD)
+    assert with_negation_check(make, SHIP) == GOOD
+    assert len(calls) == 2
+
+
+def test_a_finished_brief_is_kept_when_later_passes_do_not_finish():
+    make, calls = passes(BAD, STUCK, STUCK)
+    assert with_negation_check(make, SHIP)["negation_warnings"] == ["Shipping is scheduled for Monday."]
+    assert len(calls) == 3
+
+
+def test_the_message_shows_only_when_no_pass_finishes():
+    make, calls = passes(STUCK, STUCK, STUCK)
+    with pytest.raises(LLMUnfinished, match="did not finish the brief. Try again please."):
+        with_negation_check(make, SHIP)
+    assert len(calls) == 3
+
+
+def test_other_failures_are_not_tried_again():
+    make, calls = passes(LLMError("Parello's local AI is not running."), GOOD)
+    with pytest.raises(LLMError, match="not running"):
+        with_negation_check(make, SHIP)
+    assert len(calls) == 1
 
 
 LAUNCH = ("Speaker 2: I propose we launch on the 14th. Not on Monday, because the copy is not ready.\n"

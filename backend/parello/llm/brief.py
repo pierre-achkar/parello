@@ -26,12 +26,15 @@ for handing to someone who was not in the room).
 
 from __future__ import annotations
 
+import logging
 import re
 from dataclasses import dataclass
 from datetime import datetime
 from typing import Any, Callable, Optional
 
-from .base import LLMError, LLMProvider
+from .base import LLMError, LLMProvider, LLMUnfinished
+
+log = logging.getLogger(__name__)
 
 SCHEMA_VERSION = "brief/v1"
 SECTIONS_SCHEMA_VERSION = "brief/sections-v1"
@@ -556,15 +559,27 @@ def negation_flips(transcript_text: str, record: dict) -> list[str]:
 
 def with_negation_check(make: Callable[[], dict], transcript_text: str, attempts: int = 3) -> dict:
     """Generate up to `attempts` times until no bullet flips a negation; keep the
-    version with the fewest flags and record any that remain."""
+    version with the fewest flags and record any that remain. A pass the model did
+    not finish uses up an attempt; its error is raised only if no pass finished."""
+    # ponytail: every unfinished pass is tried again, also one the engine cut off at its own
+    # limit after minutes (seen only with a tiny GGUF model), so that wait can triple. Stop
+    # after a pass that took long if that ever shows.
     best: Optional[tuple[list[str], dict]] = None
-    for _ in range(attempts):
-        record = make()
+    unfinished: Optional[LLMUnfinished] = None
+    for n in range(attempts):
+        try:
+            record = make()
+        except LLMUnfinished as exc:
+            log.info("Brief pass %d of %d did not finish.", n + 1, attempts)
+            unfinished = exc
+            continue
         flags = negation_flips(transcript_text, record)
         if best is None or len(flags) < len(best[0]):
             best = (flags, record)
         if not flags:
             break
+    if best is None:
+        raise unfinished
     flags, record = best
     if flags:
         record["negation_warnings"] = flags

@@ -26,7 +26,7 @@ import urllib.error
 import urllib.request
 from typing import Optional
 
-from .base import LLMError, LLMResponse
+from .base import LLMError, LLMResponse, LLMUnfinished
 
 log = logging.getLogger(__name__)
 
@@ -207,12 +207,11 @@ class OllamaProvider:
             # reasoning and return empty content: 26 s vs 1 s on a two-line meeting.
             payload["think"] = False
 
-        unfinished = (f"{self.model} did not finish the brief. Try again, or choose a different "
-                      f"Local AI model in Settings › Models.")
+        unfinished = f"{self.model} did not finish the brief. Try again please."
         try:
             body = _post(f"{self.base_url}/api/chat", payload, COMPLETE_TIMEOUT)
         except _Repeating as exc:
-            raise LLMError(unfinished) from exc
+            raise LLMUnfinished(unfinished) from exc
         except urllib.error.HTTPError as exc:
             if exc.code == 404:
                 raise LLMError(MODEL_NOT_DOWNLOADED) from exc
@@ -224,7 +223,7 @@ class OllamaProvider:
 
         if body.get("done_reason") in {"length", "max_tokens"}:
             # Cut off by a limit of the model's own, so the JSON is incomplete.
-            raise LLMError(unfinished)
+            raise LLMUnfinished(unfinished)
         content = body.get("message", {}).get("content", "")
         if not content:
             raise LLMError(

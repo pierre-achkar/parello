@@ -43,10 +43,9 @@ def test_empty_answer_points_to_settings_not_to_a_missing_pull(monkeypatch):
 def test_an_answer_cut_off_at_the_limit_is_an_error_not_half_a_brief(monkeypatch, done_reason):
     provider, _ = provider_with(monkeypatch, ["completion"], content='{"summary": "statt statt statt',
                                 done_reason=done_reason)
-    with pytest.raises(ollama.LLMError) as caught:
+    with pytest.raises(ollama.LLMUnfinished) as caught:
         provider.complete("sys", "Speaker 1: hi", json_mode=True)
-    assert str(caught.value) == ("qwen3.5:4b did not finish the brief. Try again, or choose a different "
-                                 "Local AI model in Settings › Models.")
+    assert str(caught.value) == "qwen3.5:4b did not finish the brief. Try again please."
 
 
 def test_unknown_model_says_how_to_get_it(monkeypatch):
@@ -167,10 +166,9 @@ def test_an_answer_that_only_repeats_itself_is_stopped_at_once(monkeypatch):
             yield from pieces(" statt")
 
     provider, stream, _ = streaming(monkeypatch, endless())
-    with pytest.raises(ollama.LLMError) as caught:
+    with pytest.raises(ollama.LLMUnfinished) as caught:
         provider.complete("sys", "Speaker 1: hi", json_mode=True)
-    assert str(caught.value) == ("qwen3.5:4b did not finish the brief. Try again, or choose a different "
-                                 "Local AI model in Settings › Models.")
+    assert str(caught.value) == "qwen3.5:4b did not finish the brief. Try again please."
     assert stream.read < 200   # about 70 repeats, not thousands
     assert stream.closed       # which is what stops the model
 

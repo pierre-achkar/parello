@@ -49,7 +49,7 @@ Notes:
   - **16 GB up to 24 GB:** Qwen 3.5 4B stays. It cleans dictation clearly better than the 2B, most of all in German, and Gemma's 10 GB is too much next to the speech model and other apps.
   - **24 GB or more:** Gemma 4 E4B stays. It was best or tied for best on every measure, and none of its briefs failed.
 - **Existing installs keep their model**, as before.
-- **Not fixed here:** a brief that never ends. A limit on a brief's length is the next change.
+- **Not fixed here:** a brief that never ends. The change after this one stops such a brief as soon as the model only repeats itself. A limit on the brief's length was tried first and dropped: for a dense one-hour meeting (90 points) Qwen 3.5 4B wrote a correct Meeting protocol of 16,873 tokens, which a limit short enough to help would have cut off.
 
 ## Limits
 

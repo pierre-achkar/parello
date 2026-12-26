@@ -7,6 +7,7 @@ import { Modal } from "../components/ui/Modal";
 import { CheckIcon, Logo } from "../icons";
 import { useLocalAiSetup } from "../hooks/useLocalAiSetup";
 import { usePractice } from "../hooks/usePractice";
+import { KEEP_RUNNING } from "../models/preparationState";
 import type { SpeechSetup } from "../hooks/useSpeechSetup";
 import type { NativePermissionStatus, NativeWorkspaceSnapshot } from "../dictation/types";
 import type { DictationCapabilities } from "../types";
@@ -130,6 +131,7 @@ export function Onboarding({ speech, localAi, saving, onSkip, onFinish }: Onboar
             )}
           </div>
           {speech.fraction !== null && <progress className="ob-bar" aria-label="Downloading Parakeet" max={1} value={speech.fraction} />}
+          {(busy || localAi.installing) && <p className="list-sub">{KEEP_RUNNING}</p>}
           {speech.cancel && <Button variant="ghost" disabled={speech.acting || saving} onClick={speech.cancel}>Cancel download</Button>}
           {!speech.ready && speech.option?.disk_warning && <p className="list-sub">{speech.option.disk_warning}</p>}
           {!speech.ready && speech.option?.runtime_available === false && <p className="list-sub">Reopen Parello. If the runtime is still missing, reinstall Parello.</p>}

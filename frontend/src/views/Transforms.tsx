@@ -239,9 +239,11 @@ export function Transforms({
         <div className="tool-setting">
           <div className="list-grow">
             <strong>Apply to every dictation</strong>
-            <p>{preferences.cleanup_enabled
-              ? "Each dictation is cleaned with the rewrite marked “In use”."
-              : "Rewrites run only when you ask for one."}</p>
+            {preferences.cleanup_enabled && cleanup?.model_status === "missing"
+              ? <p className="is-warn">Rewrites need the local AI model. Until it is downloaded, dictation is inserted exactly as recognised.</p>
+              : <p>{preferences.cleanup_enabled
+                ? "Each dictation is cleaned with the rewrite marked “In use”."
+                : "Rewrites run only when you ask for one."}</p>}
           </div>
           <Switch id="auto-apply-transform" label="Apply the rewrite in use to every dictation"
                   checked={preferences.cleanup_enabled} disabled={savingAuto}

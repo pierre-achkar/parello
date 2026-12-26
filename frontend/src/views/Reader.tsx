@@ -218,6 +218,8 @@ const Line = memo(function Line({ line, index, needle, playing, changed, speaker
   );
 });
 
+const POLISH_NEEDS_MODEL = "Polishing needs the local AI model. Download it in Settings › Models.";
+
 export function Reader({ jobId, jobs, briefTemplate, onBriefTemplate, openBrief, onOpenModels, onManageTemplates, onBack, onOpenJob, onRefresh, speakerPackReady, speakerPackMissing, polishModel, missingModel }: Props) {
   const openId = useRef(jobId);
   openId.current = jobId;
@@ -871,7 +873,8 @@ export function Reader({ jobId, jobs, briefTemplate, onBriefTemplate, openBrief,
               <TranscriptTools query={query} onQuery={setQuery} speakers={speakers} slots={speakerColorSlots.current}
                                who={who} onWho={setSpeakerFilter} text={visibleText}
                                polish={job.status === "done" && (script?.kind === "diarized" || script?.kind === "plain")
-                                 ? { busy: polishing, done: hasPolished, run: () => void polish() } : undefined} />
+                                 ? { busy: polishing, done: hasPolished, run: () => void polish(),
+                                     blocked: missingModel ? POLISH_NEEDS_MODEL : undefined } : undefined} />
             )}
           </div>}
           {tab === "transcript" && who && (

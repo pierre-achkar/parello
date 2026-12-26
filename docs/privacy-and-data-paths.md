@@ -21,7 +21,7 @@ scripts, fonts or images.
 | Path | When | What is sent |
 | --- | --- | --- |
 | Model preparation | Only when you start it: in setup, in Settings › Models, or for the speaker model with **Speaker label setup** on Home | The speech model from huggingface.co and the speaker model (a pinned copy, 33 MB) from github.com. No account or token is sent. `scripts/setup.sh` downloads the speaker model from huggingface.co with your token instead |
-| Local AI model download | The size is looked up while a setup screen is open and when you check a model in Settings › Models. The download starts only when you ask for it | Size lookup and model download requests to registry.ollama.ai, made by Parello and by Ollama |
+| Local AI model download | The size is looked up while a setup screen is open, where Parello offers to download the model (Settings › Models and the Brief tab, only while the model is missing), and when you check a model in Settings › Models. Parello asks once per model each time it runs. The download starts only when you ask for it | Size lookup and model download requests to registry.ollama.ai, made by Parello and by Ollama |
 | Meeting brief or dictation clean-up with Ollama | When you use Local AI | Nothing leaves the Mac; Ollama runs on `127.0.0.1:11434`. The Mac app starts its own copy of Ollama when none is running, with Ollama's cloud features switched off (`OLLAMA_NO_CLOUD=1`) so it opens no connection while idle |
 | Update check | Only when you press **Check for updates** in Settings › Version, or once a day if you switched that on there | A request for the list of versions on github.com, and the download if you install one. Nothing about you or your recordings |
 

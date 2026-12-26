@@ -7,6 +7,7 @@ import { Alert } from "../../components/ui/Alert";
 import { toast } from "../../components/ui/Toast";
 import { useLocalAiDownload } from "../../hooks/useLocalAiDownload";
 import { jobDisplayTitle } from "../../format";
+import { KEEP_RUNNING } from "../../models/preparationState";
 import type { Brief, BriefTemplate, Job } from "../../types";
 import { CopyTool, FindTool } from "./TranscriptTools";
 
@@ -35,18 +36,20 @@ export interface MissingModel { size: string | null; onInstalled: () => void }
 
 /** Instead of "Generate brief", which could only fail. */
 function ModelDownload({ model, size, onInstalled }: MissingModel & { model: string }) {
-  const download = useLocalAiDownload(model, onInstalled);
+  const download = useLocalAiDownload(model, onInstalled, true);
+  const shownSize = download.size ?? size;
   return (
     <div className="brief-cta">
       <p>The local AI model isn’t downloaded yet. Parello uses it to write briefs.</p>
       {download.busy ? (
         <>
           <p role="status">{download.other && `${download.other} · `}{download.progress}</p>
+          {download.canCancel && <p className="list-caption">{KEEP_RUNNING}</p>}
           {download.canCancel && <button className="btn ghost" type="button" onClick={() => void download.cancel()}>Cancel download</button>}
         </>
       ) : (
         <button className="btn" type="button" onClick={() => void download.start()}>
-          {download.again ? "Retry download" : size ? `Download (${size})` : "Download"}
+          {download.again ? "Retry download" : shownSize ? `Download (${shownSize})` : "Download"}
         </button>
       )}
       {download.error && <p className="list-caption is-error" role="alert">{download.error}</p>}

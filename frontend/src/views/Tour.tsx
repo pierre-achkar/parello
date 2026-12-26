@@ -10,6 +10,7 @@ import type { useLocalAiSetup } from "../hooks/useLocalAiSetup";
 import { usePractice } from "../hooks/usePractice";
 import { useRecheck } from "../hooks/useRecheck";
 import type { SpeechSetup } from "../hooks/useSpeechSetup";
+import { KEEP_RUNNING } from "../models/preparationState";
 import { greeting } from "./Home";
 import { shortcutNeedsInputMonitoring, type DictationSetupProps } from "./Onboarding";
 
@@ -387,6 +388,7 @@ export function Tour({
                 : <button className="on-cta" type="button" onClick={() => setUpSpeech(speech.download)}>{speech.retry ? "Retry" : "Download"}</button>}
         {!speech.ready && link(downloading ? "Continue in the background" : "Set up later", () => go(3))}
       </div>
+      {downloading && <p className="on-note">{KEEP_RUNNING}</p>}
     </>
   );
   else if (step === 3) content = (

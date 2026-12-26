@@ -2,6 +2,7 @@ import { useEffect, useRef, useState } from "react";
 
 import { api } from "../api";
 import { useRecheck } from "../hooks/useRecheck";
+import { KEEP_RUNNING, sizeGb } from "../models/preparationState";
 import type { LocalModelCheck, LocalModelInstall } from "../types";
 import { NotEnoughSpace } from "./NotEnoughSpace";
 import { Button } from "./ui/Button";
@@ -15,8 +16,6 @@ const VERDICT: Record<LocalModelCheck["fit"], string> = {
   unknown: "Fit can't be determined for this model.",
 };
 const message = (reason: unknown, fallback: string) => reason instanceof Error ? reason.message : fallback;
-/** Decimal GB, like the free space, rounded up so that a model never looks smaller than it is. */
-const sizeGb = (bytes: number) => Math.ceil(bytes / 1e8) / 10;
 const gb = (value: number) => (Math.round(value * 10) / 10).toString();
 
 function summary(r: LocalModelCheck): string {
@@ -41,7 +40,7 @@ export function AddOllamaModel({ open, onClose, onInstalled }: Props) {
   const [install, setInstall] = useState<LocalModelInstall | null>(null);
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState("");
-  const installing = install?.state === "downloading" || install?.state === "loading";
+  const installing = install?.state === "downloading" || install?.state === "loading" || install?.state === "cancelling";
   const done = useRef(onInstalled);
   done.current = onInstalled;
 
@@ -78,7 +77,8 @@ export function AddOllamaModel({ open, onClose, onInstalled }: Props) {
   }
 
   const progress = install?.state === "downloading"
-    ? `Downloading…${install.total > 0 ? ` ${Math.floor(install.completed / install.total * 100)}%` : ""}`
+    ? `Downloading…${install.total > 0 ? ` ${Math.floor(install.completed / install.total * 100)}% of ${sizeGb(install.total)} GB` : ""}`
+    : install?.state === "cancelling" ? "Cancelling…"
     : install?.state === "loading" ? "Loading in Ollama…" : "";
 
   return (
@@ -102,10 +102,11 @@ export function AddOllamaModel({ open, onClose, onInstalled }: Props) {
         </div>}
         {full && <NotEnoughSpace model={report.model}>{spaceNeeded(report)}</NotEnoughSpace>}
         {progress && <p role="status">{progress}</p>}
+        {install?.state === "downloading" && <p>{KEEP_RUNNING}</p>}
         {error && <p className="is-error" role="alert">{error}</p>}
         <div className="list-editor-actions">
           {installing ? <>
-            <Button variant="ghost" disabled={busy} onClick={() => void run(async () => {
+            <Button variant="ghost" disabled={busy || install?.state === "cancelling"} onClick={() => void run(async () => {
               setInstall(await api.cancelLocalInstall());
             }, "The download could not be cancelled.")}>Cancel download</Button>
             <Button variant="primary" onClick={onClose}>Continue in the background</Button>

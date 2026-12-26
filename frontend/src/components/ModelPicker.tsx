@@ -4,7 +4,7 @@ import { api } from "../api";
 import type { CleanupMode, DictationPreferences } from "../dictation/types";
 import { useLocalAiDownload } from "../hooks/useLocalAiDownload";
 import { useRecheck } from "../hooks/useRecheck";
-import { isPreparationBusy, projectPreparation } from "../models/preparationState";
+import { isPreparationBusy, KEEP_RUNNING, projectPreparation } from "../models/preparationState";
 import type { ModelsOverview } from "../types";
 import { AddOllamaModel } from "./AddOllamaModel";
 import { NotEnoughSpace } from "./NotEnoughSpace";
@@ -103,7 +103,7 @@ export function ModelPicker({ onRetryCapabilities, onPreferencesChanged, onSpeec
     void load();
     void refreshCapabilities.current().catch(() => undefined);
   }
-  const download = useLocalAiDownload(local?.effective.model, installed);
+  const download = useLocalAiDownload(local?.effective.model, installed, local?.model_status === "missing");
 
   async function save(action: () => Promise<void>, fallback: string) {
     reads.current += 1;
@@ -166,6 +166,7 @@ export function ModelPicker({ onRetryCapabilities, onPreferencesChanged, onSpeec
   const offline = !download.busy && local?.runtime === "unreachable" && !local.ready;
   const missing = !local?.ready && !offline && local?.model_status === "missing";
   const mode = local?.cleanup_mode ?? (local?.cleanup_enabled === false ? "off" : "minimal");
+  const localSize = download.size ?? localOption?.size_label;
 
   return (
     <section aria-label="Models">
@@ -205,6 +206,7 @@ export function ModelPicker({ onRetryCapabilities, onPreferencesChanged, onSpeec
                 onSpeechPreparationChanged?.();
                 await load();
               }, "The download could not be cancelled.")}>Cancel download</Button>}
+              <div className="list-sub">{KEEP_RUNNING}</div>
             </div>
           )}
           {failed && op.error && <p className="list-caption is-error" role="alert">{op.error}</p>}
@@ -229,8 +231,10 @@ export function ModelPicker({ onRetryCapabilities, onPreferencesChanged, onSpeec
             <div className="list-sub" role="status">{download.busy ? `${download.other ? `${download.other} · ` : ""}${download.progress}`
               : local.ready ? testResult || "Ready in Ollama"
               : offline ? "Ollama isn’t running right now."
-              : missing ? `Not downloaded${localOption?.size_label ? ` · ${localOption.size_label}` : ""}`
+              : missing ? `Not downloaded${localSize ? ` · ${localSize}` : ""}`
               : local.status_error || "Parello couldn’t check this model."}</div>
+            {/* Only while bytes arrive: quitting while it cancels or loads loses nothing. */}
+            {download.canCancel && <div className="list-sub">{KEEP_RUNNING}</div>}
           </div>
           {offline && <span className="pill pill--warn">Offline</span>}
           {/* Remount on open/close: WebKit keeps "Add model…" selected internally, so a second pick fires no change. */}
@@ -265,6 +269,9 @@ export function ModelPicker({ onRetryCapabilities, onPreferencesChanged, onSpeec
           <div className="list-grow">
             <label className="list-title" htmlFor="cleanup-mode">Dictation cleanup</label>
             <div className="list-sub">{CLEANUP_HINTS[mode]}</div>
+            {mode !== "off" && missing && (
+              <div className="list-sub is-warn" role="status">Cleanup needs the local AI model. Until it is downloaded, dictation is inserted exactly as recognised.</div>
+            )}
           </div>
           <select id="cleanup-mode" disabled={saving} value={mode} onChange={(event) => {
             const cleanup_mode = event.currentTarget.value as CleanupMode;

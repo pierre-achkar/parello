@@ -3,6 +3,11 @@ import type { ModelPreparation } from "../types";
 // Adapted from Handy's download-state priority and unknown-rate handling:
 // cjpais/Handy src/lib/models/downloadState.ts @ 7bfb2e2c934b798bcf6e3627653aed2439996f89.
 
+/** Shown next to a model download's progress: quitting stops the download, closing the window does not. */
+export const KEEP_RUNNING = "Don’t quit Parello until the download finishes. Closing the window is fine.";
+/** Decimal GB, like the free space, rounded up so that a model never looks smaller than it is. */
+export const sizeGb = (bytes: number) => Math.ceil(bytes / 1e8) / 10;
+
 export type PreparationDisplay = {
   label: string;
   busy: boolean;

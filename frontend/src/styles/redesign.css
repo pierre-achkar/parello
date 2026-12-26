@@ -343,6 +343,7 @@ input.is-invalid, .is-invalid input { border-color: var(--danger) !important; bo
 .spk .who.is-editing input { width: 110px; height: 22px; padding: 0 6px; border: 1px solid var(--accent); border-radius: 6px; background: var(--white); color: var(--ink); font: 600 12px var(--font); }
 .spk-hint { color: var(--muted-2); font-size: 11.5px; margin-left: 4px; }
 .rt-icon[disabled] { opacity: .6; cursor: progress; }
+.rt-icon[aria-disabled="true"], .rt-icon[aria-disabled="true"]:hover { opacity: .45; cursor: not-allowed; background: none; color: var(--muted); }
 /* ---- Brief: loading and done tasks ---- */
 .bf-skel { display: flex; flex-direction: column; gap: 10px; min-height: 380px; }
 .bf-skel i { display: block; width: 100%; height: 10px; border-radius: 6px; background: linear-gradient(90deg, var(--flow-sand-600) 0%, color-mix(in srgb, var(--flow-sand-600) 40%, transparent) 50%, var(--flow-sand-600) 100%); background-size: 200% 100%; animation: shimmer 1.3s linear infinite; }
@@ -417,6 +418,7 @@ input.is-invalid, .is-invalid input { border-color: var(--danger) !important; bo
 .tool-setting { display: flex; align-items: center; gap: 14px; margin-top: 22px; padding: 12px 14px; border-radius: var(--radius-md); background: var(--flow-group); }
 .tool-setting strong { display: block; font-size: 13.5px; font-weight: 600; }
 .tool-setting p { margin: 2px 0 0; color: var(--muted); font-size: 12.5px; }
+.tool-setting p.is-warn { color: var(--warn); }
 .rw-split { display: grid; grid-template-columns: minmax(220px, 280px) minmax(0, 1fr); gap: 14px; align-items: start; margin-top: 14px; }
 .rw-list { margin: 0; }
 .rw-list__head { padding: 11px 14px 9px; color: var(--muted); font-size: 12px; font-weight: 600; border-bottom: .5px solid var(--line); }

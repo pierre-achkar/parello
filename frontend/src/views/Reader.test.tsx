@@ -6,6 +6,7 @@ import { api } from "../api";
 import { nativeBridge } from "../dictation/nativeBridge";
 import { toast, Toasts } from "../components/ui/Toast";
 import type { Brief, Job, LocalModelInstall, Transcript } from "../types";
+import { KEEP_RUNNING } from "../models/preparationState";
 import { Reader, relatedVersions } from "./Reader";
 import { pickBriefTemplate } from "./reader/BriefTab";
 
@@ -16,6 +17,7 @@ vi.mock("../api", () => ({
     renameSpeakers: vi.fn(), setLineSpeaker: vi.fn(), resetSpeakers: vi.fn(),
     polishTranscript: vi.fn(),
     installLocalModel: vi.fn(), getLocalInstall: vi.fn(), cancelLocalInstall: vi.fn(),
+    checkLocalModel: vi.fn(async () => ({ size_bytes: null })),
     getBrief: vi.fn(), generateBrief: vi.fn(), tickBriefTask: vi.fn(), fileText: vi.fn(), listBriefTemplates: vi.fn(async () => ({ templates: [] })),
   },
 }));
@@ -863,7 +865,8 @@ it("offers to download a missing model instead of generating a brief", async () 
   expect(screen.queryByRole("button", { name: "Generate brief" })).toBeNull();
   fireEvent.click(screen.getByRole("button", { name: "Download (9.5 GB)" }));
   expect(api.installLocalModel).toHaveBeenCalledWith("gemma4:e4b");
-  expect((await screen.findByText("Downloading… 37%")).getAttribute("role")).toBe("status");
+  expect((await screen.findByText("Downloading… 37% of 0.1 GB")).getAttribute("role")).toBe("status");
+  expect(screen.getByText(KEEP_RUNNING)).toBeTruthy();
   expect(screen.getByRole("button", { name: "Cancel download" })).toBeTruthy();
   await waitFor(() => expect(onInstalled).toHaveBeenCalledOnce(), { timeout: 3000 });
 });
@@ -905,6 +908,12 @@ it("looks again only once for a download it watched finishing", async () => {
   await waitFor(() => expect(onInstalled).toHaveBeenCalled(), { timeout: 3000 });
   await act(async () => {});
   expect(onInstalled).toHaveBeenCalledOnce();
+});
+
+it("says not to quit only while the model is downloading, not while the download is cancelled", async () => {
+  await openMissingModelBrief({ ...readyInstall, state: "cancelling", completed: 37 });
+  expect(await screen.findByText("Cancelling…")).toBeTruthy();
+  expect(screen.queryByText(KEEP_RUNNING)).toBeNull();
 });
 
 it("refreshes brief staleness after a speaker rename while the brief tab is open", async () => {
@@ -2136,4 +2145,25 @@ it("asks for another template when the brief's own was deleted", async () => {
   await screen.findByText("New summary");
   expect(screen.queryByText(/was deleted/)).toBeNull();
   expect(screen.getByRole("button", { name: "Regenerate" })).toHaveProperty("disabled", false);
+});
+
+it("labels the brief download with the size from Ollama's site", async () => {
+  vi.mocked(api.checkLocalModel).mockResolvedValue({ size_bytes: 9_461_576_343 } as never);
+  await openMissingModelBrief({ ...readyInstall, state: "idle", model: null });
+  expect(await screen.findByRole("button", { name: "Download (9.5 GB)" })).toBeTruthy();
+  expect(api.checkLocalModel).toHaveBeenCalledWith("gemma4:e4b");
+});
+
+it("greys out Polish while the model is missing", async () => {
+  const job = makeReaderJob();
+  vi.mocked(api.getJob).mockResolvedValue(job);
+  vi.mocked(api.transcript).mockResolvedValue({ kind: "plain", speakers: [], lines: [
+    { start: 0, end: 1, speaker: null, text: "Transcript text." },
+  ] });
+  render(<Reader jobId={job.id} jobs={[job]} missingModel={{ size: null, onInstalled: vi.fn() }} onBack={vi.fn()} onRefresh={vi.fn()} />);
+  const button = await screen.findByRole("button", { name: "Polish transcript" });
+  expect(button.getAttribute("aria-disabled")).toBe("true");
+  expect(button.getAttribute("title")).toBe("Polishing needs the local AI model. Download it in Settings › Models.");
+  fireEvent.click(button);
+  expect(api.polishTranscript).not.toHaveBeenCalled();
 });

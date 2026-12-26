@@ -47,6 +47,7 @@ class AppContext:
     local_install: dict = field(default_factory=lambda: {"state": "idle", "model": None, "completed": 0, "total": 0, "message": ""})
     local_install_cancel: threading.Event = field(default_factory=threading.Event)
     local_install_lock: threading.Lock = field(default_factory=threading.Lock)
+    local_install_stop: Callable[[], None] | None = None  # ends the running pull's connection; set while it is open
 
     # Shared resident weights, with a fresh session owner for each socket.
     dictation_stt: Any = field(default_factory=ResidentSTT)

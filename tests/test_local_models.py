@@ -5,6 +5,7 @@ import json
 import threading
 import time
 import urllib.error
+from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 
 import pytest
 from fastapi.testclient import TestClient
@@ -14,6 +15,14 @@ from parello.api.routes import local_models as lm
 from parello.core import catalog
 
 GIB = 2**30
+REAL_PULL = lm._ollama_pull  # before the fixtures fake it
+
+
+@pytest.fixture(autouse=True)
+def forget_registry():
+    lm._registry_manifests.cache_clear()
+    yield
+    lm._registry_manifests.cache_clear()
 
 
 @pytest.fixture
@@ -40,6 +49,7 @@ def fake(monkeypatch):
         generate_error = False
         ready = True
         gate = None
+        pieces = frozenset()        # the model's pieces, as the registry would list them
     f = F()
     f.calls = []
 
@@ -63,12 +73,14 @@ def fake(monkeypatch):
             raise f.registry
         return f.registry
 
-    def pull(model):
+    def pull(model, on_open=None):
         if f.pull_error:
             raise OSError("net")
         for line in f.pull_lines:
             if f.gate:
                 f.gate.wait(5)
+            if isinstance(line, Exception):
+                raise line
             yield line
 
     class Client:
@@ -82,6 +94,7 @@ def fake(monkeypatch):
     monkeypatch.setattr(lm, "_ollama_json", ollama_json)
     monkeypatch.setattr(lm, "_registry_size", registry)
     monkeypatch.setattr(lm, "_ollama_pull", pull)
+    monkeypatch.setattr(lm, "_registry_pieces", lambda model: f.pieces)
     monkeypatch.setattr(lm, "LocalOllamaClient", Client)
     return f
 
@@ -93,7 +106,7 @@ def check(client, model="llama3:8b"):
 def wait_done(client):
     for _ in range(250):
         s = client.get("/api/models/local_ai/install").json()
-        if s["state"] not in ("downloading", "loading"):
+        if s["state"] not in ("downloading", "loading", "cancelling"):
             return s
         time.sleep(0.02)
     raise AssertionError("install did not finish")
@@ -180,13 +193,42 @@ class TestCheck:
                     "sha256:a": {"layers": [{"size": 10}]}, "sha256:b": {"layers": [{"size": 30}]}}[ref]
             return io.BytesIO(json.dumps(body).encode())
         monkeypatch.setattr(lm.urllib.request, "urlopen", variants)
+        lm._registry_manifests.cache_clear()
         assert lm._registry_size("llama3:8b") == 30  # the largest build
 
         def gone(req, timeout):
             raise urllib.error.HTTPError(req.full_url, 404, "x", {}, None)
         monkeypatch.setattr(lm.urllib.request, "urlopen", gone)
+        lm._registry_manifests.cache_clear()
         with pytest.raises(LookupError):
             lm._registry_size("nope:1")
+
+    def test_registry_is_asked_once_per_model_and_failures_are_not_remembered(self, monkeypatch):
+        asked = []
+        bodies = {"8b": {"manifests": [{"digest": "sha256:aa"}, {"digest": "sha256:bb"}]},
+                  "sha256:aa": {"config": {"digest": "sha256:c1", "size": 1}, "layers": [{"digest": "sha256:11", "size": 10}]},
+                  "sha256:bb": {"config": {"digest": "sha256:c1", "size": 1}, "layers": [{"digest": "sha256:22", "size": 30}]}}
+
+        def down(req, timeout):
+            raise urllib.error.URLError("offline")
+
+        def up(req, timeout):
+            asked.append(req.full_url.rsplit("/", 1)[1])
+            return io.BytesIO(json.dumps(bodies[asked[-1]]).encode())
+
+        monkeypatch.setattr(lm.urllib.request, "urlopen", down)
+        assert lm._registry_size("llama3:8b") is None
+        assert lm._registry_pieces("llama3:8b") == frozenset()
+        monkeypatch.setattr(lm.urllib.request, "urlopen", up)
+        assert (lm._registry_size("llama3:8b"), lm._registry_size("llama3:8b")) == (31, 31)
+        assert lm._registry_pieces("llama3:8b") == {"aa", "bb", "c1", "11", "22"}
+        assert asked == ["8b", "sha256:aa", "sha256:bb"]
+        assert lm._registry_pieces("hf.co/a/b:q") == frozenset()
+
+        def gone(req, timeout):
+            raise urllib.error.HTTPError(req.full_url, 404, "x", {}, None)
+        monkeypatch.setattr(lm.urllib.request, "urlopen", gone)
+        assert lm._registry_pieces("nope:1") == frozenset()
 
 
 class TestInstall:
@@ -267,3 +309,109 @@ class TestInstall:
         assert self.start(client, "other:1b").status_code == 409
         fake.gate.set()
         wait_done(client)
+
+    def store(self, tmp_path, monkeypatch):
+        """A model store holding an installed model's pieces and a cancelled download's leftovers."""
+        monkeypatch.setenv("OLLAMA_MODELS", str(tmp_path / "models"))
+        monkeypatch.setattr(lm, "_SETTLE_SECONDS", 0)
+        store = tmp_path / "models"
+        blobs = store / "blobs"
+        blobs.mkdir(parents=True)
+        mine, shared, via_link, link_manifest, orphan = (c * 64 for c in "abcde")
+        partial = "f" * 64
+        for digest in (mine, shared, via_link, orphan):
+            (blobs / f"sha256-{digest}").write_bytes(b"weights")
+        (blobs / f"sha256-{partial}.tmp").write_bytes(b"half")
+        (blobs / f"sha256-{link_manifest}").write_text(json.dumps({"layers": [{"digest": f"sha256:{via_link}"}]}))
+        (blobs / "notes.txt").write_text("not a piece")
+        old = store / "manifests" / "host" / "library" / "old"
+        old.mkdir(parents=True)
+        (old / "latest").write_text(json.dumps({"layers": [{"digest": f"sha256:{shared}"}]}))
+        new = store / "manifests-v2" / "host" / "library" / "new"
+        new.mkdir(parents=True)
+        (new / "latest").symlink_to(f"../../../../blobs/sha256-{link_manifest}")
+        pieces = frozenset({mine, shared, via_link, link_manifest, partial})
+        kept = {f"sha256-{d}" for d in (shared, via_link, link_manifest, orphan)} | {"notes.txt"}
+        return blobs, pieces, kept
+
+    def test_cancel_removes_only_what_no_installed_model_needs(self, client, fake, tmp_path, monkeypatch):
+        blobs, fake.pieces, kept = self.store(tmp_path, monkeypatch)
+        fake.gate = threading.Event()
+        self.start(client)
+        assert client.delete("/api/models/local_ai/install").json()["state"] == "cancelling"
+        assert self.start(client, "other:1b").status_code == 409
+        fake.gate.set()
+        assert wait_done(client)["state"] == "cancelled"
+        assert {p.name for p in blobs.iterdir()} == kept
+
+    def test_failed_download_keeps_its_pieces(self, client, fake, tmp_path, monkeypatch):
+        blobs, fake.pieces, _ = self.store(tmp_path, monkeypatch)
+        before = {p.name for p in blobs.iterdir()}
+        fake.pull_lines = [{"error": "unexpected EOF"}]
+        self.start(client)
+        assert wait_done(client)["state"] == "failed"
+        assert {p.name for p in blobs.iterdir()} == before
+
+    def test_removal_with_no_store_does_not_raise(self, tmp_path, monkeypatch):
+        monkeypatch.setenv("OLLAMA_MODELS", str(tmp_path / "missing"))
+        monkeypatch.setattr(lm, "_SETTLE_SECONDS", 0)
+        lm._remove_unfinished(frozenset({"a" * 64}))
+
+    def test_cancel_while_idle_changes_nothing(self, client):
+        assert client.delete("/api/models/local_ai/install").json()["state"] == "idle"
+
+    def test_cancel_ends_a_stalled_download_at_once(self, client, fake, tmp_path, monkeypatch):
+        blobs, fake.pieces, kept = self.store(tmp_path, monkeypatch)
+        release = threading.Event()
+
+        class Stalls(BaseHTTPRequestHandler):
+            def do_POST(self):
+                self.rfile.read(int(self.headers["Content-Length"]))
+                self.send_response(200)
+                self.end_headers()
+                self.wfile.write(b'{"status": "pulling model", "completed": 1, "total": 10}\n')
+                self.wfile.flush()
+                release.wait(10)
+
+            def log_message(self, *_):
+                pass
+
+        server = ThreadingHTTPServer(("127.0.0.1", 0), Stalls)
+        threading.Thread(target=server.serve_forever, daemon=True).start()
+        monkeypatch.setattr(lm, "DICTATION_BASE_URL", f"http://127.0.0.1:{server.server_port}")
+        monkeypatch.setattr(lm, "_ollama_pull", REAL_PULL)
+        try:
+            self.start(client)
+            for _ in range(250):
+                if client.get("/api/models/local_ai/install").json()["completed"] == 1:
+                    break
+                time.sleep(0.02)
+            assert client.get("/api/models/local_ai/install").json()["completed"] == 1
+            client.delete("/api/models/local_ai/install")
+            started = time.monotonic()
+            assert wait_done(client)["state"] == "cancelled"
+            assert time.monotonic() - started < 3
+            assert {p.name for p in blobs.iterdir()} == kept
+        finally:
+            release.set()
+            server.shutdown()
+            server.server_close()
+
+    def test_stalled_download_says_so_and_keeps_its_pieces(self, client, fake, tmp_path, monkeypatch):
+        blobs, fake.pieces, _ = self.store(tmp_path, monkeypatch)
+        before = {p.name for p in blobs.iterdir()}
+        fake.pull_lines = [TimeoutError("timed out")]
+        self.start(client)
+        s = wait_done(client)
+        assert (s["state"], s["message"]) == ("failed", lm._STOPPED)
+        assert {p.name for p in blobs.iterdir()} == before
+
+    def test_error_after_cancel_is_a_cancel(self, client, fake, tmp_path, monkeypatch):
+        blobs, fake.pieces, kept = self.store(tmp_path, monkeypatch)
+        fake.gate = threading.Event()
+        fake.pull_lines = [OSError("connection closed")]
+        self.start(client)
+        client.delete("/api/models/local_ai/install")
+        fake.gate.set()
+        assert wait_done(client)["state"] == "cancelled"
+        assert {p.name for p in blobs.iterdir()} == kept

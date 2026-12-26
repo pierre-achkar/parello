@@ -684,6 +684,84 @@ test("only people who never finished setup see the tour, and it flies into Home"
   }
 });
 
+// Step 2 as tall as the Mac app shows it: with the speaker labels row, and the sentence under the Local AI row that its check brings.
+async function openTallSecondStep(page: Page, speechReady: boolean) {
+  await installFixtures(page, 0, { speechReady: () => speechReady, localAi: true, speakerPackMissing: true });
+  await page.route("**/api/models/local_ai/**", (route) => route.fulfill({ json: route.request().url().endsWith("/check")
+    ? { model: "gemma4:e4b", installed: false, size_bytes: 9_500_000_000, ollama: "running", can_download: true, message: "" }
+    : { state: "idle", model: null, completed: 0, total: 0, message: "" } }));
+  await page.goto("/");
+  await page.getByRole("button", { name: "Let's get started" }).click();
+  await expect(page.getByRole("heading", { name: "Teach me to listen" })).toBeFocused();
+  await expect(page.getByText("Recommended for this Mac's 24 GB of memory")).toBeVisible();
+}
+
+test("the tour's main button stays in view when a step is taller than the window", async ({ page }) => {
+  await openTallSecondStep(page, true);
+  const button = page.getByRole("button", { name: "Continue", exact: true });
+  const body = page.locator(".on-body");
+  // 960 × 900 fits the step. The Mac window opens at 960 × 640, and the notice at its top leaves the page 592 high.
+  // In the smallest window the page is 760 × 440.
+  for (const viewport of [{ width: 960, height: 900 }, { width: 960, height: 592 }, { width: 760, height: 440 }]) {
+    await page.setViewportSize(viewport);
+    await body.evaluate((el) => el.scrollTo(0, 0));
+    await expect(button, `at ${viewport.width} × ${viewport.height}`).toBeInViewport({ ratio: 1 });
+    // Nothing is lost behind the button: at the end of the scroll it sits 28 px under the step's last box, as it always did.
+    await body.evaluate((el) => el.scrollTo(0, el.scrollHeight));
+    const tip = (await page.locator(".on-tip").boundingBox())!;
+    expect((await button.boundingBox())!.y - (tip.y + tip.height)).toBeCloseTo(28, 0);
+  }
+});
+
+test("while the speech model downloads, the tour keeps its button, its link and the line about not quitting in view", async ({ page }) => {
+  await page.setViewportSize({ width: 960, height: 592 });
+  await openTallSecondStep(page, false);
+  await expect(page.getByRole("button", { name: "Downloading…" })).toBeInViewport({ ratio: 1 });
+  await expect(page.getByRole("button", { name: "Continue in the background" })).toBeInViewport({ ratio: 1 });
+  await expect(page.getByText("Don’t quit Parello until the download finishes. Closing the window is fine.")).toBeInViewport({ ratio: 1 });
+});
+
+test("an error in the tour is not covered by the actions that stay in view", async ({ page }) => {
+  await installFixtures(page, 0, { speechReady: () => true });
+  await page.route("**/api/settings**", (route) => route.request().method() === "GET"
+    ? route.fallback() : route.fulfill({ status: 500, json: { detail: "The disk is full." } }));
+  await page.setViewportSize({ width: 760, height: 440 });   // the page in the smallest window
+  await page.goto("/");
+  await page.getByRole("button", { name: "Let's get started" }).click();
+  await page.getByRole("button", { name: "Continue" }).click();
+  await page.getByRole("button", { name: "Continue" }).click();
+  await page.getByRole("button", { name: "Skip", exact: true }).click();
+  await page.getByRole("textbox", { name: "Your first name" }).fill("Ada");
+  await page.getByRole("button", { name: "Continue", exact: true }).click();
+  const error = page.getByRole("alert");
+  await expect(error).toHaveText("The disk is full.");
+  // Visible means: the point in its middle belongs to it, nothing lies over it.
+  expect(await error.evaluate((el) => {
+    const box = el.getBoundingClientRect();
+    const top = document.elementFromPoint(box.left + box.width / 2, box.top + box.height / 2);
+    return el === top || el.contains(top);
+  })).toBe(true);
+});
+
+test("a tour step that is only a little taller than the window loses nothing behind its actions", async ({ page }) => {
+  await installFixtures(page, 0, { speechReady: () => true });
+  await page.setViewportSize({ width: 960, height: 592 });   // the page in the window a new installation opens with
+  await page.goto("/");
+  await page.getByRole("button", { name: "Let's get started" }).click();
+  await page.getByRole("button", { name: "Continue" }).click();
+  await page.getByRole("button", { name: "Continue" }).click();
+  await expect(page.getByRole("heading", { name: "Now say something" })).toBeVisible();
+  // The step is taller than the window here; otherwise this test proves nothing.
+  expect(await page.locator(".on-body").evaluate((body) => body.scrollHeight - body.clientHeight)).toBeGreaterThan(0);
+  const link = page.getByRole("button", { name: "Open Keyboard" });
+  await expect(link).toBeInViewport({ ratio: 1 });
+  // Nothing of the link is behind the actions.
+  const actions = (await page.locator(".on-actions").boundingBox())!;
+  const box = (await link.boundingBox())!;
+  expect(box.y + box.height).toBeLessThanOrEqual(actions.y);
+  await expect(page.getByRole("button", { name: "Skip", exact: true })).toBeInViewport({ ratio: 1 });
+});
+
 test("setup that cannot be saved does not lock the user out", async ({ page }) => {
   await installFixtures(page, 0, { speechReady: () => true, speakerPackMissing: true });
   await page.route("**/api/dictation-preferences", (route) => route.request().method() === "POST"

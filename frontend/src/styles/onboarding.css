@@ -10,12 +10,19 @@
 .on-dot.is-done { background: var(--accent); }
 .on-dot.is-now { width: 24px; background: var(--accent); }
 .on-step { min-width: 92px; text-align: right; color: var(--muted); font-size: 12px; }
-.on-body { flex: 1; min-height: 0; overflow: auto; display: flex; padding: 8px 32px 32px; }
+.on-body { flex: 1; min-height: 0; overflow: auto; display: flex; padding: 8px 32px 0; scroll-padding-bottom: 148px; }
 .on-in { width: 100%; max-width: 480px; margin: auto; animation: ob-rise .4s cubic-bezier(.16, 1, .3, 1); }
 .on-h { margin: 0; font: 700 30px/1.12 var(--font-display); letter-spacing: -.02em; text-align: center; text-wrap: balance; }
 .on-h:focus, .on-perms li:focus { outline: none; }
 .on-p { margin: 10px auto 0; max-width: 400px; color: var(--muted); font-size: 14.5px; line-height: 1.5; text-align: center; text-wrap: pretty; }
-.on-actions { display: flex; flex-direction: column; align-items: center; gap: 10px; margin-top: 28px; }
+/* The actions stay in view in a window that is shorter than the step, and the step's text scrolls behind them.
+   The space around them is theirs (it was the gap above them and the body's padding below), so a step that fits looks as before.
+   A step that is only a little too tall uses up that space first: the 32px under the actions shrink to 12px (bottom: -20px),
+   and text comes as near as 20px before it fades. scroll-padding on .on-body is what the actions usually cover at most
+   (button, link and one line), so a control that gets keyboard focus is not left behind them. */
+.on-actions { position: sticky; bottom: -20px; z-index: 1; display: flex; flex-direction: column; align-items: center; gap: 10px; margin-top: 20px; padding: 8px 0 32px; background: var(--flow-window); }
+.on-actions::before { content: ""; position: absolute; inset: auto 0 100%; height: 12px; background: linear-gradient(to top, var(--flow-window), transparent); pointer-events: none; }
+.on-actions > p { margin-top: 0; }
 .on-cta { display: inline-flex; align-items: center; justify-content: center; gap: 8px; min-width: 200px; min-height: 44px; padding: 0 22px; border: 0; border-radius: 999px; background: var(--accent); color: #fff; font: 600 15px/1 var(--font); text-decoration: none; cursor: pointer; transition: background-color .15s ease, transform .1s ease; }
 .on-cta:hover:not(:disabled) { background: color-mix(in srgb, var(--accent) 86%, black); }
 .on-cta:active:not(:disabled) { transform: scale(.98); }

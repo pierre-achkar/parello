@@ -389,8 +389,8 @@ export function Tour({
               : !speech.option ? <button className="on-cta" type="button" disabled>Checking…</button>
                 : <button className="on-cta" type="button" onClick={() => setUpSpeech(speech.download)}>{speech.retry ? "Retry" : "Download"}</button>}
         {!speech.ready && link(downloading ? "Continue in the background" : "Set up later", () => go(3))}
+        {downloading && <p className="on-note">{KEEP_RUNNING}</p>}
       </div>
-      {downloading && <p className="on-note">{KEEP_RUNNING}</p>}
     </>
   );
   else if (step === 3) content = (
@@ -416,8 +416,8 @@ export function Tour({
         {[microphone === "granted" && "Microphone allowed.", accessibility === "granted" && "Accessibility allowed.",
           showInputMonitoring && !needsInputMonitoring && "Input Monitoring allowed."].filter(Boolean).join(" ")}
       </span>
-      {problem(error)}
       <div className="on-actions">
+        {problem(error)}
         <button className="on-cta" type="button" disabled={!allowed} aria-describedby={allowed ? undefined : "on-why"} onClick={() => go(4)}>Continue</button>
         {!allowed && <span className="on-sr" id="on-why">Still needed: {missing.join(", ")}.</span>}
         {!allowed && link("Skip dictation for now", () => go(5))}
@@ -456,8 +456,8 @@ export function Tour({
           }}>Open Keyboard</button>
         </p>
       )}
-      {problem(error || (practice.error && (practice.ready ? practice.error : "Practice couldn’t start. You can skip it for now.")))}
       <div className="on-actions">
+        {problem(error || (practice.error && (practice.ready ? practice.error : "Practice couldn’t start. You can skip it for now.")))}
         <button className="on-cta" type="button" disabled={!practice.text} aria-describedby={practice.text ? undefined : "on-why"} onClick={() => go(5)}>Sounds right</button>
         {!practice.text && !practiceBlock && <span className="on-sr" id="on-why">Practise once first, or skip this.</span>}
         {link("Skip", () => go(5))}
@@ -476,8 +476,8 @@ export function Tour({
           onKeyDown={(event) => { if (event.key === "Enter" && !event.nativeEvent.isComposing) { event.preventDefault(); void saveName(); } }} />
       </label>
       <p className="on-note">{shownName ? `I'll greet you with “${greeting(new Date().getHours(), shownName)}”` : "Optional. You can leave it empty."}</p>
-      {problem(error)}
       <div className="on-actions">
+        {problem(error)}
         <button className="on-cta" type="button" onClick={() => void saveName()}>{error ? "Try again" : shownName ? "Continue" : "Skip"}</button>
         {error && link("Continue without a name", () => { setDraft(null); go(6); })}
       </div>
@@ -502,8 +502,8 @@ export function Tour({
         {[speech.ready && "Speech model ready", speakers === "ready" && "Speaker labels on", localAi.installed && "Local AI ready",
           dictationReady && "Dictation ready"].map((text) => text && <span key={text}><Tick />{text}</span>)}
       </div>
-      {problem(actionError)}
       <div className="on-actions">
+        {problem(actionError)}
         <button className="on-cta is-beak" type="button" onClick={finish}>Open Parello</button>
         {actionError && onOpenAnyway && link("Open Parello anyway", onOpenAnyway)}
         {link("Start the tour again", () => go(1))}

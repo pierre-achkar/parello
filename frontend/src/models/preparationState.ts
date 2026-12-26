@@ -5,6 +5,8 @@ import type { ModelPreparation } from "../types";
 
 /** Shown next to a model download's progress: quitting stops the download, closing the window does not. */
 export const KEEP_RUNNING = "Don’t quit Parello until the download finishes. Closing the window is fine.";
+/** The same warning where there is little room: the sidebar. */
+export const KEEP_RUNNING_SHORT = "Don’t quit Parello";
 /** Decimal GB, like the free space, rounded up so that a model never looks smaller than it is. */
 export const sizeGb = (bytes: number) => Math.ceil(bytes / 1e8) / 10;
 

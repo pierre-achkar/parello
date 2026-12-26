@@ -132,7 +132,7 @@ async function installFixtures(page: Page, setupVersion = 1, options: {
   if (options.localAi) {
     modelsOverview.roles.push({
       role: "local_ai", title: "Local AI", recommended: { model: "gemma4:e4b", reason: "Recommended." },
-      selected: null, effective: { model: "gemma4:e4b", family: "gemma" }, ready: false,
+      selected: null, effective: { model: "gemma4:e4b", family: "gemma" }, ready: false, model_status: "missing",
       options: [{ id: "gemma4:e4b", family: "gemma", label: "Gemma 4 E4B (Ollama)", ready: false }],
     });
   }
@@ -143,7 +143,7 @@ async function installFixtures(page: Page, setupVersion = 1, options: {
       dictationPreferences = { ...dictationPreferences, ...route.request().postDataJSON() };
     }
     if (speechReady) {
-      for (const row of modelsOverview.roles) row.ready = true;
+      for (const row of modelsOverview.roles) if (row.role !== "local_ai") row.ready = true;   // speech says nothing about Local AI
       parakeet.ready = true;
       modelsOverview.roles[1].live_info.ready = true;
       modelsOverview.operation = { ...modelsOverview.operation, status: "ready", phase: "ready" };
@@ -583,6 +583,40 @@ test("first-run speech download stays visible through setup and finishes on Home
   expect((await (await refreshed).json()).asr_cached).toBe(true);
   await expect(page.locator(".home-setup")).toHaveCount(0);
   expect(downloads).toBe(1);
+});
+
+test("a model download started in Settings shows in the sidebar on every page", async ({ page }) => {
+  await installFixtures(page, 1, { localAi: true, speechReady: () => true });
+  let started = false;
+  const downloading = { state: "downloading", model: "gemma4:e4b", completed: 50, total: 100, message: "" };
+  await page.route("**/api/models/local_ai/**", async (route) => {
+    const request = route.request();
+    if (request.url().endsWith("/check")) {
+      return route.fulfill({ json: { model: "gemma4:e4b", installed: false, size_bytes: 9_500_000_000, ollama: "running", can_download: true, message: "" } });
+    }
+    if (request.method() === "POST") started = true;
+    if (request.method() === "DELETE") started = false;
+    return route.fulfill({ json: started ? downloading : { state: "idle", model: null, completed: 0, total: 0, message: "" } });
+  });
+
+  await page.goto("/");
+  const sidebar = page.locator(".sidebar");
+  await sidebar.getByRole("button", { name: "Settings", exact: true }).click();
+  const dialog = page.getByRole("dialog");
+  await dialog.getByRole("button", { name: "Models", exact: true }).click();
+  await dialog.getByRole("button", { name: "Download", exact: true }).click();
+  await dialog.getByRole("button", { name: "Done", exact: true }).click();
+  await expect(sidebar.getByText("Downloading Local AI…")).toBeVisible();
+  await expect(sidebar.getByText("50% · Don’t quit Parello")).toBeVisible();
+  await sidebar.getByRole("button", { name: "Vocabulary", exact: true }).click();
+  await expect(sidebar.getByText("Downloading Local AI…")).toBeVisible();
+  await sidebar.getByRole("button", { name: "Parello", exact: true }).click();
+  await expect(page.getByText("Downloading Local AI… 50%")).toBeVisible();
+  await expect(page.getByRole("button", { name: "View download" })).toBeVisible();
+  await sidebar.getByRole("button", { name: /Downloading Local AI/ }).click();
+  await dialog.getByRole("button", { name: "Cancel download" }).click();
+  await expect(sidebar.getByText("Downloading Local AI…")).toHaveCount(0);
+  await expect(page.getByText("Downloading Local AI… 50%")).toHaveCount(0);
 });
 
 test("first-run setup offers Local AI switched off and downloads it only when switched on", async ({ page }) => {

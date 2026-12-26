@@ -160,7 +160,7 @@ export function useSpeechSetup(onChanged: () => void) {
   else if (statusError) status = "Can’t check Parakeet on this Mac.";
 
   return {
-    option, localAi: overview?.roles.find(({ role }) => role === "local_ai"), ready, retry, busy, acting, fraction, status, reload, statusError,
+    option, localAi: overview?.roles.find(({ role }) => role === "local_ai"), ready, retry, busy, cancelling: busy && operation?.phase === "cancelling", acting, fraction, status, reload, statusError,
     speakers, speakerRequest, downloadSpeakers,
     error: actionError || statusError || (!ready && !busy && operation?.status === "failed" ? operation.error ?? "Try downloading Parakeet again." : ""),
     download: () => perform(() => api.downloadModel("dictation"), "The download could not start."),

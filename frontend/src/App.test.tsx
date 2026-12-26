@@ -3,15 +3,20 @@ import userEvent from "@testing-library/user-event";
 import { afterEach, expect, it, vi } from "vitest";
 
 import App from "./App";
-import { overview } from "./components/modelsFixture";
+import { api } from "./api";
+import { overview, row } from "./components/modelsFixture";
+import { nativeBridge } from "./dictation/nativeBridge";
+import { KEEP_RUNNING } from "./models/preparationState";
 
 const model = "qwen3.5:4b";
 const calls: string[] = [];
+/** What the backend answers, by path. A test may change an answer while the app runs. */
+let answers: Record<string, unknown> = {};
 
 function openApp(view: string, setupVersion = 1) {
   calls.length = 0;
   window.history.replaceState(null, "", `/?view=${view}`);
-  const answers: Record<string, unknown> = {
+  answers = {
     "/api/settings": { mode: "transcribe", language: "auto", timestamps: false, display_name: "" },
     "/api/dictation-preferences": { version: 1, setup_version: setupVersion, cleanup_enabled: true, history_enabled: true },
     "/api/jobs": { jobs: [] },
@@ -101,4 +106,69 @@ it.each([
   // Nothing is left behind that would ask again.
   await user.click(nav("Inserts"));
   expect(question()).toBeNull();
+});
+
+const install = (state: string, patch: object = {}) =>
+  ({ state, model, completed: 0, total: 0, message: "", ...patch });
+const downloading = install("downloading", { completed: 37, total: 100 });
+const sidebar = () => within(document.querySelector<HTMLElement>(".sidebar")!);
+
+/** Home, then a download started the way another screen starts one. */
+async function downloadElsewhere() {
+  const user = openApp("home");
+  await screen.findByRole("heading", { name: /^Good / });
+  await waitFor(() => expect(calls).toContain("/api/models/local_ai/install"));
+  const answer = (next: object) => { answers["/api/models/local_ai/install"] = next; };
+  answer(downloading);
+  await act(async () => { await api.installLocalModel(model); });
+  await sidebar().findByText("Downloading Local AI…");
+  return { user, answer };
+}
+
+it("shows a model download started on another screen in the sidebar and on Home", async () => {
+  const { user, answer } = await downloadElsewhere();
+  expect(sidebar().getByText("37% · Don’t quit Parello")).toBeTruthy();
+  expect(screen.getByText("Downloading Local AI… 37%")).toBeTruthy();
+  expect(screen.getByText(KEEP_RUNNING)).toBeTruthy();
+  expect(screen.getByRole("button", { name: "View download" })).toBeTruthy();
+
+  await user.click(nav("Vocabulary"));
+  await user.click(sidebar().getByRole("button", { name: /Downloading Local AI…/ }));
+  const dialog = within(await screen.findByRole("dialog", { name: "Settings" }));
+  expect(await dialog.findByLabelText("Dictation cleanup")).toBeTruthy();
+
+  await user.click(dialog.getByRole("button", { name: "Done" }));
+  answer(install("cancelled", { message: "Download cancelled." }));
+  await waitFor(() => expect(sidebar().queryByText("Downloading Local AI…")).toBeNull(), { timeout: 3000 });
+});
+
+it("Home’s View download opens Settings › Models for a Local AI download", async () => {
+  const { user } = await downloadElsewhere();
+  await user.click(screen.getByRole("button", { name: "View download" }));
+  const dialog = within(await screen.findByRole("dialog", { name: "Settings" }));
+  expect(await dialog.findByLabelText("Dictation cleanup")).toBeTruthy();
+});
+
+it("tells when a download started elsewhere is ready", async () => {
+  const notify = vi.spyOn(nativeBridge, "notifyReady").mockImplementation(() => {});
+  const { answer } = await downloadElsewhere();
+  answer(install("ready", { model: "some-other:tag" }));
+  await waitFor(() => expect(notify).toHaveBeenCalledWith("local-ai"), { timeout: 3000 });
+  notify.mockRestore();
+});
+
+it("does not call a speech model that is ready a download while its files are still checked", async () => {
+  const user = openApp("dictionary");
+  await screen.findByRole("heading", { name: "Vocabulary" });
+  const operation = { status: "downloading", backend: "parakeet", model: row("dictation").options[0].id, error: null,
+    phase: "checking", request_id: "preparation-1" };
+  const options = row("dictation").options.map((option, index) => (index === 0 ? { ...option, ready: true } : option));
+  answers["/api/models"] = overview({ operation } as Parameters<typeof overview>[0], { dictation: { options, ready: true } });
+  answers["/api/dictation-models/download"] = operation;
+  const reads = calls.filter((path) => path === "/api/models").length;
+  await user.click(nav("Home"));
+  await screen.findByRole("heading", { name: /^Good / });
+  await waitFor(() => expect(calls.filter((path) => path === "/api/models").length).toBeGreaterThan(reads));
+  await act(() => new Promise((resolve) => setTimeout(resolve, 50)));
+  expect(document.querySelector(".bg-status")).toBeNull();
 });

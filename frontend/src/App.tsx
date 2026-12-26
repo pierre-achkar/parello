@@ -4,7 +4,7 @@ import { useCallback, useEffect, useRef, useState } from "react";
 
 import { api } from "./api";
 import { KEEP_RUNNING } from "./models/preparationState";
-import { BriefStatusBar } from "./components/BriefStatusBar";
+import { BackgroundStatus } from "./components/BackgroundStatus";
 import { InterruptedRecordings } from "./components/InterruptedRecordings";
 import { LiveReturn } from "./components/LiveReturn";
 import { LivePanel } from "./components/LivePanel";
@@ -149,12 +149,12 @@ export default function App() {
   const wasInstalling = useRef(localAi.installing);
   const wasBusy = useRef(speech.busy);
   useEffect(() => {
-    if (wasInstalling.current && localAi.installed) {
+    if (wasInstalling.current && localAi.finished) {
       nativeBridge.notifyReady("local-ai");
       void refreshDictationCapabilities();   // the Brief tab must stop offering the download
     }
     wasInstalling.current = localAi.installing;
-  }, [localAi.installing, localAi.installed, refreshDictationCapabilities]);
+  }, [localAi.installing, localAi.finished, refreshDictationCapabilities]);
   useEffect(() => {
     if (wasBusy.current && speech.ready) nativeBridge.notifyReady("speech");
     wasBusy.current = speech.busy;
@@ -242,14 +242,23 @@ export default function App() {
   }
 
   const speechNeedsAttention = !speech.ready && Boolean(speech.busy || speech.option || speech.statusError);
-  const downloading = speech.busy || speech.speakers?.status === "downloading" || localAi.installing;
-  const setupStatus = speechNeedsAttention
-    ? speech.busy || speech.retry || speech.statusError || speech.option?.runtime_available === false
-      ? speech.status : "Offline speech isn’t set up yet."
-    : speech.speakers?.status === "downloading" ? "Downloading speaker labels…"
+  // The one download that Home and the sidebar tell about. Speech first: nothing works without it.
+  const download = speech.busy && !speech.ready
+    ? { text: speech.status, percent: speech.fraction == null ? null : Math.floor(speech.fraction * 100),
+        keepRunning: !speech.cancelling, localAi: false }
+    : speech.speakers?.status === "downloading"
+      ? { text: "Downloading speaker labels…", percent: null, keepRunning: true, localAi: false }
+      : localAi.installing
+        ? { text: localAi.downloading ? "Downloading Local AI…" : localAi.progress, percent: localAi.percent,
+            keepRunning: localAi.downloading, localAi: true }
+        : null;
+  const setupStatus = download
+    ? download.localAi && download.percent !== null ? `${download.text} ${download.percent}%` : download.text
+    : speechNeedsAttention
+      ? speech.retry || speech.statusError || speech.option?.runtime_available === false
+        ? speech.status : "Offline speech isn’t set up yet."
       : speech.speakers?.status === "failed" ? "Speaker labels couldn’t download. Transcription still works."
-        : localAi.installing ? localAi.status.replace("Downloading…", "Downloading Local AI…")
-          : speech.ready && speech.speakers?.status === "missing" ? "Speaker labels are optional." : undefined;
+        : speech.ready && speech.speakers?.status === "missing" ? "Speaker labels are optional." : undefined;
   const permissions = nativeSnapshot?.permissions;
   const dictationPermissionProblem = !permissions ? null
     : permissions.microphone !== "granted" ? "Allow microphone access to dictate."
@@ -346,7 +355,8 @@ export default function App() {
       ) : (
         <div className={`shell${tour === "leaving" ? " on-home" : ""}`}>
           <Sidebar view={sidebarView} recording={live.active} paused={live.pausedAt !== null} onNavigate={goTo}
-                   status={<BriefStatusBar jobs={generatingBriefs} onOpen={goToJob} />} />
+                   status={<BackgroundStatus download={download} onOpenDownload={() => openSettings("models")}
+                                             jobs={generatingBriefs} onOpenJob={goToJob} />} />
           <main>
             <InterruptedRecordings refreshToken={recoveryRefresh} busy={live.active || jobs.some(isActive)} onRecovered={onLiveJob} />
             {live.active && pageRoute.view !== "meetings" && (
@@ -360,11 +370,11 @@ export default function App() {
                 jobsLoading={jobsLoading}
                 jobsError={jobsError}
                 setupStatus={setupStatus}
-                setupNote={downloading ? KEEP_RUNNING : undefined}
-                setupLabel={downloading ? "View download"
+                setupNote={download?.keepRunning ? KEEP_RUNNING : undefined}
+                setupLabel={download ? "View download"
                   : speech.ready ? "Speaker label setup" : "Finish speech setup"}
                 speechFraction={speech.fraction}
-                onFinishSetup={openSpeechSetup}
+                onFinishSetup={download?.localAi ? () => openSettings("models") : openSpeechSetup}
                 onOpenJob={openJob}
                 onOpenDictation={() => setView("dictation")}
                 onRetryJobs={() => { void refresh(); }}

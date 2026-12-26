@@ -257,19 +257,20 @@
   .brief-cta p { margin: 0 0 14px; font-size: 13px; }
   .brief-empty { color: var(--muted-2); font-size: 12.5px; font-style: italic; margin: 0; }
 
-  /* ---- background brief-generation indicator ---------------------------- */
-  .brief-status { display: flex; flex-direction: column; gap: 2px; margin: auto 0 -8px; }
-  .brief-status + .sidebar-footer { margin-top: 0; }
-  .brief-status-row { display: flex; align-items: center; gap: 10px; width: 100%; padding: 7px 10px; border: 0;
+  /* ---- background work indicator ---------------------------------------- */
+  .bg-status { display: flex; flex-direction: column; gap: 2px; margin: auto 0 -8px; }
+  .bg-status + .sidebar-footer { margin-top: 0; }
+  .bg-status-row { display: flex; align-items: center; gap: 10px; width: 100%; padding: 7px 10px; border: 0;
                        border-radius: var(--radius-sm); background: transparent; cursor: pointer; text-align: left; font: inherit;
                        transition: background-color .15s ease; }
-  .brief-status-row:hover { background: var(--inset); }
-  .brief-status-row .spinner { flex-shrink: 0; }
-  .brief-status-text { min-width: 0; color: var(--muted); font-size: 12px; line-height: 17px; }
-  .brief-status-text b { display: block; overflow: hidden; color: var(--ink); font-weight: 590; text-overflow: ellipsis; white-space: nowrap; }
+  .bg-status-row:hover { background: var(--inset); }
+  .bg-status-row .spinner { flex-shrink: 0; }
+  .bg-status-text { min-width: 0; color: var(--muted); font-size: 12px; line-height: 17px; }
+  .bg-status-text b { display: block; overflow: hidden; color: var(--ink); font-weight: 590; text-overflow: ellipsis; white-space: nowrap; }
+  .bg-status-row.is-download b { white-space: normal; }
   @media (max-width: 780px) {
-    .brief-status { position: fixed; left: 12px; right: 12px; bottom: 12px; z-index: 40; margin: 0; }
-    .brief-status-row { padding: 8px 14px; border: 1px solid var(--line); border-radius: var(--radius-md);
+    .bg-status { position: fixed; left: 12px; right: 12px; bottom: 12px; z-index: 40; margin: 0; }
+    .bg-status-row { padding: 8px 14px; border: 1px solid var(--line); border-radius: var(--radius-md);
                          background: var(--white); box-shadow: var(--shadow-sm); }
   }
 

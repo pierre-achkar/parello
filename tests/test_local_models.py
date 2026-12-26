@@ -246,6 +246,29 @@ class TestInstall:
         assert local_model(client) == "llama3:8b"
         assert "api/generate" in fake.calls
 
+    def test_progress_adds_up_the_parts_of_a_model(self, client, fake):
+        # Ollama reports each part of a model on its own and leaves "completed" out while it is 0.
+        seen = []
+
+        def lines():
+            for line in [
+                {"status": "pulling manifest"},
+                {"status": "pulling aaa", "digest": "sha256:aaa", "total": 1000},
+                {"status": "pulling aaa", "digest": "sha256:aaa", "total": 1000, "completed": 990},
+                {"status": "pulling bbb", "digest": "sha256:bbb", "total": 10},
+                {"status": "pulling ccc", "digest": "sha256:ccc", "total": 5, "completed": 7},
+                {"status": "success"},
+            ]:
+                yield line
+                s = client.ctx.local_install  # the status after the install has taken this line in
+                seen.append((s["completed"], s["total"]))
+
+        fake.pull_lines = lines()
+        self.start(client)
+        assert wait_done(client)["state"] == "ready"
+        # Never more than the total, also when Ollama overshoots a part (ccc).
+        assert seen == [(0, 0), (0, 1000), (990, 1000), (990, 1010), (995, 1015), (995, 1015)]
+
     def test_pull_failure(self, client, fake):
         fake.pull_error = True
         self.start(client)

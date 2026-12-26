@@ -258,6 +258,10 @@ def _install(ctx, model: str) -> None:
     try:
         # Cached by the check in install(), unless the model is already installed (then it does not ask the registry).
         pieces = _registry_pieces(model)
+        # Ollama reports each part of a model on its own: {part: (completed, total)}.
+        # ponytail: the total grows as Ollama names each part, so the percent steps back once when a second
+        # large part starts; take the total from the registry manifest if that ever matters.
+        parts: dict[str, tuple[int, int]] = {}
         pull = _ollama_pull(model, opened)
         try:
             for line in pull:
@@ -265,7 +269,10 @@ def _install(ctx, model: str) -> None:
                     break
                 if line.get("error"):
                     raise RuntimeError(_plain_pull_error(str(line["error"])))
-                _set(ctx, **{k: line[k] for k in ("completed", "total") if k in line})
+                if "total" in line:  # "completed" is left out while it is 0
+                    total = line["total"]
+                    parts[line.get("digest", "")] = (min(line.get("completed", 0), total), total)
+                    _set(ctx, completed=sum(c for c, _ in parts.values()), total=sum(t for _, t in parts.values()))
         except TimeoutError:
             # A stalled download: Ollama sends no line and no error (measured: silent for 80 s).
             if not cancel.is_set():

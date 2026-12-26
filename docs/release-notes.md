@@ -31,6 +31,7 @@
 - **Open in Finder** selects the transcript's folder instead of opening it.
 - The smaller local AI model, Qwen 3.5 4B, is listed as about 4 GB, the size of its largest download. The model is the same.
 - The Parello window opens at its full size, and reopens with the size and position you left it in.
+- “Add model…” now says what this Mac has: its memory and its free disk space. **Settings › Models** names the free disk space too.
 
 ## Parello 0.1.2
 

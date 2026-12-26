@@ -1,7 +1,7 @@
 import { useEffect, useState } from "react";
 
 import { api, LOCAL_AI_INSTALL_STARTED } from "../api";
-import { sizeGb } from "../models/preparationState";
+import { installProgress, sizeGb } from "../models/preparationState";
 import type { LocalModelCheck, LocalModelInstall, ModelRow } from "../types";
 
 const RECHECK_MS = 2000;
@@ -57,11 +57,8 @@ export function useLocalAiSetup(row: ModelRow | undefined, active: boolean) {
   const size = bytes && bytes > 0 ? `${sizeGb(bytes)} GB` : "";
   const downloading = install?.state === "downloading";
   const percent = downloading && install.total > 0 ? Math.floor(install.completed / install.total * 100) : null;
-  // The running install, whichever model it is.
-  const progress = !installing ? ""
-    : install!.state === "loading" ? "Loading the model…"
-    : install!.state === "cancelling" ? "Cancelling…"
-    : `Downloading…${percent === null ? "" : ` ${percent}%`}`;
+  // The running install, whichever model it is. While it downloads, shorter than elsewhere: no size here.
+  const progress = downloading ? `Downloading…${percent === null ? "" : ` ${percent}%`}` : installProgress(install);
 
   let status = "Checking…";
   if (installed) status = "Installed";

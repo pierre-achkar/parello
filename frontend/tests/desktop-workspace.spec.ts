@@ -1048,7 +1048,7 @@ test("Settings Models prepares and cancels one shared meeting-model transfer", a
 
   await page.locator(".sidebar").getByRole("button", { name: "Settings", exact: true }).click();
   await page.getByRole("button", { name: "Models", exact: true }).click();
-  await expect(page.getByText("Apple M4 Pro · 24 GB memory · 312 GB free")).toBeVisible();
+  await expect(page.getByText("Apple M4 Pro · 24 GB memory · 312 GB free disk space")).toBeVisible();
   await expect(page.getByText("Speech model · Parakeet TDT v3")).toBeVisible();
   await expect(page.getByText("One download for dictation, live drafts, and final transcripts.")).toBeVisible();
 

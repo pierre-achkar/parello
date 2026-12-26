@@ -2,7 +2,7 @@ import { useEffect, useRef, useState } from "react";
 
 import { api } from "../api";
 import { useRecheck } from "../hooks/useRecheck";
-import { KEEP_RUNNING, sizeGb } from "../models/preparationState";
+import { installProgress, KEEP_RUNNING, sizeGb } from "../models/preparationState";
 import type { LocalModelCheck, LocalModelInstall } from "../types";
 import { NotEnoughSpace } from "./NotEnoughSpace";
 import { Button } from "./ui/Button";
@@ -22,7 +22,9 @@ function summary(r: LocalModelCheck): string {
   const parts = [r.size_bytes === null ? "Size unknown"
     : r.installed ? `Already installed in Ollama (${sizeGb(r.size_bytes)} GB)` : `About ${sizeGb(r.size_bytes)} GB download`];
   if (r.need_gb !== null) parts.push(`needs about ${gb(r.need_gb)} GB of memory (estimate)`);
-  return `${parts.join(" · ")}.${r.memory_gb !== null ? ` This Mac has ${r.memory_gb} GB.` : ""}`;
+  const mac = [r.memory_gb !== null && `${r.memory_gb} GB of memory`,
+    r.free_disk_gb !== null && `${r.free_disk_gb} GB of free disk space`].filter(Boolean).join(" and ");
+  return `${parts.join(" · ")}.${mac ? ` This Mac has ${mac}.` : ""}`;
 }
 
 /** In the words of the backend's `disk_warning`; an installed model only needs the 2 GB to spare. */
@@ -76,10 +78,7 @@ export function AddOllamaModel({ open, onClose, onInstalled }: Props) {
     try { await action(); } catch (reason) { setError(message(reason, fallback)); } finally { setBusy(false); }
   }
 
-  const progress = install?.state === "downloading"
-    ? `Downloading…${install.total > 0 ? ` ${Math.floor(install.completed / install.total * 100)}% of ${sizeGb(install.total)} GB` : ""}`
-    : install?.state === "cancelling" ? "Cancelling…"
-    : install?.state === "loading" ? "Loading in Ollama…" : "";
+  const progress = installProgress(install);
 
   return (
     <Modal open={open} onClose={onClose} size="compact" title="Add Ollama model">

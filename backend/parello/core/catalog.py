@@ -72,7 +72,8 @@ def supports_speech_language(language: str) -> bool:
 
 def _sysctl(name: str) -> Optional[str]:
     try:
-        out = subprocess.run(["sysctl", "-n", name], capture_output=True, text=True, timeout=3, check=True)
+        # By its full path: an app can be started with a search path that lacks /usr/sbin.
+        out = subprocess.run(["/usr/sbin/sysctl", "-n", name], capture_output=True, text=True, timeout=3, check=True)
         return out.stdout.strip() or None
     except (OSError, subprocess.SubprocessError):
         return None

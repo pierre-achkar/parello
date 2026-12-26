@@ -13,13 +13,15 @@ quietly drop most of a meeting.
 `complete()` sizes `num_ctx` to the actual prompt on every call, with
 headroom for the completion, and raises rather than sends if that exceeds
 what the model supports -- "never truncate" has to be an enforced property
-of this module, not a hope.
+of this module, not a hope. The chat is streamed, so an answer that only
+repeats itself is stopped when it starts doing so, not at the timeout.
 """
 
 from __future__ import annotations
 
 import json
 import logging
+import time
 import urllib.error
 import urllib.request
 from typing import Optional
@@ -44,6 +46,12 @@ COMPLETION_HEADROOM_TOKENS = 4096   # a filled meeting-protocol JSON is long
 MIN_CTX = 8192
 SHOW_TIMEOUT = 10.0
 COMPLETE_TIMEOUT = 900.0   # a slow first load plus an hour-long transcript
+# A stuck model repeats one unit without end: a word ("statt statt statt ..."), a sentence, a list
+# entry, or blank lines. Measured with qwen3.5:4b (docs/benchmarks/2026-12-26-local-models.md).
+REPEAT_UNIT = 120     # longest unit looked for, in characters
+REPEAT_TIMES = 20     # so many times in a row
+REPEAT_MIN = 400      # and at least this many characters, so a short run of dashes is not one
+STREAM_CHECK_EVERY = 16   # pieces of the answer between two looks
 
 
 class _RejectRedirects(urllib.request.HTTPRedirectHandler):
@@ -57,12 +65,59 @@ def _request_json(request, timeout: float, opener=None) -> dict:
         return json.load(r)
 
 
+class _Repeating(Exception):
+    """The streamed answer only repeats itself."""
+
+
+def _repeats(text: str) -> bool:
+    """True when `text` ends in one unit of up to REPEAT_UNIT characters, REPEAT_TIMES times in a
+    row and for at least REPEAT_MIN characters. A real brief never does: checked on a 55,000-
+    character protocol with 90 near-identical entries."""
+    for unit in range(1, REPEAT_UNIT + 1):
+        size = max(REPEAT_MIN, REPEAT_TIMES * unit)
+        tail = text[-size:]
+        if len(tail) == size and tail[unit:] == tail[:-unit]:
+            return True
+    return False
+
+
+def _read_stream(request, timeout: float) -> dict:
+    """Ollama's chat stream (one JSON line per piece), returned in the shape of an unstreamed
+    answer: its last line with the whole text in it. Stops reading as soon as the answer only
+    repeats itself; leaving the `with` closes the connection, which stops the model."""
+    # ponytail: only an exact repetition is noticed. An answer that goes on with new text, or
+    # repeats a unit longer than REPEAT_UNIT, still ends at the budget. The budget is looked at
+    # when a piece arrives, so a stream that goes silent midway waits for the socket's own timeout
+    # on top (twice the budget at worst); give the socket what is left of it if that ever shows.
+    deadline = time.monotonic() + timeout   # the same budget in total as the unstreamed call had
+    parts: list[str] = []
+    tail = ""
+    with urllib.request.urlopen(request, timeout=timeout) as response:
+        for count, line in enumerate(response, 1):
+            if not line.strip():
+                continue
+            piece = json.loads(line)
+            if piece.get("error"):
+                raise RuntimeError(piece["error"])
+            chunk = (piece.get("message") or {}).get("content") or ""
+            parts.append(chunk)
+            if piece.get("done"):
+                return {**piece, "message": {"content": "".join(parts)}}
+            tail = (tail + chunk)[-REPEAT_TIMES * REPEAT_UNIT:]
+            if count % STREAM_CHECK_EVERY == 0:
+                if _repeats(tail):
+                    raise _Repeating()
+                if time.monotonic() > deadline:
+                    raise TimeoutError("timed out")
+    raise urllib.error.URLError("the answer ended early")
+
+
 def _post(url: str, payload: dict, timeout: float) -> dict:
     req = urllib.request.Request(
         url, data=json.dumps(payload).encode(),
         headers={"Content-Type": "application/json"},
     )
-    return _request_json(req, timeout)
+    return _read_stream(req, timeout) if payload.get("stream") else _request_json(req, timeout)
 
 
 def dictation_request_json(path: str, payload: Optional[dict], timeout: float) -> dict:
@@ -140,7 +195,7 @@ class OllamaProvider:
             "model": self.model,
             "messages": [{"role": "system", "content": system},
                          {"role": "user", "content": user}],
-            "stream": False,
+            "stream": True,
             "options": {"num_ctx": num_ctx, "temperature": 0.2},
         }
         if schema:
@@ -152,8 +207,12 @@ class OllamaProvider:
             # reasoning and return empty content: 26 s vs 1 s on a two-line meeting.
             payload["think"] = False
 
+        unfinished = (f"{self.model} did not finish the brief. Try again, or choose a different "
+                      f"Local AI model in Settings › Models.")
         try:
             body = _post(f"{self.base_url}/api/chat", payload, COMPLETE_TIMEOUT)
+        except _Repeating as exc:
+            raise LLMError(unfinished) from exc
         except urllib.error.HTTPError as exc:
             if exc.code == 404:
                 raise LLMError(MODEL_NOT_DOWNLOADED) from exc
@@ -163,6 +222,9 @@ class OllamaProvider:
         except Exception as exc:
             raise LLMError(f"Ollama request failed: {exc}") from exc
 
+        if body.get("done_reason") in {"length", "max_tokens"}:
+            # Cut off by a limit of the model's own, so the JSON is incomplete.
+            raise LLMError(unfinished)
         content = body.get("message", {}).get("content", "")
         if not content:
             raise LLMError(

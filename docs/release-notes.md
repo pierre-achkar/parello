@@ -34,6 +34,7 @@
 - The Parello window opens at its full size, and reopens with the size and position you left it in.
 - “Add model…” now says what this Mac has: its memory and its free disk space. **Settings › Models** names the free disk space too.
 - **Settings › Models** and first-run setup now say why a local AI model is recommended for this Mac. If you choose a model that is heavy for this Mac's memory, Parello says so before the download. If it is too large for this Mac, **Download** is greyed out.
+- A brief that gets stuck now stops by itself. A local AI model sometimes repeats one word without end, and Parello used to wait up to 15 minutes. Now it notices within seconds, says that the model did not finish, and offers **Try again**.
 
 ## Parello 0.1.2
 

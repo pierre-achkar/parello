@@ -1,5 +1,6 @@
 """Local meeting summaries must not let thinking models swallow the answer."""
 
+import json
 import urllib.error
 
 import pytest
@@ -7,14 +8,14 @@ import pytest
 from parello.llm import ollama
 
 
-def provider_with(monkeypatch, capabilities, content="{\"summary\": \"ok\"}"):
+def provider_with(monkeypatch, capabilities, content="{\"summary\": \"ok\"}", done_reason="stop"):
     sent = {}
 
     def fake_post(url, payload, timeout):
         if url.endswith("/api/show"):
             return {"capabilities": capabilities, "model_info": {"qwen.context_length": 32768}} if capabilities is not None else {}
         sent.update(payload)
-        return {"message": {"content": content}}
+        return {"message": {"content": content}, "done_reason": done_reason}
 
     monkeypatch.setattr(ollama, "_post", fake_post)
     return ollama.OllamaProvider(model="qwen3.5:4b"), sent
@@ -36,6 +37,16 @@ def test_empty_answer_points_to_settings_not_to_a_missing_pull(monkeypatch):
     provider, _ = provider_with(monkeypatch, ["completion"], content="")
     with pytest.raises(ollama.LLMError, match="returned no summary text"):
         provider.complete("sys", "Speaker 1: hi")
+
+
+@pytest.mark.parametrize("done_reason", ["length", "max_tokens"])
+def test_an_answer_cut_off_at_the_limit_is_an_error_not_half_a_brief(monkeypatch, done_reason):
+    provider, _ = provider_with(monkeypatch, ["completion"], content='{"summary": "statt statt statt',
+                                done_reason=done_reason)
+    with pytest.raises(ollama.LLMError) as caught:
+        provider.complete("sys", "Speaker 1: hi", json_mode=True)
+    assert str(caught.value) == ("qwen3.5:4b did not finish the brief. Try again, or choose a different "
+                                 "Local AI model in Settings › Models.")
 
 
 def test_unknown_model_says_how_to_get_it(monkeypatch):
@@ -77,3 +88,114 @@ def test_schema_becomes_the_format_and_json_mode_stays_json(monkeypatch):
     assert sent["format"] == schema
     provider.complete("sys", "hi", json_mode=True)
     assert sent["format"] == "json"
+
+
+class FakeStream:
+    """What `urlopen` returns for a streamed chat: JSON lines, read one at a time."""
+
+    def __init__(self, lines):
+        self.lines = iter(lines)
+        self.read = 0
+        self.closed = False
+
+    def __enter__(self):
+        return self
+
+    def __exit__(self, *_):
+        self.closed = True
+
+    def __iter__(self):
+        return self
+
+    def __next__(self):
+        line = next(self.lines)
+        self.read += 1
+        return json.dumps(line).encode() + b"\n"
+
+
+def pieces(*texts):
+    return [{"message": {"role": "assistant", "content": text}, "done": False} for text in texts]
+
+
+def streaming(monkeypatch, lines):
+    """The real `_post` and stream reader against a fake connection; `/api/show` is answered directly."""
+    stream = FakeStream(lines)
+    sent = {}
+
+    def fake_urlopen(request, timeout=None):
+        if request.full_url.endswith("/api/show"):
+            return FakeAnswer({"capabilities": ["completion"], "model_info": {"qwen.context_length": 32768}})
+        sent.update(json.loads(request.data), timeout=timeout)
+        return stream
+
+    monkeypatch.setattr(ollama.urllib.request, "urlopen", fake_urlopen)
+    return ollama.OllamaProvider(model="qwen3.5:4b"), stream, sent
+
+
+class FakeAnswer:
+    """What `urlopen` returns for an unstreamed call."""
+
+    def __init__(self, body):
+        self.body = json.dumps(body).encode()
+
+    def __enter__(self):
+        return self
+
+    def __exit__(self, *_):
+        return None
+
+    def read(self, *_):
+        body, self.body = self.body, b""
+        return body
+
+
+def test_a_streamed_answer_comes_back_whole_with_its_token_counts(monkeypatch):
+    last = {"message": {"role": "assistant", "content": ""}, "done": True, "done_reason": "stop",
+            "prompt_eval_count": 12, "eval_count": 3}
+    provider, stream, sent = streaming(monkeypatch, pieces('{"summary"', ': ["ok"]', "}") + [last])
+    response = provider.complete("sys", "Speaker 1: hi", json_mode=True)
+    assert response.content == '{"summary": ["ok"]}'
+    assert (response.prompt_tokens, response.completion_tokens) == (12, 3)
+    assert sent["stream"] is True
+    assert stream.closed
+
+
+def test_an_answer_that_only_repeats_itself_is_stopped_at_once(monkeypatch):
+    def endless():
+        yield from pieces('{"summary": ["Wir liefern nicht am Montag, sondern', " erst")
+        while True:
+            yield from pieces(" statt")
+
+    provider, stream, _ = streaming(monkeypatch, endless())
+    with pytest.raises(ollama.LLMError) as caught:
+        provider.complete("sys", "Speaker 1: hi", json_mode=True)
+    assert str(caught.value) == ("qwen3.5:4b did not finish the brief. Try again, or choose a different "
+                                 "Local AI model in Settings › Models.")
+    assert stream.read < 200   # about 70 repeats, not thousands
+    assert stream.closed       # which is what stops the model
+
+
+@pytest.mark.parametrize("stuck", [" statt", "\n", "\n      ", "Wir schreiben den Teil neu, sonst dauert es noch ein Jahr. ",
+                                   '{"decision": "Verschoben", "rationale": "Kein Budget", "status": "Final"},\n    '])
+def test_a_repeated_word_sentence_entry_or_blank_line_counts_as_stuck(stuck):
+    assert ollama._repeats('{"summary": ["ok"], "decisions": [' + stuck * 400)
+
+
+def test_a_long_real_answer_is_not_taken_for_a_stuck_one():
+    # 90 entries that differ only in their number, twelve identical decisions in a row, and a rule of dashes.
+    answer = '{"topics": [' + "".join(
+        f'{{"title": "Punkt {n}", "discussion": ["Vorschlag: Teil neu schreiben."], "outcome": ["Entscheidung: Teil neu schreiben."]}},\n    '
+        for n in range(1, 91))
+    answer += '{"decision": "Verschoben", "rationale": "", "status": "Final"},\n    ' * 12 + "-" * 300 + '"Verschoben",\n    ' * 19
+    assert not any(ollama._repeats(answer[:end]) for end in range(1, len(answer) + 1, 7))
+
+
+def test_a_stream_that_ends_early_or_reports_an_error_is_a_plain_failure(monkeypatch):
+    provider, _, _ = streaming(monkeypatch, pieces('{"summary"'))
+    with pytest.raises(ollama.LLMError) as caught:
+        provider.complete("sys", "Speaker 1: hi")
+    assert str(caught.value) == ollama.NOT_RUNNING
+
+    provider, _, _ = streaming(monkeypatch, pieces('{"summary"') + [{"error": "model runner has unexpectedly stopped"}])
+    with pytest.raises(ollama.LLMError, match="Ollama request failed: model runner has unexpectedly stopped"):
+        provider.complete("sys", "Speaker 1: hi")

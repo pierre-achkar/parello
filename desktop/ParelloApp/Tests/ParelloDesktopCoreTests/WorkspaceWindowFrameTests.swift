@@ -4,14 +4,35 @@ import XCTest
 
 @MainActor
 final class WorkspaceWindowFrameTests: XCTestCase {
-    func test_window_opens_at_the_designed_size_although_its_content_starts_empty() {
+    func test_window_opens_with_the_first_frame_although_its_content_starts_empty() {
         let name = uniqueName()
         let window = makeWindow()
+        // A made-up visible screen area, small enough to lie inside any real screen the tests run on.
+        let visible = NSRect(x: 40, y: 40, width: 900, height: 600)
 
-        WorkspaceWindowFrame.attach(emptyContent(), to: window, autosaveName: name)
+        WorkspaceWindowFrame.attach(emptyContent(), to: window, autosaveName: name, visible: visible)
 
-        XCTAssertEqual(window.contentRect(forFrameRect: window.frame).size, WorkspaceWindowFrame.contentSize)
+        XCTAssertEqual(window.frame, visible)
         XCTAssertEqual(window.frameAutosaveName, name)
+    }
+
+    func test_the_first_window_fills_the_screen_between_menu_bar_and_dock() {
+        let laptopWithDock = NSRect(x: 0, y: 70, width: 1512, height: 879)
+        XCTAssertEqual(WorkspaceWindowFrame.firstFrame(in: laptopWithDock), laptopWithDock)
+        // The largest screen that is still filled.
+        let fullHD = NSRect(x: 0, y: 0, width: 1920, height: 1300)
+        XCTAssertEqual(WorkspaceWindowFrame.firstFrame(in: fullHD), fullHD)
+    }
+
+    func test_on_a_very_large_screen_the_first_window_is_1440_by_900_in_the_middle() {
+        let wide = NSRect(x: 0, y: 0, width: 2560, height: 1415)
+        XCTAssertEqual(WorkspaceWindowFrame.firstFrame(in: wide), NSRect(x: 560, y: 258, width: 1440, height: 900))
+        // One point over the limit is enough.
+        XCTAssertEqual(WorkspaceWindowFrame.firstFrame(in: NSRect(x: 0, y: 0, width: 1921, height: 1000)).size,
+                       NSSize(width: 1440, height: 900))
+        // A second screen to the right, turned upright: never wider than the screen, never off it.
+        let upright = NSRect(x: 1512, y: 0, width: 1080, height: 1895)
+        XCTAssertEqual(WorkspaceWindowFrame.firstFrame(in: upright), NSRect(x: 1512, y: 498, width: 1080, height: 900))
     }
 
     func test_window_reopens_with_the_size_the_user_left_it_in() {

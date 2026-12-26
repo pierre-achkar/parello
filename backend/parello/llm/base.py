@@ -17,6 +17,10 @@ class LLMError(Exception):
     a connection refusal, an HTTP error, or a malformed response."""
 
 
+class LLMUnfinished(LLMError):
+    """The model started an answer and did not finish it. Asking again can work."""
+
+
 @dataclass
 class LLMResponse:
     content: str

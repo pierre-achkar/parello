@@ -170,7 +170,7 @@ it.each([
   expect(await screen.findByText(text)).toBeTruthy();
 });
 
-it("says not to quit while installing, and waits while cancelling", async () => {
+it("says not to quit while downloading, and waits while cancelling", async () => {
   const user = userEvent.setup();
   const cancel = await startDownload(user);
   expect(screen.getAllByText(KEEP_RUNNING).length).toBeGreaterThan(0);
@@ -178,5 +178,6 @@ it("says not to quit while installing, and waits while cancelling", async () => 
   await user.click(screen.getByRole("button", { name: "Cancel download" }));
   const dialog = screen.getByRole("dialog");
   expect(within(dialog).getByText("Cancelling…")).toBeTruthy();
+  expect(within(dialog).queryByText(KEEP_RUNNING)).toBeNull();   // nothing is downloading any more
   expect((within(dialog).getByRole("button", { name: "Cancel download" }) as HTMLButtonElement).disabled).toBe(true);
 });

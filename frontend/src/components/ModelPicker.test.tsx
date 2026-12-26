@@ -275,6 +275,7 @@ it("says not to quit during a download, then cancels to a fresh Download", async
   expect(within(row).getByText(KEEP_RUNNING)).toBeTruthy();
   await user.click(within(row).getByRole("button", { name: "Cancel download" }));
   expect(within(row).getByText("Cancelling…")).toBeTruthy();
+  expect(within(row).queryByText(KEEP_RUNNING)).toBeNull();   // nothing is downloading any more
   expect(within(row).queryByRole("button", { name: "Cancel download" })).toBeNull();
   expect(await within(row).findByRole("button", { name: "Download" }, { timeout: 3000 })).toBeTruthy();
   expect(within(row).queryByText(KEEP_RUNNING)).toBeNull();

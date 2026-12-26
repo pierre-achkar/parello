@@ -233,7 +233,8 @@ export function ModelPicker({ onRetryCapabilities, onPreferencesChanged, onSpeec
               : offline ? "Ollama isn’t running right now."
               : missing ? `Not downloaded${localSize ? ` · ${localSize}` : ""}`
               : local.status_error || "Parello couldn’t check this model."}</div>
-            {download.busy && <div className="list-sub">{KEEP_RUNNING}</div>}
+            {/* Only while bytes arrive: quitting while it cancels or loads loses nothing. */}
+            {download.canCancel && <div className="list-sub">{KEEP_RUNNING}</div>}
           </div>
           {offline && <span className="pill pill--warn">Offline</span>}
           {/* Remount on open/close: WebKit keeps "Add model…" selected internally, so a second pick fires no change. */}

@@ -102,7 +102,7 @@ export function AddOllamaModel({ open, onClose, onInstalled }: Props) {
         </div>}
         {full && <NotEnoughSpace model={report.model}>{spaceNeeded(report)}</NotEnoughSpace>}
         {progress && <p role="status">{progress}</p>}
-        {installing && <p>{KEEP_RUNNING}</p>}
+        {install?.state === "downloading" && <p>{KEEP_RUNNING}</p>}
         {error && <p className="is-error" role="alert">{error}</p>}
         <div className="list-editor-actions">
           {installing ? <>

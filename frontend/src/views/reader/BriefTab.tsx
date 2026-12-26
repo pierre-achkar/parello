@@ -44,7 +44,7 @@ function ModelDownload({ model, size, onInstalled }: MissingModel & { model: str
       {download.busy ? (
         <>
           <p role="status">{download.other && `${download.other} · `}{download.progress}</p>
-          <p className="list-caption">{KEEP_RUNNING}</p>
+          {download.canCancel && <p className="list-caption">{KEEP_RUNNING}</p>}
           {download.canCancel && <button className="btn ghost" type="button" onClick={() => void download.cancel()}>Cancel download</button>}
         </>
       ) : (

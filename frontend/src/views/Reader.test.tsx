@@ -910,6 +910,12 @@ it("looks again only once for a download it watched finishing", async () => {
   expect(onInstalled).toHaveBeenCalledOnce();
 });
 
+it("says not to quit only while the model is downloading, not while the download is cancelled", async () => {
+  await openMissingModelBrief({ ...readyInstall, state: "cancelling", completed: 37 });
+  expect(await screen.findByText("Cancelling…")).toBeTruthy();
+  expect(screen.queryByText(KEEP_RUNNING)).toBeNull();
+});
+
 it("refreshes brief staleness after a speaker rename while the brief tab is open", async () => {
   const job = makeReaderJob({ speakers: ["Speaker 1"] });
   vi.mocked(api.getJob).mockResolvedValue(job);

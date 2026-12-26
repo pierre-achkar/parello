@@ -50,6 +50,7 @@ Notes:
   - **24 GB or more:** Gemma 4 E4B stays. It was best or tied for best on every measure, and none of its briefs failed.
 - **Existing installs keep their model**, as before.
 - **Not fixed here:** a brief that never ends. The change after this one stops such a brief as soon as the model only repeats itself. A limit on the brief's length was tried first and dropped: for a dense one-hour meeting (90 points) Qwen 3.5 4B wrote a correct Meeting protocol of 16,873 tokens, which a limit short enough to help would have cut off.
+- **Still open after that change:** an answer that never ends without repeating itself. On the dense test meeting, which is artificial (90 numbered points), Qwen 3.5 4B went on inventing numbered points in 2 of 5 runs: 326 of them when Parello's 15-minute limit ended the brief. Its other three runs finished in 5.6 to 7.8 minutes. Qwen 3.5 2B and Gemma 4 E4B finished their one run each (304 s and 101 s). Not seen on a one-hour meeting of realistic density (14 topics), which all three models finished in about a minute.
 
 ## Limits
 

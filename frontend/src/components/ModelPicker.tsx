@@ -200,7 +200,7 @@ export function ModelPicker({ onRetryCapabilities, onPreferencesChanged, onSpeec
           )}
           {active && (
             <div className="list-sub" role="status" style={{ flexBasis: "100%" }}>
-              {display.label} {display.fraction === null ? "" : `${Math.round(display.fraction * 100)}%`}
+              {display.label} {display.fraction === null ? "" : `${Math.floor(display.fraction * 100)}%`}
               {display.canCancel && op.request_id && <Button variant="ghost" disabled={saving} onClick={() => void save(async () => {
                 if (op.request_id) await api.cancelModelPreparation(op.request_id);
                 onSpeechPreparationChanged?.();

@@ -28,7 +28,7 @@ export type PreparationDisplay = {
 
 const PHASE_LABELS: Partial<Record<NonNullable<ModelPreparation["phase"]>, string>> = {
   connecting: "Connecting…",
-  downloading: "Downloading model…",
+  downloading: "Downloading…",
   checking: "Verifying model files…",
   cancelling: "Cancelling…",
 };

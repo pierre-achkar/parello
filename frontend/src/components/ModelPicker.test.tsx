@@ -81,6 +81,15 @@ it("picks up a download that is already running and follows it to the end", asyn
   expect(start).not.toHaveBeenCalled();
 }, 10_000);
 
+it("words a speech download like the other rows, with the percent rounded down", async () => {
+  const running = downloading();
+  const operation = { ...running.operation, downloaded_bytes: 1_512 };   // 37.8 %
+  vi.spyOn(api, "getModels").mockResolvedValue({ ...running, operation });
+  vi.spyOn(api, "getDictationModelDownload").mockResolvedValue(operation);
+  renderPicker();
+  expect(await screen.findByText(/^Downloading… 37%$/)).toBeTruthy();
+});
+
 it("cancels a download that an earlier visit started", async () => {
   const running = downloading();
   vi.spyOn(api, "getModels").mockResolvedValueOnce(running)

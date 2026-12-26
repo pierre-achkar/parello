@@ -28,9 +28,12 @@ const step = (n: number) => sessionStorage.setItem("parello.tour", String(n));
 beforeEach(() => sessionStorage.clear());
 afterEach(() => { cleanup(); vi.unstubAllGlobals(); vi.useRealTimers(); });
 
-it("starts the download on step 2 and keeps Continue off until the model is ready", async () => {
+it("downloads the speech model only when Download is pressed, and keeps Continue off until it is ready", async () => {
   const { props, user, update } = setup({ speech: speech() });
   await user.click(button("Let's get started"));
+  expect(props.speech.download).not.toHaveBeenCalled();
+  expect(button("Set up later")).toBeTruthy();
+  await user.click(button("Download · 2.5 GB"));
   expect(props.speech.download).toHaveBeenCalledOnce();
   update({ speech: speech({ busy: true, fraction: 0.4 }) });
   expect(button("Downloading…").disabled).toBe(true);
@@ -117,21 +120,15 @@ it("moves focus to the heading of each step and names the step", async () => {
   expect(document.getElementById(title.getAttribute("aria-describedby")!)!.textContent).toBe("Step 2 of 6");
 });
 
-it("does not start a download by itself after a reload", () => {
-  step(2);
-  const { props, update } = setup({ speech: speech({ option: undefined, speakers: undefined }) });
-  expect(button("Set up later")).toBeTruthy();
-  update({ speech: speech({ download: props.speech.download }) });
-  expect(props.speech.download).not.toHaveBeenCalled();
-  expect(button("Download").disabled).toBe(false);
-});
-it("starts the download once the model is known, if the user was faster", async () => {
-  const { user, update } = setup({ speech: speech({ option: undefined }) });
+it("starts nothing by itself when the model becomes known after the step opened", async () => {
+  const { user, update } = setup({ speech: speech({ option: undefined, speakers: undefined }) });
   await user.click(button("Let's get started"));
+  expect(button("Checking…").disabled).toBe(true);
   const known = speech();
   update({ speech: known });
   update({ speech: known });
-  expect(known.download).toHaveBeenCalledOnce();
+  expect(known.download).not.toHaveBeenCalled();
+  expect(button("Download · 2.5 GB").disabled).toBe(false);
 });
 it("warns instead of downloading when space is short, and can look again", async () => {
   const short = speech({ option: { label: "Parakeet TDT v3", size_label: "2.5 GB", runtime_available: true,
@@ -146,31 +143,21 @@ it("warns instead of downloading when space is short, and can look again", async
   expect(button("Set up later")).toBeTruthy();
   const enough = speech();
   update({ speech: enough });
-  expect(enough.download).toHaveBeenCalledOnce();
-});
-it("forgets the wish to download when the user leaves the step", async () => {
-  const option = { label: "Parakeet TDT v3", size_label: "2.5 GB", runtime_available: true };
-  const { user, update } = setup({ speech: speech({ option: { ...option, disk_warning: "It needs 2.5 GB, and 1.2 GB is free on this Mac." } }) });
-  await user.click(button("Let's get started"));
-  await user.click(button("Set up later"));
-  const enough = speech();
-  update({ speech: enough });
-  await user.click(button("‹ Back"));
-  expect(button("Download").disabled).toBe(false);
   expect(enough.download).not.toHaveBeenCalled();
+  expect(button("Download · 2.5 GB").disabled).toBe(false);
 });
-it("shows real sizes, and the time left only after five seconds of progress", () => {
+it("shows the percent, and the time left only after five seconds of progress", () => {
   vi.useFakeTimers();
   step(2);
   const { update } = setup({ speech: speech({ busy: true, fraction: 0.1 }) });
-  expect(screen.getByText("0.3 of 2.5 GB")).toBeTruthy();
+  expect(screen.getByText("Downloading… 10%")).toBeTruthy();
   vi.advanceTimersByTime(4000);
   update({ speech: speech({ busy: true, fraction: 0.2 }) });
-  expect(screen.getByText("0.5 of 2.5 GB")).toBeTruthy();
+  expect(screen.getByText("Downloading… 20%")).toBeTruthy();
   vi.advanceTimersByTime(26000);
   update({ speech: speech({ busy: true, fraction: 0.4 }) });
   // 30 % in 30 seconds, so the remaining 60 % take one minute.
-  expect(screen.getByText("1.0 of 2.5 GB · about 1 min left")).toBeTruthy();
+  expect(screen.getByText("Downloading… 40% · about 1 min left")).toBeTruthy();
   expect(screen.getByRole("progressbar").getAttribute("aria-valuenow")).toBe("40");
 });
 it("downloads speaker labels after the speech model", () => {

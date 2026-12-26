@@ -81,14 +81,14 @@ function logoCentre() {
   return { x, y };
 }
 
-/** "0.3 of 2.5 GB", with the time left once five seconds of progress tell the speed. */
-function useProgressText(fraction: number | null, size: string | null | undefined) {
+/** "Downloading… 12%", with the time left once five seconds of progress tell the speed. */
+function useProgressText(fraction: number | null) {
   const start = useRef<{ at: number; fraction: number } | null>(null);
   if (fraction === null) start.current = null;
   else if (!start.current || fraction < start.current.fraction) start.current = { at: Date.now(), fraction };
   // At 100 % the files are still being checked.
   if (fraction === null || fraction >= 1 || !start.current) return "";
-  const done = size ? `${(Number.parseFloat(size) * fraction).toFixed(1)} of ${size}` : `${Math.floor(fraction * 100)}%`;
+  const done = `Downloading… ${Math.floor(fraction * 100)}%`;
   const elapsed = Date.now() - start.current.at, gained = fraction - start.current.fraction;
   if (elapsed < 5000 || gained <= 0) return done;
   return `${done} · about ${Math.ceil((1 - fraction) / (gained / elapsed) / 60_000)} min left`;
@@ -146,10 +146,8 @@ export function Tour({
   const [error, setError] = useState("");
   useEffect(() => { heading.current?.focus(); }, [step]);
 
-  const startDownload = useRef(false);
   function go(next: number) {
     if (leaving) return;
-    startDownload.current = step === 1 && next === 2;
     store(STEP_KEY, String(next));
     stepNow.current = next;
     setError("");
@@ -176,16 +174,11 @@ export function Tour({
   const downloading = speech.busy || speech.acting;
   const spaceWarning = !speech.ready && !downloading ? speech.option?.disk_warning : null;
   const cannotStart = Boolean(speech.statusError || speech.option?.runtime_available === false || spaceWarning);
-  useEffect(() => {
-    if (!startDownload.current || step !== 2 || !speech.option || downloading || cannotStart) return;
-    startDownload.current = false;
-    if (!speech.ready && !speech.retry) void speech.download();
-  });
   function setUpSpeech(run: () => unknown) {
     heading.current?.focus(); // the button is about to be switched off
     void run();
   }
-  const progress = useProgressText(speech.busy ? speech.fraction : null, speech.option?.size_label);
+  const progress = useProgressText(speech.busy ? speech.fraction : null);
   const percent = speech.ready ? 100 : speech.fraction === null ? null : Math.round(speech.fraction * 100);
   useRecheck(step === 2 && Boolean(spaceWarning), async () => speech.reload());
 
@@ -387,7 +380,7 @@ export function Tour({
           : downloading ? <button className="on-cta" type="button" disabled>Downloading…</button>
             : cannotStart ? <button className="on-cta" type="button" onClick={() => setUpSpeech(speech.reload)}>Check again</button>
               : !speech.option ? <button className="on-cta" type="button" disabled>Checking…</button>
-                : <button className="on-cta" type="button" onClick={() => setUpSpeech(speech.download)}>{speech.retry ? "Retry" : "Download"}</button>}
+                : <button className="on-cta" type="button" onClick={() => setUpSpeech(speech.download)}>{speech.retry ? "Retry" : speech.option.size_label ? `Download · ${speech.option.size_label}` : "Download"}</button>}
         {!speech.ready && link(downloading ? "Continue in the background" : "Set up later", () => go(3))}
         {downloading && <p className="on-note">{KEEP_RUNNING}</p>}
       </div>

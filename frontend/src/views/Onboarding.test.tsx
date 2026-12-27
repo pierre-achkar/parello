@@ -1,342 +1,396 @@
-import { act, cleanup, render, screen, within } from "@testing-library/react";
+import { act, cleanup, render, screen, waitFor } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
-import { afterEach, expect, it, vi } from "vitest";
+import { afterEach, beforeEach, expect, it, vi } from "vitest";
 
-import { api } from "../api";
-import { overview, row } from "../components/modelsFixture";
-import { useLocalAiSetup } from "../hooks/useLocalAiSetup";
-import { useSpeechSetup } from "../hooks/useSpeechSetup";
+import type { SpeechSetup } from "../hooks/useSpeechSetup";
 import { KEEP_RUNNING } from "../models/preparationState";
-import type { DictationCapabilities, LocalModelCheck, LocalModelInstall } from "../types";
-import { DictationSetup, Onboarding, type DictationSetupProps, type OnboardingProps } from "./Onboarding";
 import { snap } from "./snapshotFixture";
+import { Onboarding, type OnboardingProps } from "./Onboarding";
 
-afterEach(() => { cleanup(); vi.restoreAllMocks(); });
+const speech = (patch = {}) => ({ option: { label: "Parakeet TDT v3", size_label: "2.5 GB", runtime_available: true },
+  ready: false, busy: false, acting: false, retry: false, fraction: null, status: "", statusError: "", error: "", cancel: null,
+  speakers: { status: "missing" }, speakerRequest: false, reload: vi.fn(), download: vi.fn(async () => {}),
+  downloadSpeakers: vi.fn(async () => {}), ...patch }) as unknown as SpeechSetup;
+const localAi = { model: "m", title: "Local AI · Test · 3.3 GB", installed: false, installing: false, canPick: true,
+  include: false, setInclude: vi.fn(), start: vi.fn(async () => {}), status: "", why: "" } as unknown as OnboardingProps["localAi"];
 
-const ready: DictationCapabilities = {
-  stt: { status: "ready", backend: "parakeet", model: "parakeet", cached: true, profile: "accurate", language: "auto", language_compatible: true, partials: false, error: null },
-  cleanup: { status: "unavailable", model: "qwen3.5:4b", size_bytes: null, context_length: null, error: null, latency_profile: null, memory_profile: null },
-};
-const missing: DictationCapabilities = { ...ready, stt: { ...ready.stt, status: "unavailable", cached: false } };
-
-function installedOverview(patch: Parameters<typeof overview>[0] = {}) {
-  return overview(patch, { dictation: { ready: true, options: row("dictation").options.map((option) => ({ ...option, ready: true })) } });
-}
-
-function setup(patch: Partial<Omit<OnboardingProps, "speech" | "localAi">> = {}) {
-  const props = { onSkip: vi.fn(), onFinish: vi.fn(), ...patch };
-  const refresh = vi.fn();
-  function Harness() {
-    const speech = useSpeechSetup(refresh);
-    const localAi = useLocalAiSetup(speech.localAi, true);
-    return <Onboarding {...props} speech={speech} localAi={localAi} />;
-  }
-  render(<Harness />);
-  return { props, user: userEvent.setup(), refresh };
-}
-
-function setupDictation(patch: Partial<DictationSetupProps> = {}) {
-  const props: DictationSetupProps = {
-    capabilities: ready, snapshot: snap(), mode: "permissions",
+function setup(patch: Partial<OnboardingProps> = {}) {
+  const props: OnboardingProps = { speech: speech({ ready: true }), localAi, snapshot: snap(), name: "", onSaveName: vi.fn(async () => {}),
     onRequestMicrophone: vi.fn(async () => {}), onRequestInputMonitoring: vi.fn(async () => {}), onOpenSystemSettings: vi.fn(async () => {}),
-    onRefreshSnapshot: vi.fn(async () => {}), onSaveShortcuts: vi.fn(async () => {}),
-    onArmPractice: vi.fn(async (_id: string) => {}), onDisarmPractice: vi.fn(async (_id: string) => {}),
-    onPracticeScope: vi.fn(async (_active: boolean) => {}),
-    onFinish: vi.fn(), ...patch,
-  };
-  render(<DictationSetup {...props} />);
-  return { props, user: userEvent.setup() };
+    onRefreshSnapshot: vi.fn(async () => {}), onArmPractice: vi.fn(async () => {}), onDisarmPractice: vi.fn(async () => {}),
+    onPracticeScope: vi.fn(async () => {}), onFinish: vi.fn(), ...patch };
+  const view = render(<Onboarding {...props} />);
+  return { props, user: userEvent.setup(), update: (next: Partial<OnboardingProps>) => view.rerender(<Onboarding {...props} {...next} />) };
 }
+const button = (name: string | RegExp) => screen.getByRole("button", { name }) as HTMLButtonElement;
 const heading = (name: string) => screen.getByRole("heading", { name });
+const step = (n: number) => sessionStorage.setItem("parello.onboarding", String(n));
+beforeEach(() => sessionStorage.clear());
+afterEach(() => { cleanup(); vi.unstubAllGlobals(); vi.useRealTimers(); });
 
-it("labels the first step and can leave setup without downloading", async () => {
-  vi.spyOn(api, "getModels").mockResolvedValue(overview());
-  const { props, user } = setup();
-  expect(heading("Set up offline speech")).toBeTruthy();
-  expect(screen.queryByRole("img", { name: "Step 1 of 3" })).toBeNull();
-  expect(screen.queryByRole("button", { name: "Back" })).toBeNull();
-  await user.keyboard("{Escape}");
-  expect(props.onSkip).not.toHaveBeenCalled();
-  await user.click(screen.getByRole("button", { name: "Set up later" }));
-  expect(props.onSkip).toHaveBeenCalledOnce();
+it("downloads the speech model only when Download is pressed, and keeps Continue off until it is ready", async () => {
+  const { props, user, update } = setup({ speech: speech() });
+  await user.click(button("Let's get started"));
+  expect(props.speech.download).not.toHaveBeenCalled();
+  expect(button("Set up later")).toBeTruthy();
+  await user.click(button("Download speech model · 2.5 GB"));
+  expect(props.speech.download).toHaveBeenCalledOnce();
+  update({ speech: speech({ busy: true, fraction: 0.4 }) });
+  expect(button("Downloading…").disabled).toBe(true);
+  update({ speech: speech({ ready: true }) });
+  expect(button("Continue").disabled).toBe(false);
 });
-
-it("shows one deduplicated speech model row and downloads it", async () => {
-  vi.spyOn(api, "getModels").mockResolvedValue(overview());
-  const download = vi.spyOn(api, "downloadModel").mockResolvedValue({ status: "downloading", backend: "parakeet", model: "mlx-community/parakeet-tdt-0.6b-v3", error: null, phase: "connecting", request_id: "r1" });
-  const { props, user } = setup();
-  expect(heading("Set up offline speech")).toBeTruthy();
-  expect(download).not.toHaveBeenCalled();
-  expect(await screen.findByText("Parakeet TDT v3 · 2.5 GB")).toBeTruthy();
-  expect(screen.queryByText("Local AI model")).toBeNull();
-  expect(screen.getAllByRole("button", { name: "Download Parakeet · 2.5 GB" }).length).toBe(1);
-  await user.click(screen.getByRole("button", { name: "Download Parakeet · 2.5 GB" }));
-  expect(download).toHaveBeenCalledWith("dictation");
-  expect(props.onSkip).toHaveBeenCalledOnce();
-  expect(await screen.findByRole("button", { name: "Cancel download" })).toBeTruthy();
-  expect(screen.getByText(KEEP_RUNNING)).toBeTruthy();
-  expect(screen.queryByRole("textbox", { name: "Practice dictation" })).toBeNull();
+it("offers Retry and Set up later when the download fails, so nobody is stuck", async () => {
+  step(2);
+  const { user } = setup({ speech: speech({ retry: true, error: "The network connection was lost." }) });
+  expect(screen.getByRole("alert").textContent).toContain("The network connection was lost.");
+  expect(button("Retry").disabled).toBe(false);
+  await user.click(button("Set up later"));
+  expect(screen.getByRole("heading", { name: "Let me hear you" })).toBeTruthy();
 });
-
-it("offers the speaker pack and starts both downloads from one action", async () => {
-  vi.spyOn(api, "getModels").mockResolvedValue({
-    ...overview(), speaker_pack: { status: "missing" },
-  });
-  const speechDownload = vi.spyOn(api, "downloadModel").mockResolvedValue({
-    ...overview().operation, status: "downloading", backend: "parakeet", phase: "connecting",
-  });
-  const speakerDownload = vi.spyOn(api, "downloadSpeakerPack").mockResolvedValue({ status: "downloading" });
-  const { user } = setup();
-  const download = await screen.findByRole("button", { name: "Download models" });
-  expect(screen.getByRole("checkbox", { name: "Include speaker labels · 33 MB" })).toHaveProperty("checked", true);
-  expect(speechDownload).not.toHaveBeenCalled();
-  expect(speakerDownload).not.toHaveBeenCalled();
-  await user.click(download);
-  expect(speechDownload).toHaveBeenCalledWith("dictation");
-  expect(speakerDownload).toHaveBeenCalledTimes(1);
+it("ticks a permission only when macOS says it is granted", async () => {
+  step(3);
+  const { user, update } = setup({ snapshot: snap({ microphone: "denied" }) });
+  await user.click(button("Open System Settings"));
+  expect(screen.getByText("Waiting for macOS…")).toBeTruthy();
+  expect(button("Continue").disabled).toBe(true);
+  update({ snapshot: snap() });
+  expect(button("Continue").disabled).toBe(false);
 });
-
-it("downloads only Parakeet when speaker labels are unchecked", async () => {
-  vi.spyOn(api, "getModels").mockResolvedValue({
-    ...overview(), speaker_pack: { status: "missing" },
-  });
-  const speechDownload = vi.spyOn(api, "downloadModel").mockResolvedValue({
-    ...overview().operation, status: "downloading", backend: "parakeet", phase: "connecting",
-  });
-  const speakerDownload = vi.spyOn(api, "downloadSpeakerPack");
-  const { user } = setup();
-  await user.click(await screen.findByRole("checkbox", { name: "Include speaker labels · 33 MB" }));
-  await user.click(screen.getByRole("button", { name: "Download Parakeet · 2.5 GB" }));
-  expect(speechDownload).toHaveBeenCalledWith("dictation");
-  expect(speakerDownload).not.toHaveBeenCalled();
-});
-
-it("ignores retired meeting models in older model responses", async () => {
-  const retired = "mlx-community/retired-model";
-  vi.spyOn(api, "getModels").mockResolvedValue(overview({}, { meeting: {
-    effective: { model: retired, family: "retired" },
-    live_info: { model: "mlx-community/live-model", label: "Live Model", size_label: "1 GB", size_bytes: 1, runtime_available: true, ready: false, disk_warning: null },
-  } }));
-  setup();
-  await screen.findByRole("button", { name: "Download Parakeet · 2.5 GB" });
-  expect(screen.queryByText(/Live Model/)).toBeNull();
-});
-
-it("shows progress with cancel, then retry after a cancel or failure", async () => {
-  const model = "mlx-community/parakeet-tdt-0.6b-v3";
-  const busy = { status: "downloading" as const, backend: "parakeet", model, error: null, phase: "downloading" as const, request_id: "r1", downloaded_bytes: 500, total_bytes: 1000 };
-  const getModels = vi.spyOn(api, "getModels").mockResolvedValue(overview({ operation: busy }));
-  const stopped = { ...busy, status: "idle" as const, phase: "cancelled" as const };
-  const cancel = vi.spyOn(api, "cancelModelPreparation").mockResolvedValue(stopped);
-  const { user } = setup();
-  expect((await screen.findByRole("progressbar")).getAttribute("value")).toBe("0.5");
-  getModels.mockResolvedValue(overview({ operation: stopped }));
-  await user.click(screen.getByRole("button", { name: "Cancel download" }));
-  expect(cancel).toHaveBeenCalledWith("r1");
-  expect(await screen.findByRole("button", { name: "Retry download" })).toBeTruthy();
-  expect(screen.getByText("Download cancelled")).toBeTruthy();
-});
-
-it("reports a failed download and keeps Retry and Continue available", async () => {
-  const model = "mlx-community/parakeet-tdt-0.6b-v3";
-  vi.spyOn(api, "getModels").mockResolvedValue(overview({ operation: { status: "failed", backend: "parakeet", model, error: "Network lost.", phase: "failed", request_id: "r2" } }));
-  const { refresh } = setup();
-  expect((await screen.findByRole("alert")).textContent).toBe("Network lost.");
-  expect(screen.getByRole("button", { name: "Retry download" })).toBeTruthy();
-  expect(screen.getByRole("button", { name: "Set up later" })).toBeTruthy();
-  expect(refresh).toHaveBeenCalled();
-});
-
-it("shows an installed model even after a previous download was cancelled", async () => {
-  vi.spyOn(api, "getModels").mockResolvedValue(installedOverview({ operation: { ...overview().operation, phase: "cancelled" } }));
-  setup();
-  expect(await screen.findByText("Ready on this Mac")).toBeTruthy();
-  expect(screen.queryByRole("button", { name: /Download/i })).toBeNull();
-});
-
-it("rechecks cache readiness before offering a duplicate download when preparation just completed", async () => {
-  const operation = { ...overview().operation, status: "ready" as const, phase: "ready" as const, request_id: "r1" };
-  let finishRead!: (value: ReturnType<typeof overview>) => void;
-  const refreshed = new Promise<ReturnType<typeof overview>>((resolve) => { finishRead = resolve; });
-  const getModels = vi.spyOn(api, "getModels").mockResolvedValueOnce(overview({ operation })).mockReturnValue(refreshed);
-  setup();
-  await act(async () => {});
-  expect(getModels).toHaveBeenCalledTimes(2);
-  expect(screen.queryByRole("button", { name: /Download Parakeet/ })).toBeNull();
-  finishRead(installedOverview({ operation }));
-  expect(await screen.findByText("Ready on this Mac")).toBeTruthy();
-});
-
-it("opens Parello with cached speech even when the optional speaker download failed", async () => {
-  vi.spyOn(api, "getModels").mockResolvedValue(installedOverview({
-    operation: { ...overview().operation, status: "failed", phase: "failed", error: "Old speech failure." },
-    speaker_pack: { status: "failed" },
-  }));
-  const speechDownload = vi.spyOn(api, "downloadModel");
-  const { props, user } = setup();
-  expect(await screen.findByText("Ready on this Mac")).toBeTruthy();
-  expect(screen.getByText("Download failed. You can still transcribe without speaker labels.")).toBeTruthy();
-  expect(screen.queryByRole("alert")).toBeNull();
-  await user.click(screen.getByRole("button", { name: "Open Parello" }));
-  expect(props.onFinish).toHaveBeenCalledOnce();
-  expect(speechDownload).not.toHaveBeenCalled();
-});
-
-const localCheck = (patch: Partial<LocalModelCheck> = {}): LocalModelCheck => ({
-  model: "qwen3.5:4b", installed: false, size_bytes: 9_500_000_000, need_gb: 8, memory_gb: 24, free_disk_gb: 300,
-  fit: "fits", disk: "ok", ollama: "running", can_download: true, message: "", ...patch,
-});
-const localInstall = (patch: Partial<LocalModelInstall> = {}): LocalModelInstall => ({
-  state: "idle", model: null, completed: 0, total: 0, message: "", ...patch,
-});
-const localTitle = "Local AI · Qwen 3.5 4B · 9.5 GB";
-
-function localSetup(check = localCheck(), models = overview()) {
-  vi.spyOn(api, "getModels").mockResolvedValue(models);
-  vi.spyOn(api, "checkLocalModel").mockResolvedValue(check);
-  vi.spyOn(api, "getLocalInstall").mockResolvedValue(localInstall());
-  return setup();
-}
-
-it("shows an unticked optional Local AI row with the recommended model", async () => {
-  localSetup();
-  const box = await screen.findByRole("checkbox", { name: `Include ${localTitle}` });
-  expect(box).toHaveProperty("checked", false);
-  expect(screen.getByText(localTitle)).toBeTruthy();
-  expect(screen.getByText("Optional. Polishes transcripts and writes briefs, on this Mac.")).toBeTruthy();
-});
-
-it("installs Local AI with the primary button and follows its progress", async () => {
-  const check = localCheck();
-  vi.spyOn(api, "getModels").mockResolvedValue(overview());
-  vi.spyOn(api, "checkLocalModel").mockResolvedValue(check);
-  const poll = vi.spyOn(api, "getLocalInstall").mockResolvedValue(localInstall());
-  vi.spyOn(api, "downloadModel").mockResolvedValue({ ...overview().operation, status: "downloading", backend: "parakeet", phase: "connecting" });
-  const install = vi.spyOn(api, "installLocalModel").mockResolvedValue(localInstall({ state: "downloading", model: check.model, completed: 1, total: 4 }));
-  const { user } = setup();
-  await user.click(await screen.findByRole("checkbox", { name: `Include ${localTitle}` }));
-  await user.click(screen.getByRole("button", { name: "Download models" }));
-  expect(install).toHaveBeenCalledWith("qwen3.5:4b");
-  expect(await screen.findByText("Downloading… 25%")).toBeTruthy();
-  poll.mockResolvedValue(localInstall({ state: "ready", model: check.model }));
-  expect(await screen.findByText("Installed", {}, { timeout: 3000 })).toBeTruthy();
-});
-
-it("never installs Local AI unless it is ticked", async () => {
-  const install = vi.spyOn(api, "installLocalModel");
-  vi.spyOn(api, "downloadModel").mockResolvedValue({ ...overview().operation, status: "downloading", backend: "parakeet", phase: "connecting" });
-  const { user } = localSetup();
-  await screen.findByRole("checkbox", { name: `Include ${localTitle}` });
-  await user.click(screen.getByRole("button", { name: "Download Parakeet · 2.5 GB" }));
-  expect(install).not.toHaveBeenCalled();
-});
-
-it("shows an installed Local AI model without a checkbox", async () => {
-  localSetup(localCheck({ installed: true }));
-  expect(await screen.findByText("Installed")).toBeTruthy();
-  expect(screen.queryByRole("checkbox", { name: /Local AI/ })).toBeNull();
-});
-
-it("says Local AI is starting while Ollama is not running", async () => {
-  localSetup(localCheck({ ollama: "not_running", can_download: false }));
-  expect(await screen.findByText("Local AI is starting…")).toBeTruthy();
-  expect(screen.queryByRole("checkbox", { name: /Local AI/ })).toBeNull();
-});
-
-it("opens Parello while Local AI is still downloading", async () => {
-  vi.spyOn(api, "getModels").mockResolvedValue(installedOverview());
-  vi.spyOn(api, "checkLocalModel").mockResolvedValue(localCheck());
-  vi.spyOn(api, "getLocalInstall").mockResolvedValue(localInstall({ state: "downloading", model: "qwen3.5:4b", completed: 1, total: 2 }));
-  const { props, user } = setup();
-  expect(await screen.findByText("Downloading… 50%")).toBeTruthy();
-  expect(screen.getByText(KEEP_RUNNING)).toBeTruthy();
-  await user.click(screen.getByRole("button", { name: "Open Parello" }));
-  expect(props.onFinish).toHaveBeenCalledOnce();
-});
-
-it("offers Accessibility before requesting separate shortcut access", async () => {
-  const { props, user } = setupDictation({ snapshot: snap({ microphone: "not_determined", input_monitoring: "denied", accessibility: "denied" }) });
-  expect(screen.queryByRole("button", { name: "Allow Input Monitoring" })).toBeNull();
-  expect(props.onRequestMicrophone).not.toHaveBeenCalled();
-  await user.click(screen.getByRole("button", { name: "Allow Microphone" }));
-  expect(props.onRequestMicrophone).toHaveBeenCalledOnce();
-  expect(screen.queryByRole("button", { name: "Allow Input Monitoring" })).toBeNull();
-  expect(props.onRequestInputMonitoring).not.toHaveBeenCalled();
-  const ax = screen.getByText("Accessibility").closest(".list-row") as HTMLElement;
-  await user.click(within(ax).getByRole("button", { name: "Open System Settings for Accessibility" }));
-  expect(props.onOpenSystemSettings).toHaveBeenCalledWith("accessibility");
-  expect((screen.getByRole("button", { name: "Done" }) as HTMLButtonElement).disabled).toBe(false);
-});
-
-it("offers separate Input Monitoring only when Accessibility is allowed and the shortcut still needs access", async () => {
-  const snapshot = snap({ input_monitoring: "denied" });
-  setupDictation({ snapshot });
+it("asks for Input Monitoring only when the shortcut needs it", () => {
+  step(3);
+  const running = snap({ input_monitoring: "denied" });
+  const { update } = setup({ snapshot: running });
   expect(screen.queryByText("Input Monitoring")).toBeNull();
-
-  cleanup();
-  const { props, user } = setupDictation({
-    snapshot: { ...snapshot, shortcuts: { ...snapshot.shortcuts, running: false } },
-  });
-  await user.click(screen.getByRole("button", { name: "Allow Input Monitoring" }));
-  expect(props.onRequestInputMonitoring).toHaveBeenCalledOnce();
+  update({ snapshot: { ...running, shortcuts: { ...running.shortcuts, running: false } } });
+  expect(screen.getByText("Input Monitoring")).toBeTruthy();
 });
-
-it("shows granted permissions as allowed", () => {
-  setupDictation({ snapshot: snap({ accessibility: "denied" }) });
-  expect(screen.getAllByRole("img", { name: "Allowed" }).length).toBe(1);
-});
-
-it("applies a new shortcut at once and goes straight to practising with it", async () => {
-  const { props, user } = setupDictation({ mode: "shortcut" });
-  const field = screen.getByRole("textbox", { name: "Practice dictation" });
-  await user.click(screen.getByRole("button", { name: "⌥ Space" }));
-  expect(props.onSaveShortcuts).toHaveBeenCalledExactlyOnceWith("alt+space");
-  expect(document.activeElement).toBe(field);
-  expect(props.onArmPractice).toHaveBeenCalledOnce();
-  await user.click(screen.getByRole("button", { name: "F5" }));
-  expect(document.activeElement).toBe(field);
-  expect(props.onArmPractice).toHaveBeenCalledTimes(2);
-  expect(props.onFinish).not.toHaveBeenCalled();
-  await user.click(screen.getByRole("button", { name: "Done" }));
-  expect(props.onFinish).toHaveBeenCalledOnce();
-});
-
-it("replaces practice with an honest reason until the speech model is ready", async () => {
-  setupDictation({ mode: "shortcut", capabilities: missing });
-  expect(screen.queryByRole("textbox")).toBeNull();
-  expect(screen.getByText("Download Parakeet before practising.")).toBeTruthy();
-});
-
-it("practises locally, keeps the words in the window and finishes", async () => {
-  const { props, user } = setupDictation({ mode: "shortcut" });
-  expect(heading("Change dictation shortcut")).toBeTruthy();
-  const field = screen.getByRole("textbox", { name: "Practice dictation" }) as HTMLTextAreaElement;
-  expect(props.onArmPractice).not.toHaveBeenCalled();
-  await user.click(field);
-  expect(props.onArmPractice).toHaveBeenCalledOnce();
-  const armId = vi.mocked(props.onArmPractice).mock.calls[0][0];
-  async function emit(event: string, text = "") {
-    await act(async () => { window.dispatchEvent(new CustomEvent(`parello:practice-${event}`, { detail: { armId, text } })); });
+it("says not to quit while any model downloads", () => {
+  step(2);
+  const { update } = setup({ speech: speech() });
+  expect(screen.queryByText(KEEP_RUNNING)).toBeNull();
+  for (const patch of [{ speech: speech({ busy: true }) }, { speech: speech({ speakers: { status: "downloading" } }) },
+    { speech: speech(), localAi: { ...localAi, installing: true } }]) {
+    update(patch);
+    expect(screen.getByText(KEEP_RUNNING)).toBeTruthy();
   }
-  await emit("ready");
-  expect(screen.getByText("Listening…")).toBeTruthy();
-  await emit("stopping");
-  expect(screen.getByText("Transcribing…")).toBeTruthy();
-  await emit("result", "Parello keeps my words on this Mac.");
-  expect(field.value).toBe("Parello keeps my words on this Mac.");
-  await act(async () => { field.blur(); });
-  expect(props.onDisarmPractice).toHaveBeenCalledWith(armId);
-  await user.click(field);
-  await emit("result", "A late result from the old practice.");
-  expect(field.value).toBe("Parello keeps my words on this Mac.");
-  expect(props.onFinish).not.toHaveBeenCalled();
-  await user.click(screen.getByRole("button", { name: "Done" }));
+});
+it("can go on while the model still downloads", async () => {
+  step(2);
+  const { user } = setup({ speech: speech({ busy: true, fraction: 0.1 }) });
+  await user.click(button("Continue in the background"));
+  expect(screen.getByRole("heading", { name: "Let me hear you" })).toBeTruthy();
+});
+it("goes from Skip dictation straight to the name step", async () => {
+  step(3);
+  const { user } = setup({ snapshot: snap({ microphone: "denied" }) });
+  await user.click(button("Skip dictation for now"));
+  expect(screen.getByRole("heading", { name: "What should I call you?" })).toBeTruthy();
+});
+it("saves a trimmed name and greets with it", async () => {
+  step(5);
+  const { props, user } = setup();
+  await user.type(screen.getByRole("textbox", { name: "Your first name" }), " Ada {Enter}");
+  expect(props.onSaveName).toHaveBeenCalledExactlyOnceWith("Ada");
+  expect(await screen.findByRole("heading", { name: "You're all set, Ada!" })).toBeTruthy();
+});
+it("continues where it was when the window reloads", async () => {
+  const first = setup();
+  await first.user.click(button("Let's get started"));
+  await first.user.click(button("Continue"));
+  cleanup();
+  setup();
+  expect(screen.getByRole("heading", { name: "Let me hear you" })).toBeTruthy();
+});
+it("opens the app at once with reduced motion, and only once", async () => {
+  vi.stubGlobal("matchMedia", () => ({ matches: true, addEventListener() {}, removeEventListener() {} }));
+  step(6);
+  const { props, user } = setup();
+  await user.dblClick(button("Open Parello"));
   expect(props.onFinish).toHaveBeenCalledOnce();
 });
 
-it("closes task permissions by Escape without enabling practice", async () => {
-  const { props, user } = setupDictation();
-  await user.keyboard("{Escape}");
-  expect(props.onFinish).toHaveBeenCalledOnce();
-  expect(props.onPracticeScope).not.toHaveBeenCalled();
+it.each(["0", "7", "2.5", "x", ""])("starts at the beginning when the stored step is %j", (stored) => {
+  sessionStorage.setItem("parello.onboarding", stored);
+  setup();
+  expect(heading("Hi, I'm Parello.")).toBeTruthy();
+});
+it("moves focus to the heading of each step and names the step", async () => {
+  const { user } = setup();
+  await user.click(button("Let's get started"));
+  const title = heading("Teach me to listen");
+  expect(document.activeElement).toBe(title);
+  expect(document.getElementById(title.getAttribute("aria-describedby")!)!.textContent).toBe("Step 2 of 6");
+});
+
+it("starts nothing by itself when the model becomes known after the step opened", async () => {
+  const { user, update } = setup({ speech: speech({ option: undefined, speakers: undefined }) });
+  await user.click(button("Let's get started"));
+  expect(button("Checking…").disabled).toBe(true);
+  const known = speech();
+  update({ speech: known });
+  update({ speech: known });
+  expect(known.download).not.toHaveBeenCalled();
+  expect(button("Download speech model · 2.5 GB").disabled).toBe(false);
+});
+it("warns instead of downloading when space is short, and can look again", async () => {
+  const short = speech({ option: { label: "Parakeet TDT v3", size_label: "2.5 GB", runtime_available: true,
+    disk_warning: "It needs 2.5 GB, and 1.2 GB is free on this Mac." } });
+  const { user, update } = setup({ speech: short });
+  await user.click(button("Let's get started"));
+  expect(screen.getByText("Not enough space for the speech model")).toBeTruthy();
+  expect(screen.getByText("It needs 2.5 GB, and 1.2 GB is free on this Mac.")).toBeTruthy();
+  expect(short.download).not.toHaveBeenCalled();
+  await user.click(button("Check again"));
+  expect(short.reload).toHaveBeenCalled();
+  expect(button("Set up later")).toBeTruthy();
+  const enough = speech();
+  update({ speech: enough });
+  expect(enough.download).not.toHaveBeenCalled();
+  expect(button("Download speech model · 2.5 GB").disabled).toBe(false);
+});
+it("shows the percent, and the time left only after five seconds of progress", () => {
+  vi.useFakeTimers();
+  step(2);
+  const { update } = setup({ speech: speech({ busy: true, fraction: 0.1 }) });
+  expect(screen.getByText("Downloading… 10%")).toBeTruthy();
+  vi.advanceTimersByTime(4000);
+  update({ speech: speech({ busy: true, fraction: 0.2 }) });
+  expect(screen.getByText("Downloading… 20%")).toBeTruthy();
+  vi.advanceTimersByTime(26000);
+  update({ speech: speech({ busy: true, fraction: 0.4 }) });
+  // 30 % in 30 seconds, so the remaining 60 % take one minute.
+  expect(screen.getByText("Downloading… 40% · about 1 min left")).toBeTruthy();
+  expect(screen.getByRole("progressbar").getAttribute("aria-valuenow")).toBe("40");
+});
+it("never downloads speaker labels by itself", async () => {
+  step(2);
+  const busy = speech({ busy: true });
+  const { user, update } = setup({ speech: busy });
+  const done = speech({ ready: true });
+  update({ speech: done });
+  await user.click(button("Continue"));
+  update({ speech: done, leaving: true });
+  expect(busy.downloadSpeakers).not.toHaveBeenCalled();
+  expect(done.downloadSpeakers).not.toHaveBeenCalled();
+});
+it("downloads speaker labels with their own button, and says how it goes", async () => {
+  step(2);
+  const off = speech();
+  const { user, update } = setup({ speech: off });
+  const row = () => screen.getByText("Speaker labels · 33 MB").closest("li")!;
+  await user.click(button("Download speaker labels"));
+  expect(off.downloadSpeakers).toHaveBeenCalledOnce();
+  expect(document.activeElement).toBe(row());
+  update({ speech: speech({ speakers: { status: "downloading" } }) });
+  expect(row().textContent).toContain("Downloading…");
+  expect(row().querySelector("button")).toBeNull();
+  update({ speech: speech({ speakers: { status: "failed" } }) });
+  expect(row().textContent).toContain("Couldn’t download. Press Download to try again.");
+  expect(button("Download speaker labels")).toBeTruthy();
+  update({ speech: speech({ speakers: { status: "ready" } }) });
+  expect(row().textContent).toContain("Ready");
+  expect(row().querySelector("button")).toBeNull();
+});
+it("says what each model is for", () => {
+  step(2);
+  setup({ speech: speech() });
+  for (const text of ["I can't work without my speech model. The other two are extras. Everything stays on your Mac.", "Speech model · 2.5 GB", "Needed. Without it I can't write down meetings or type what you dictate.",
+    "Optional. Shows who said what in a meeting.", "Optional. Writes briefs, polishes transcripts and cleans up dictation."]) {
+    expect(screen.getByText(text)).toBeTruthy();
+  }
+  expect(screen.queryByRole("checkbox")).toBeNull();
+});
+it("starts Local AI only with its own button", async () => {
+  step(2);
+  const start = vi.fn(async () => {});
+  const { user } = setup({ localAi: { ...localAi, start } });
+  expect(start).not.toHaveBeenCalled();
+  await user.click(button("Download Local AI"));
+  expect(start).toHaveBeenCalledOnce();
+});
+
+it("names the model, and says how it fits this Mac until there is a message", () => {
+  step(2);
+  const why = "Recommended for this Mac.";
+  const { update } = setup({ localAi: { ...localAi, why } });
+  expect(screen.getByText("Local AI · Test · 3.3 GB")).toBeTruthy();
+  expect(screen.getByText(why)).toBeTruthy();
+  update({ localAi: { ...localAi, why, status: "Not downloaded" } });
+  expect(screen.getByText(why)).toBeTruthy();
+  expect(screen.queryByText("Not downloaded")).toBeNull();
+  update({ localAi: { ...localAi, why, installing: true, canPick: false, status: "Downloading… 37%" } });
+  expect(screen.getByText(why)).toBeTruthy();
+  expect(screen.getByText("Downloading… 37%")).toBeTruthy();
+  expect(screen.queryByRole("button", { name: "Download Local AI" })).toBeNull();
+  update({ localAi: { ...localAi, why, canPick: false, status: "Local AI is starting…" } });
+  expect(screen.getByText("Local AI is starting…")).toBeTruthy();
+  expect(screen.queryByText(why)).toBeNull();
+  expect(screen.queryByRole("button", { name: "Download Local AI" })).toBeNull();
+});
+
+it("lets macOS ask for the microphone first, and never by itself", async () => {
+  step(3);
+  const { props, user } = setup({ snapshot: snap({ microphone: "not_determined" }) });
+  expect(props.onRequestMicrophone).not.toHaveBeenCalled();
+  await user.click(button("Allow"));
+  expect(props.onRequestMicrophone).toHaveBeenCalledOnce();
+  // The user said no: the snapshot has not changed, and the button is back.
+  expect(await screen.findByRole("button", { name: "Allow" })).toBeTruthy();
+});
+it("gives the button back after a minute without an answer", async () => {
+  vi.useFakeTimers();
+  step(3);
+  const { props } = setup({ snapshot: snap({ accessibility: "denied" }) });
+  await act(async () => { button("Open System Settings").click(); });
+  expect(props.onOpenSystemSettings).toHaveBeenCalledWith("accessibility");
+  expect(screen.queryByRole("button", { name: "Open System Settings" })).toBeNull();
+  await act(async () => { vi.advanceTimersByTime(60_000); });
+  expect(button("Open System Settings")).toBeTruthy();
+  expect(props.onRefreshSnapshot).toHaveBeenCalled();
+});
+it("keeps the Input Monitoring row with its tick once it is granted", () => {
+  step(3);
+  const off = snap({ input_monitoring: "denied" });
+  const { update } = setup({ snapshot: { ...off, shortcuts: { ...off.shortcuts, running: false } } });
+  const reason = () => document.getElementById(button("Continue").getAttribute("aria-describedby") ?? "")?.textContent;
+  expect(reason()).toBe("Still needed: Input Monitoring.");
+  update({ snapshot: snap() });
+  expect(screen.getByText("Input Monitoring").closest("li")!.textContent).toContain("Allowed");
+  expect(button("Continue").disabled).toBe(false);
+  expect(reason()).toBeUndefined();
+});
+it("can go on without the Mac app's bridge", async () => {
+  step(3);
+  const { user } = setup({ snapshot: null, onRefreshSnapshot: vi.fn(async () => { throw new Error("no bridge"); }) });
+  expect(button("Continue").disabled).toBe(true);
+  await user.click(screen.getAllByRole("button", { name: "Check again" })[0]);
+  await user.click(button("Skip dictation for now"));
+  expect(heading("What should I call you?")).toBeTruthy();
+});
+it("shows why System Settings did not open", async () => {
+  step(3);
+  const { user } = setup({ snapshot: snap({ microphone: "denied" }), onOpenSystemSettings: vi.fn(async () => { throw new Error("Not possible."); }) });
+  await user.click(button("Open System Settings"));
+  expect((await screen.findByRole("alert")).textContent).toBe("Not possible.");
+  expect(button("Open System Settings")).toBeTruthy();
+});
+
+async function emit(event: string, armId: string, detail = {}) {
+  await act(async () => { window.dispatchEvent(new CustomEvent(`parello:practice-${event}`, { detail: { armId, ...detail } })); });
+}
+it("practises with the real shortcut and releases it on the way out", async () => {
+  step(4);
+  const { props, user } = setup();
+  const field = screen.getByRole("textbox", { name: "Practice dictation" });
+  await waitFor(() => expect(document.activeElement).toBe(field));
+  const armId = vi.mocked(props.onArmPractice).mock.calls[0][0];
+  expect(button("Sounds right").disabled).toBe(true);
+  expect(document.getElementById(button("Sounds right").getAttribute("aria-describedby")!)!.textContent).toBe("Practise once first, or skip this.");
+  await emit("ready", armId);
+  expect(screen.getByText("Listening")).toBeTruthy();
+  await emit("result", armId, { text: "Hello from my Mac." });
+  expect(screen.getByText("Hello from my Mac.")).toBeTruthy();
+  await user.click(button("Sounds right"));
+  expect(heading("What should I call you?")).toBeTruthy();
+  expect(props.onDisarmPractice).toHaveBeenCalledWith(armId);
+  expect(props.onPracticeScope).toHaveBeenLastCalledWith(false);
+});
+it("releases the shortcut when the page goes away", async () => {
+  step(4);
+  const { props } = setup();
+  await waitFor(() => expect(props.onArmPractice).toHaveBeenCalled());
+  window.dispatchEvent(new Event("pagehide"));
+  expect(props.onDisarmPractice).toHaveBeenCalledWith(vi.mocked(props.onArmPractice).mock.calls[0][0]);
+  expect(props.onPracticeScope).toHaveBeenLastCalledWith(false);
+});
+it("offers practice again when it could not start, and when the window comes back", async () => {
+  step(4);
+  const arm = vi.fn(async (_id: string) => {});
+  arm.mockRejectedValueOnce(new Error("Return to Parello and focus the practice field."));
+  const { user } = setup({ onArmPractice: arm });
+  expect((await screen.findByRole("alert")).textContent).toBe("Return to Parello and focus the practice field.");
+  await user.click(button("Start practice"));
+  expect(arm).toHaveBeenCalledTimes(2);
+  await act(async () => { window.dispatchEvent(new Event("blur")); });
+  await act(async () => { window.dispatchEvent(new Event("focus")); });
+  expect(arm).toHaveBeenCalledTimes(3);
+});
+it.each([
+  ["the model still downloads", { speech: speech({ busy: true }) }, /still downloading/],
+  ["the microphone is off", { snapshot: snap({ microphone: "denied" }) }, /microphone/],
+  ["the shortcut does not run", { snapshot: { ...snap(), shortcuts: { ...snap().shortcuts, running: false } } }, /shortcut/],
+])("says why practice is off when %s, and can be skipped", async (_why, patch, text) => {
+  step(4);
+  const { props, user } = setup(patch);
+  expect(screen.getByText(text, { selector: ".on-note" }).id).toBe(button("Sounds right").getAttribute("aria-describedby"));
+  await user.click(button("Skip"));
+  expect(heading("What should I call you?")).toBeTruthy();
+  expect(props.onArmPractice).not.toHaveBeenCalled();
+});
+
+it("goes on without a name, and without saving one", async () => {
+  step(5);
+  const { props, user } = setup();
+  await user.click(button("Skip"));
+  expect(heading("You're all set!")).toBeTruthy();
+  expect(props.onSaveName).not.toHaveBeenCalled();
+});
+it("shows a name that could not be saved and lets the user go on", async () => {
+  step(5);
+  const { user } = setup({ onSaveName: vi.fn(async () => { throw new Error("Disk is read-only."); }) });
+  await user.type(screen.getByRole("textbox", { name: "Your first name" }), "Ada{Enter}");
+  expect((await screen.findByRole("alert")).textContent).toBe("Disk is read-only.");
+  await user.click(button("Continue without a name"));
+  expect(heading("You're all set!")).toBeTruthy();
+});
+
+it("lists only what is really on", () => {
+  step(6);
+  const { update } = setup({ speech: speech({ ready: true, speakers: { status: "ready" } }) });
+  for (const on of ["Speech model ready", "Speaker labels on", "Dictation ready"]) expect(screen.getByText(on)).toBeTruthy();
+  update({ speech: speech({ busy: true }), snapshot: snap({ microphone: "denied" }) });
+  for (const off of ["Speech model ready", "Speaker labels on", "Dictation ready", "Local AI ready"]) expect(screen.queryByText(off)).toBeNull();
+  expect(screen.queryByText(/in any app to dictate/)).toBeNull();
+});
+it("stays on the last step when setup cannot be saved, and tries again", async () => {
+  step(6);
+  const { props, user, update } = setup();
+  expect(screen.queryByRole("button", { name: "Start the tour again" })).toBeNull();
+  await user.click(button("Open Parello"));
+  update({ actionError: "Setup could not be saved." });
+  expect(screen.getByRole("alert").textContent).toBe("Setup could not be saved.");
+  await user.click(button("Open Parello"));
+  expect(props.onFinish).toHaveBeenCalledTimes(2);
+});
+it("offers a way into the app when setup cannot be saved", async () => {
+  step(6);
+  const onOpenAnyway = vi.fn();
+  const { props, user, update } = setup({ onOpenAnyway });
+  expect(screen.queryByRole("button", { name: "Open Parello anyway" })).toBeNull();
+  update({ actionError: "Setup could not be saved." });
+  await user.click(button("Open Parello anyway"));
+  expect(onOpenAnyway).toHaveBeenCalledOnce();
+  expect(props.onFinish).not.toHaveBeenCalled();
+});
+it("flies to the logo, then hands over and forgets the step", () => {
+  vi.useFakeTimers();
+  step(6);
+  const onLeft = vi.fn();
+  const { update } = setup({ onLeft });
+  update({ onLeft, leaving: true });
+  expect(document.querySelector(".on-travel")).toBeTruthy();
+  expect(sessionStorage.getItem("parello.onboarding")).toBeNull();
+  expect(onLeft).not.toHaveBeenCalled();
+  act(() => { vi.advanceTimersByTime(1250); });
+  expect(onLeft).toHaveBeenCalledOnce();
+});
+it("does not fly with reduced motion", () => {
+  vi.stubGlobal("matchMedia", () => ({ matches: true, addEventListener() {}, removeEventListener() {} }));
+  step(6);
+  const onLeft = vi.fn();
+  const { update } = setup({ onLeft });
+  update({ onLeft, leaving: true });
+  expect(onLeft).toHaveBeenCalledOnce();
+  expect(document.querySelector(".on-travel")).toBeNull();
 });

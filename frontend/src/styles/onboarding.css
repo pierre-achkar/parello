@@ -1,4 +1,4 @@
-/* Parello onboarding: five steps, built on the app's own tokens */
+/* The onboarding, built on the app's own tokens */
 /* not .ln: the transcript marks its playing line "ln on" */
 .on:not(.ln) { position: fixed; inset: 0; display: flex; flex-direction: column; background: var(--flow-window); color: var(--ink); font-family: var(--font); font-size: 14px; line-height: 20px; }
 .on-top { display: flex; align-items: center; justify-content: space-between; gap: 16px; min-height: 64px; padding: 16px 28px; }
@@ -121,7 +121,7 @@
 .on-again { position: absolute; left: 50%; bottom: 0; width: 150px; height: 180px; margin-left: -75px; border: 0; border-radius: 50%; background: none; cursor: pointer; }
 .on-again:focus-visible { outline: 2px solid var(--focus); outline-offset: 2px; }
 
-/* Leaving the tour: Parello hops, then flies into the sidebar logo while Home fades in underneath */
+/* Leaving the onboarding: Parello hops, then flies into the sidebar logo while Home fades in underneath */
 /* not .ln: the transcript marks its playing line "ln on" */
 .on:not(.ln) { z-index: 2; }
 .on-home { position: fixed; inset: 0; z-index: 1; overflow: auto; animation: on-home-in .6s cubic-bezier(.2, .8, .2, 1) .35s both; }

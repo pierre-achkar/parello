@@ -9,9 +9,9 @@ const css = readFileSync("src/styles/onboarding.css", "utf8");
 it("leaves the transcript's playing line in the page", () => {
   document.head.innerHTML = `<style>${css}</style>`;
   document.body.innerHTML = '<div class="on"></div><span class="ln on"></span>';
-  const [tour, line] = document.body.children;
+  const [onboarding, line] = document.body.children;
 
-  expect(getComputedStyle(tour).position).toBe("fixed");
+  expect(getComputedStyle(onboarding).position).toBe("fixed");
   expect(getComputedStyle(line).position).not.toBe("fixed");
   expect(getComputedStyle(line).zIndex).not.toBe("2");
 });

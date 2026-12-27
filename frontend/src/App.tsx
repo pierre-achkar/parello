@@ -26,14 +26,14 @@ import { useSpeechSetup } from "./hooks/useSpeechSetup";
 import { setParrotQuiet } from "./parrotSound";
 import { Dictionary } from "./views/Dictionary";
 import { Dictation } from "./views/Dictation";
-import { DictationSetup, Onboarding } from "./views/Onboarding";
+import { DictationSetup, SpeechSetupScreen } from "./views/Setup";
 import { Home } from "./views/Home";
 import { Meetings } from "./views/Meetings";
 import { Reader } from "./views/Reader";
 import { pickBriefTemplate } from "./views/reader/BriefTab";
 import { Snippets } from "./views/Snippets";
 import { Templates } from "./views/Templates";
-import { Tour } from "./views/Tour";
+import { Onboarding } from "./views/Onboarding";
 import { Transforms } from "./views/Transforms";
 import type { Capabilities, DictionaryEntry, DictationCapabilities, Job, MeetingAudioSource, Settings, Snippet } from "./types";
 
@@ -135,16 +135,16 @@ export default function App() {
   }, [refreshDictationCapabilities]);
   const speech = useSpeechSetup(refreshSpeechCapabilities);
   const reloadSpeech = speech.reload;
-  // The tour is for people who never finished setup. The first answer at the start decides for the whole
+  // The onboarding is for people who never finished setup. The first answer at the start decides for the whole
   // session, so that it never replaces an app in use. "leaving" is the flight into Home.
-  const [tour, setTour] = useState<"undecided" | "open" | "leaving" | "closed">("undecided");
-  if (tour === "undecided" && (dictationPreferences || dictationPreferencesError)) {
-    setTour(dictationPreferences?.setup_version === 0 ? "open" : "closed");
+  const [onboarding, setOnboarding] = useState<"undecided" | "open" | "leaving" | "closed">("undecided");
+  if (onboarding === "undecided" && (dictationPreferences || dictationPreferencesError)) {
+    setOnboarding(dictationPreferences?.setup_version === 0 ? "open" : "closed");
   }
-  if (tour === "open" && dictationPreferences?.setup_version !== 0) setTour("leaving");
-  const needsTour = tour === "open";
-  const showOnboarding = needsTour || resumeSetup;
-  const localAi = useLocalAiSetup(speech.localAi, showOnboarding);
+  if (onboarding === "open" && dictationPreferences?.setup_version !== 0) setOnboarding("leaving");
+  const needsOnboarding = onboarding === "open";
+  const inSetup = needsOnboarding || resumeSetup;
+  const localAi = useLocalAiSetup(speech.localAi, inSetup);
   // Tell the user when a background download finishes; only transitions seen in this session count.
   const wasInstalling = useRef(localAi.installing);
   const wasBusy = useRef(speech.busy);
@@ -229,7 +229,7 @@ export default function App() {
       if (resumeSetup) toast(why, true);
       else setSetupError(why);
     } finally {
-      // The later setup screen always lets the user out; the tour has its own way on.
+      // The later setup screen always lets the user out; the onboarding has its own way on.
       setResumeSetup(false);
       setupSave.current = false;
       setSavingSetup(false);
@@ -323,8 +323,8 @@ export default function App() {
 
   return (
     <>
-      {(tour === "open" || tour === "leaving") && (
-        <Tour
+      {(onboarding === "open" || onboarding === "leaving") && (
+        <Onboarding
           speech={speech}
           localAi={localAi}
           snapshot={nativeSnapshot}
@@ -339,13 +339,13 @@ export default function App() {
           onPracticeScope={nativeBridge.practiceScope}
           onFinish={() => { setView("home"); void leaveSpeechSetup(); }}
           actionError={setupError}
-          onOpenAnyway={() => { setView("home"); setTour("leaving"); }}
-          leaving={tour === "leaving"}
-          onLeft={() => setTour("closed")}
+          onOpenAnyway={() => { setView("home"); setOnboarding("leaving"); }}
+          leaving={onboarding === "leaving"}
+          onLeft={() => setOnboarding("closed")}
         />
       )}
-      {needsTour ? null : resumeSetup ? (
-        <Onboarding
+      {needsOnboarding ? null : resumeSetup ? (
+        <SpeechSetupScreen
           speech={speech}
           localAi={localAi}
           saving={savingSetup}
@@ -353,7 +353,7 @@ export default function App() {
           onFinish={() => { void leaveSpeechSetup(); }}
         />
       ) : (
-        <div className={`shell${tour === "leaving" ? " on-home" : ""}`}>
+        <div className={`shell${onboarding === "leaving" ? " on-home" : ""}`}>
           <Sidebar view={sidebarView} recording={live.active} paused={live.pausedAt !== null} onNavigate={goTo}
                    status={<BackgroundStatus download={download} onOpenDownload={() => openSettings("models")}
                                              jobs={generatingBriefs} onOpenJob={goToJob} />} />
@@ -480,7 +480,7 @@ export default function App() {
         </div>
       )}
 
-      {!showOnboarding && route.view === "dictation" && dictationSetup && (
+      {!inSetup && route.view === "dictation" && dictationSetup && (
         <DictationSetup
           capabilities={dictationCapabilities}
           snapshot={nativeSnapshot}
@@ -497,7 +497,7 @@ export default function App() {
         />
       )}
 
-      {!showOnboarding && settings && (
+      {!inSetup && settings && (
         <SettingsModal
           open={route.view === "settings"}
           initialSection={settingsSection}

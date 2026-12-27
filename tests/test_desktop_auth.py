@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+import http.client
 import json
 import os
 from pathlib import Path
@@ -9,6 +10,7 @@ import select
 import stat
 import subprocess
 import sys
+import time
 
 import pytest
 from starlette.websockets import WebSocketDisconnect
@@ -223,3 +225,23 @@ def test_selected_rewrite_preview_requires_the_desktop_launch_token(desktop_clie
 
     assert response.status_code == 401
     assert "private-selection-sentinel-73c2" not in response.text
+
+
+def test_an_idle_connection_outlives_the_pages_reload(tmp_path):
+    """Home asks every 5 s; a connection closed after 5 idle seconds would drop the request that arrives just then."""
+    repo_root = Path(__file__).resolve().parents[1]
+    env = {**os.environ, "PYTHONPATH": os.pathsep.join(
+        filter(None, (str(repo_root / "backend"), os.environ.get("PYTHONPATH")))
+    )}
+    with subprocess.Popen(
+        [sys.executable, "-m", "parello.cli.desktop", "--port", "0", "--state-root", str(tmp_path / "idle")],
+        cwd=repo_root, env=env, stdin=subprocess.PIPE, stdout=subprocess.PIPE, stderr=subprocess.PIPE, text=True,
+    ) as process:  # leaving the block closes its stdin, which ends the backend
+        ready = _read_ready_line(process, timeout=20)
+        connection = http.client.HTTPConnection("127.0.0.1", ready["port"], timeout=5)
+        for pause in (0, 5.2):
+            time.sleep(pause)
+            connection.request("GET", "/api/desktop/health", headers={"Authorization": f"Bearer {ready['token']}"})
+            assert json.load(connection.getresponse())["status"] == "ok"
+            connection.auto_open = False  # the second request must use the same connection
+        connection.close()

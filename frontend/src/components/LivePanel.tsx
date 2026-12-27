@@ -5,11 +5,13 @@
 import { useEffect, useLayoutEffect, useMemo, useRef, useState } from "react";
 import { createPortal } from "react-dom";
 
+import { nativeBridge } from "../dictation/nativeBridge";
 import { ClockIcon, CopyIcon } from "../icons";
 import { fmtDur } from "../format";
 import { elapsedSeconds, type LiveState } from "../hooks/useLiveSession";
 import type { QuietWarning } from "../hooks/useQuietStop";
 import type { LiveSegment } from "../types";
+import { Alert } from "./ui/Alert";
 
 interface Bubble {
   id: string;
@@ -192,6 +194,14 @@ export function LivePanel({ live, speakerish, onStop, onPause, onResume, variant
       <button type="button" className="list-btn is-plain" onClick={onDismissReminder}>Dismiss</button>
     </div>
   );
+  // System audio that never started is not a source; one that stopped later is.
+  const sources = Object.entries(live.sourceLabels).filter(([source]) => !live.microphoneOnly || source === "microphone");
+  const microphoneOnly = live.microphoneOnly && (
+    <Alert tone="warn" title="Only your microphone is recorded" actions={
+      <button type="button" className="fb-btn is-primary"
+              onClick={() => { void nativeBridge.openSettings("system_audio").catch(() => {}); }}>Open System Settings</button>
+    }>macOS hasn’t allowed Parello to record system audio.</Alert>
+  );
   // Always mounted, so a warning that appears is announced; in the body, so an open dialog cannot cover it.
   const quietSlot = createPortal(
     <div className="toast-slot" role="status">
@@ -233,6 +243,7 @@ export function LivePanel({ live, speakerish, onStop, onPause, onResume, variant
           </div>
           <span className="rec-live__time">{fmtDur(elapsed).padStart(5, "0")}</span>
         </div>
+        {microphoneOnly}
         {consent}
         <div className="rec-live__main">
           <div className="rec-live__text" ref={bodyRef} onScroll={onTranscriptScroll}
@@ -250,7 +261,7 @@ export function LivePanel({ live, speakerish, onStop, onPause, onResume, variant
           )}
         </div>
         <div className="rec-live__foot">
-          <span className="rec-live__source">{Object.values(live.sourceLabels).join(" + ")}</span>
+          <span className="rec-live__source">{sources.map(([, label]) => label).join(" + ")}</span>
           <div className="rec-live__note" role="status">
             {live.notice || (live.stopping ? null : catchingUp ?? (live.transcriptionReady ? null : "Starting live transcription…"))}
           </div>
@@ -263,13 +274,14 @@ export function LivePanel({ live, speakerish, onStop, onPause, onResume, variant
 
   return (
     <div className="live-panel">
+      {microphoneOnly}
       {consent}
       {quietSlot}
       <div className="lp-title">{paused ? "Paused" : "Live recording"}</div>
       <div className="lp-meta">
         <span className="clock"><ClockIcon /><b>{fmtDur(elapsed) || "0:00"}</b></span>
         <div className="level-list" aria-label="Audio source levels">
-          {Object.entries(live.sourceLabels).map(([source, label]) => (
+          {sources.map(([source, label]) => (
             <div className="source-level" key={source} aria-label={`${label} level`}>
               <span>{label === "Microphone" ? "Mic" : label}</span>
               <div className="level"><i style={{ width: `${Math.min(100, Math.round((live.levels[source] || 0) * 400))}%` }} /></div>

@@ -74,6 +74,75 @@ final class MeetingAudioCaptureTests: XCTestCase {
         XCTAssertEqual(failures.values, ["microphone: The microphone changed during recording."])
     }
 
+    @MainActor
+    func test_both_sides_without_system_audio_record_the_microphone_alone_without_echo_reduction() async throws {
+        let failures = MeetingCaptureFailureStore()
+        let capture = makeCapture(failures: failures)
+        var echoReduction: [Bool] = []
+        weak var microphone: AudioCapture?
+        capture.systemAudioAllowed = { false }
+        capture.startMicrophone = { started, _, _ in
+            echoReduction.append(started.voiceProcessingEnabled)
+            microphone = started
+        }
+        capture.startSystemAudio = { _ in throw MeetingAudioCaptureError.systemAudioUnavailable }
+
+        let running = try await capture.start(sources: ["microphone", "system"], deviceID: nil)
+
+        XCTAssertEqual(running, ["microphone"])
+        XCTAssertEqual(echoReduction, [false])
+        XCTAssertNotNil(microphone, "the microphone capture is still held")
+        await capture.stop()
+        XCTAssertTrue(failures.values.isEmpty)
+    }
+
+    @MainActor
+    func test_both_sides_with_system_audio_allowed_run_both_with_echo_reduction() async throws {
+        let capture = makeCapture()
+        var echoReduction: [Bool] = []
+        capture.systemAudioAllowed = { true }
+        capture.startMicrophone = { started, _, _ in echoReduction.append(started.voiceProcessingEnabled) }
+        capture.startSystemAudio = { _ in }
+
+        let running = try await capture.start(sources: ["microphone", "system"], deviceID: nil)
+
+        XCTAssertEqual(running, ["microphone", "system"])
+        XCTAssertEqual(echoReduction, [true])
+        await capture.cancel()
+    }
+
+    @MainActor
+    func test_system_audio_alone_that_cannot_start_still_fails() async {
+        let capture = makeCapture()
+        capture.systemAudioAllowed = { false }
+        capture.startMicrophone = { _, _, _ in XCTFail("no microphone was asked for") }
+        capture.startSystemAudio = { _ in throw MeetingAudioCaptureError.systemAudioUnavailable }
+
+        do {
+            try await capture.start(sources: ["system"], deviceID: nil)
+            XCTFail("there is nothing left to record")
+        } catch {
+            guard case MeetingAudioCaptureError.systemAudioUnavailable = error else { return XCTFail("\(error)") }
+        }
+        await capture.cancel()
+    }
+
+    @MainActor
+    private func makeCapture(failures: MeetingCaptureFailureStore = MeetingCaptureFailureStore()) -> MeetingAudioCapture {
+        MeetingAudioCapture(
+            permissionService: PermissionService(
+                microphoneStatus: { .granted },
+                accessibilityStatus: { .denied },
+                inputMonitoringStatus: { .denied },
+                microphoneRequester: { false },
+                settingsOpener: { _ in }
+            ),
+            onFrame: { _ in },
+            onMeter: { _, _ in },
+            onFailure: { source, message, _ in failures.append("\(source): \(message)") }
+        )
+    }
+
     func test_chunker_emits_bounded_frames_and_flushes_final_tail() {
         var chunker = MeetingPCMChunker(chunkSize: 4)
 

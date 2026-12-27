@@ -167,10 +167,14 @@ final class RecordingIndicatorTests: XCTestCase {
 
     func testReminderMakesTheRecordingBarTallerOnly() {
         let scene = FlowBarScene.recording(startedAt: Date())
-        XCTAssertGreaterThan(FlowBarLayout.windowSize(for: scene, edge: .bottom, reminder: true).height,
+        let reminder = RecordingIndicator.reminderLabel
+        XCTAssertGreaterThan(FlowBarLayout.windowSize(for: scene, edge: .bottom, caption: reminder).height,
                              FlowBarLayout.windowSize(for: scene, edge: .bottom).height)
-        XCTAssertEqual(FlowBarLayout.windowSize(for: .resting, edge: .bottom, reminder: true),
+        XCTAssertEqual(FlowBarLayout.windowSize(for: .resting, edge: .bottom, caption: reminder),
                        FlowBarLayout.windowSize(for: .resting, edge: .bottom))
+        XCTAssertGreaterThan(
+            FlowBarLayout.windowSize(for: scene, edge: .bottom, caption: RecordingIndicator.microphoneOnlyLabel).width,
+            FlowBarLayout.windowSize(for: scene, edge: .bottom, caption: reminder).width)
     }
 }
 
@@ -221,7 +225,7 @@ final class MeetingSuggestionSceneTests: XCTestCase {
     func testKeepIsAWorkspaceMeetingCommandAndQuietWarningGrowsTheRecordingPanel() {
         XCTAssertEqual(WorkspaceMeetingCommand(rawValue: "keep"), .keep)
         let recording = FlowBarScene.recording(startedAt: Date())
-        let plain = FlowBarLayout.windowSize(for: recording, edge: .bottom, reminder: true)
+        let plain = FlowBarLayout.windowSize(for: recording, edge: .bottom, caption: RecordingIndicator.reminderLabel)
         let quiet = FlowBarLayout.windowSize(for: recording, edge: .bottom, quiet: true)
         XCTAssertGreaterThan(quiet.height, plain.height)
     }

@@ -14,7 +14,7 @@ import { toast } from "../components/ui/Toast";
 import { CheckIcon, ChevLeft } from "../icons";
 import { nativeBridge } from "../dictation/nativeBridge";
 import { fmtDur, formatCaptureGap, isActive, jobDisplayTitle, provenanceLine } from "../format";
-import type { Job, Transcript, TranscriptLine } from "../types";
+import type { CaptureGap, Job, Transcript, TranscriptLine } from "../types";
 import { BriefTab, type MissingModel } from "./reader/BriefTab";
 import { LineSpeaker } from "./reader/LineSpeaker";
 import { MiniPlayer } from "./reader/MiniPlayer";
@@ -151,6 +151,10 @@ export function relatedVersions(jobs: Job[], selectedId: string): Job[] {
     .map((id) => byId.get(id)!)
     .sort((a, b) => a.created_at - b.created_at || a.id.localeCompare(b.id));
 }
+
+/** Both sides were asked for, but macOS did not let system audio start. */
+const systemNeverStarted = (gap: CaptureGap) =>
+  gap.source_id === "system" && gap.reason === "source_failure" && gap.timestamp_s === 0;
 
 function versionStatus(job: Job): string {
   if (job.status === "interrupted" || job.stage === "interrupted") return "Interrupted";
@@ -606,6 +610,7 @@ export function Reader({ jobId, jobs, briefTemplate, onBriefTemplate, openBrief,
 
   const active = isActive(job);
   const provenance = provenanceLine(job);
+  const gaps = job.capture?.gaps ?? [];
   const transcriptVisible = lines.length > 0;
   const versionIndex = versions.findIndex((version) => version.id === jobId);
   const versionNumber = versionIndex >= 0 ? versionIndex + 1 : 1;
@@ -633,6 +638,9 @@ export function Reader({ jobId, jobs, briefTemplate, onBriefTemplate, openBrief,
 
       {job.status === "done" && job.no_speech && (
         <div className="note" role="status">No speech was detected in this recording. The audio is saved.</div>
+      )}
+      {gaps.some(systemNeverStarted) && (
+        <div className="note" role="status">Only your microphone was recorded. macOS hadn’t allowed Parello to record system audio.</div>
       )}
       {job.speaker_labels_failed && (
         <div className="note">
@@ -748,11 +756,11 @@ export function Reader({ jobId, jobs, briefTemplate, onBriefTemplate, openBrief,
         </div>
       )}
 
-      {!!job.capture?.gaps?.length && (
+      {!gaps.every(systemNeverStarted) && (
         <div className="note err" role="alert" aria-label="Recording gaps">
           <strong>Some recording audio may be missing or overlapping:</strong>
           <ul>
-            {job.capture.gaps.map((gap, index) => (
+            {gaps.filter((gap) => !systemNeverStarted(gap)).map((gap, index) => (
               <li key={`${gap.source_id || "source"}-${index}`}>{formatCaptureGap(gap)}</li>
             ))}
           </ul>

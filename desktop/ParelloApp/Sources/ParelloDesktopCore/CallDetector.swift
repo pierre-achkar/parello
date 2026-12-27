@@ -25,6 +25,11 @@ public enum CallApps {
     public static func app(forBundleID id: String) -> String? {
         table.first { id == $0.prefix || id.hasPrefix($0.prefix + ".") || ($0.prefix.hasSuffix(".") && id.hasPrefix($0.prefix)) }?.app
     }
+
+    /// True when any of these bundle IDs belongs to a call app.
+    public static func isCall(_ ids: Set<String>) -> Bool {
+        ids.contains { app(forBundleID: $0) != nil }
+    }
 }
 
 /// Decides when the Flow Bar offers to record. Pure: the caller feeds it what it sees.

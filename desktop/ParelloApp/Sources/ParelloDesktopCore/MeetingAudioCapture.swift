@@ -143,6 +143,10 @@ public final class MeetingAudioCapture {
     private let onFrame: FrameHandler
     private let onMeter: @MainActor (String, Float) -> Void
     private let onFailure: FailureHandler
+    // Seams for tests, which must not open a microphone or make macOS ask.
+    var systemAudioAllowed: () -> Bool = { CGPreflightScreenCaptureAccess() }
+    var startMicrophone: (AudioCapture, UUID, String?) async throws -> Void = { try await $0.start(sessionID: $1, deviceID: $2) }
+    var startSystemAudio: (SystemAudioCapture) async throws -> Void = { try await $0.start() }
 
     public init(
         permissionService: PermissionService = PermissionService(),
@@ -156,15 +160,17 @@ public final class MeetingAudioCapture {
         self.onFailure = onFailure
     }
 
-    public func start(sources: [String], deviceID: String?) async throws {
+    /// Returns the sources that run: without system audio the microphone records alone.
+    @discardableResult
+    public func start(sources: [String], deviceID: String?) async throws -> [String] {
         guard !sources.isEmpty, Set(sources).isSubset(of: ["microphone", "system"]) else {
             throw MeetingAudioCaptureError.invalidSources
         }
         isStopping = false
         suppressCaptureFailures = false
-        selectedSources = sources
         captureStartedUptime = ProcessInfo.processInfo.systemUptime
         sleepStartedUptime = nil
+        var running: [String] = []
         if sources.contains("microphone") {
             if permissionService.snapshot().microphone == .notDetermined {
                 _ = await permissionService.requestMicrophone()
@@ -192,7 +198,9 @@ public final class MeetingAudioCapture {
                     )
                     try await self.onFrame(frame)
                 },
-                voiceProcessingEnabled: sources.contains("system"),
+                // Echo reduction takes the other side out of the microphone. Without system audio the
+                // microphone holds the only copy of it, so it stays off unless macOS allows system audio.
+                voiceProcessingEnabled: sources.contains("system") && systemAudioAllowed(),
                 timestampOriginHostTime: AVAudioTime.hostTime(forSeconds: captureStartedUptime),
                 onFrameTimestamp: { sequence, timestamp in timestampStore.store(sequence, timestamp) },
                 onMeter: { [weak self] level in self?.onMeter("microphone", level) },
@@ -202,9 +210,11 @@ public final class MeetingAudioCapture {
                 durationPolicy: Self.microphoneDurationPolicy
             )
             microphoneID = UUID()
-            try await capture.start(sessionID: microphoneID, deviceID: deviceID)
+            try await startMicrophone(capture, microphoneID, deviceID)
             microphoneCapture = capture
+            running.append("microphone")
         }
+        // After the microphone: macOS may show its question here, and the microphone must already be recording.
         if sources.contains("system") {
             let capture = SystemAudioCapture(
                 sessionStartUptime: captureStartedUptime,
@@ -219,15 +229,18 @@ public final class MeetingAudioCapture {
                 }
             )
             do {
-                try await capture.start()
+                try await startSystemAudio(capture)
                 systemCapture = capture
+                running.append("system")
             } catch {
-                suppressCaptureFailures = true
-                await microphoneCapture?.cancel()
-                microphoneCapture = nil
-                throw MeetingAudioCaptureError.systemAudioUnavailable
+                // With a microphone the recording goes on without system audio.
+                if microphoneCapture == nil {
+                    suppressCaptureFailures = true
+                    throw MeetingAudioCaptureError.systemAudioUnavailable
+                }
             }
         }
+        selectedSources = running
         sleepObserver = NSWorkspace.shared.notificationCenter.addObserver(
             forName: NSWorkspace.willSleepNotification, object: nil, queue: .main
         ) { [weak self] _ in
@@ -238,6 +251,7 @@ public final class MeetingAudioCapture {
         ) { [weak self] _ in
             Task { @MainActor [weak self] in await self?.stopAfterSystemWake() }
         }
+        return running
     }
 
     public func stop() async {
@@ -351,7 +365,7 @@ private final class MeetingAudioTimestampStore: @unchecked Sendable {
     }
 }
 
-private final class SystemAudioCapture: NSObject, SCStreamOutput, SCStreamDelegate, @unchecked Sendable {
+final class SystemAudioCapture: NSObject, SCStreamOutput, SCStreamDelegate, @unchecked Sendable {
     typealias FrameHandler = @Sendable (MeetingAudioFrame) async -> Void
     typealias FailureHandler = @Sendable (String) async -> Void
 

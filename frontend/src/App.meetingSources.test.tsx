@@ -15,7 +15,7 @@ vi.mock("./hooks/useLiveSession", async (original) => ({
 }));
 
 /** Opens the app with these saved settings and presses the Flow Bar's record button. */
-async function recordFromFlowBar(saved: object) {
+async function recordFromFlowBar(saved: object, action = "start") {
   const answers: Record<string, unknown> = {
     "/api/settings": { mode: "transcribe", language: "auto", ...saved },
     "/api/capabilities": {
@@ -34,7 +34,7 @@ async function recordFromFlowBar(saved: object) {
   render(<App />);
   await waitFor(() => expect(calls).toEqual(expect.arrayContaining(["/api/settings", "/api/capabilities"])));
   await act(() => new Promise((resolve) => setTimeout(resolve, 50)));
-  act(() => { window.dispatchEvent(new CustomEvent("parello:meeting-command", { detail: { action: "start" } })); });
+  act(() => { window.dispatchEvent(new CustomEvent("parello:meeting-command", { detail: { action } })); });
 }
 
 afterEach(() => {
@@ -51,4 +51,9 @@ it("records what was last chosen on Transcribe from the Flow Bar", async () => {
 it("records the microphone from the Flow Bar when nothing was chosen", async () => {
   await recordFromFlowBar({});
   expect(start).toHaveBeenCalledWith(expect.objectContaining({ sources: ["microphone"] }));
+});
+
+it("records both sides when the Flow Bar asks about a meeting, whatever is saved", async () => {
+  await recordFromFlowBar({ meeting_sources: ["microphone"] }, "start-both");
+  expect(start).toHaveBeenCalledWith(expect.objectContaining({ sources: ["microphone", "system"] }));
 });

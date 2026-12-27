@@ -40,6 +40,8 @@ export interface LiveState {
   pausedAt: number | null;
   modelTag: string;
   notice: string | null;
+  /** Both sides were asked for, but macOS did not let system audio start. */
+  microphoneOnly?: boolean;
 }
 
 const IDLE: LiveState = {
@@ -142,7 +144,7 @@ export function useLiveSession(onJob: (job: Job) => void, onInterrupted?: () => 
     let serverCaptureReady = false;
     let captureStopped = false;
     let captureStartedAt = 0;
-    let nativeStartPromise: Promise<{ started: boolean }> | null = null;
+    let nativeStartPromise: ReturnType<typeof nativeBridge.startMeetingCapture> | null = null;
     let reconnectStartedAt = 0;
     let reconnectAttempts = 0;
     let reconnecting = false;
@@ -459,8 +461,13 @@ export function useLiveSession(onJob: (job: Job) => void, onInterrupted?: () => 
               nativeStartPromise = nativeBridge.startMeetingCapture(activeCaptureSources, options.deviceID);
             }
             if (nativeCaptureActive.current) flush();
-            else void nativeStartPromise.then(() => {
+            else void nativeStartPromise.then(({ sources }) => {
               nativeCaptureActive.current = true;
+              if (sources && activeCaptureSources.includes("system") && !sources.includes("system")) {
+                queueSourceFailure("system", "macOS hasn’t allowed it.", 0);
+                // The lasting message on the panel replaces the passing notice.
+                setState((s) => ({ ...s, microphoneOnly: true, notice: null }));
+              }
               flush();
             }).catch((error: unknown) => {
               const message = `Could not start meeting audio capture: ${(error as Error).message}. Check the selected microphone and macOS microphone permission, then try again.`;

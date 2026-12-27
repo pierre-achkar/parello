@@ -307,7 +307,8 @@ export default function App() {
     suggestion: settings?.meeting_suggestion !== false,
     startBlockedReason: liveRecordingBlockReason(caps, settings),
     // The Flow Bar starts the same recording as the Record button, with the sources chosen on Transcribe.
-    onStart: () => recordMeeting(settings?.meeting_sources ?? ["microphone"]),
+    // Its "Record this meeting?" records both sides.
+    onStart: (both) => recordMeeting(both ? ["microphone", "system"] : settings?.meeting_sources ?? ["microphone"]),
     onStop: stop,
     onShowLive: () => goTo("meetings"),
   });

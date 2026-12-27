@@ -1,6 +1,7 @@
 import { cleanup, fireEvent, render, screen, within } from "@testing-library/react";
 import { afterEach, expect, it, vi } from "vitest";
 
+import { nativeBridge } from "../dictation/nativeBridge";
 import type { LiveSegment } from "../types";
 import type { LiveState } from "../hooks/useLiveSession";
 import { LivePanel, toBubbles } from "./LivePanel";
@@ -191,4 +192,24 @@ it("asks whether the meeting is over when it only warns, and shows nothing other
   expect(document.querySelector(".toast")?.textContent).toContain("No speech for 2 minutes. Is the meeting over?");
   rerender(<LivePanel {...props} quiet={null} />);
   expect(document.querySelector(".toast")).toBeNull();
+});
+
+it.each(["page", "floating"] as const)("says that only the microphone is recorded (%s)", (variant) => {
+  const open = vi.spyOn(nativeBridge, "openSettings").mockRejectedValue(new Error("no"));
+  const title = "Only your microphone is recorded";
+  const { rerender } = render(<LivePanel live={liveState([])} variant={variant} {...actions} />);
+  expect(screen.queryByText(title)).toBeNull();
+  rerender(<LivePanel live={{ ...liveState([]), microphoneOnly: true }} variant={variant} {...actions} />);
+  expect(screen.getByText(title)).toBeTruthy();
+  expect(screen.getByText("macOS hasn’t allowed Parello to record system audio.")).toBeTruthy();
+  fireEvent.click(screen.getByRole("button", { name: "Open System Settings" }));
+  expect(open).toHaveBeenCalledWith("system_audio");
+});
+
+it.each(["page", "floating"] as const)("names only the microphone when system audio never started (%s)", (variant) => {
+  const sourceLabels = { microphone: "Microphone", system: "System audio (stopped)" };
+  const { rerender } = render(<LivePanel live={{ ...liveState([]), sourceLabels }} variant={variant} {...actions} />);
+  expect(screen.getByText(/System audio \(stopped\)/)).toBeTruthy();
+  rerender(<LivePanel live={{ ...liveState([]), sourceLabels, microphoneOnly: true }} variant={variant} {...actions} />);
+  expect(screen.queryByText(/System audio \(stopped\)/)).toBeNull();
 });

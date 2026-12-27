@@ -99,3 +99,17 @@ it("keeps the recording running when an app shell refuses the report", async () 
   await act(async () => { await Promise.resolve(); });
   expect(onStop).not.toHaveBeenCalled();
 });
+
+it("records both sides for the Flow Bar's meeting question, with the same guards", () => {
+  const { onStart } = mount(IDLE);
+  command("start-both");
+  command("start");
+  expect(onStart.mock.calls).toEqual([[true], [false]]);
+  cleanup();
+
+  const blocked = mount(IDLE, "Live model is not ready.");
+  report.mockClear();
+  command("start-both");
+  expect(blocked.onStart).not.toHaveBeenCalled();
+  expect(report).toHaveBeenCalledWith({ state: "error", message: "Live model is not ready." });
+});

@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { fmtHours, latestPerRecording, recency } from "./format";
+import { fmtHours, formatCaptureGap, latestPerRecording, recency } from "./format";
 import type { Job } from "./types";
 
 const job = (id: string, created_at: number, status: Job["status"], retry_of: string | null = null) =>
@@ -31,4 +31,10 @@ it("groups by calendar day, not by 24 hours", () => {
   expect(recency(new Date(2026, 11, 20, 23, 55).getTime(), now)).toBe("yesterday");
   expect(recency(new Date(2026, 11, 19, 23, 59).getTime(), now)).toBe("older");
   expect(recency(Number.NaN, now)).toBe("older");
+});
+
+it("says that a source which never started was not recorded", () => {
+  const gap = { source_id: "system", reason: "source_failure", message: "macOS hasn’t allowed it." };
+  expect(formatCaptureGap({ ...gap, timestamp_s: 0 })).toBe("System audio: not recorded — macOS hasn’t allowed it.");
+  expect(formatCaptureGap({ ...gap, timestamp_s: 75 })).toContain("System audio: stopped at ");
 });

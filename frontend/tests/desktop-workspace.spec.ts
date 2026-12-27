@@ -972,6 +972,39 @@ test("native meeting setup exposes microphone and system audio as independent ch
   await expect(page.getByText(/macOS may ask for audio-capture permission/i)).toBeVisible();
 });
 
+test("Transcribe offers to record both sides while a call runs", async ({ page }) => {
+  await installFixtures(page, 1, { liveAvailable: true, liveCached: true });
+  await page.addInitScript(() => {
+    Object.defineProperty(window, "webkit", { configurable: true, value: { messageHandlers: { parello: {
+      postMessage: async ({ type }: { type: string }) => ({
+        ok: true,
+        value: type === "call.check" ? { active: true } : {
+          permissions: { microphone: "granted", accessibility: "granted", input_monitoring: "not_required" },
+          shortcuts: { key: "fn", label: "fn", running: true, error: null },
+          audio_devices: [],
+          selected_audio_device_id: null,
+        },
+      }),
+    } } } });
+  });
+
+  await page.goto("/?view=transcribe");
+  const source = page.getByRole("combobox", { name: "Audio source" });
+  const card = page.getByRole("region", { name: "Live Recording" });
+  const offer = card.locator(".tnew__call");
+  for (const size of [null, { width: 760, height: 700 }]) {
+    if (size) await page.setViewportSize(size);
+    await expect(offer.getByRole("button", { name: "Record both" })).toBeVisible();
+    const [box, select, outer] = await Promise.all([offer, source, card].map(async (part) => (await part.boundingBox())!));
+    expect(box.y).toBeGreaterThanOrEqual(select.y + select.height);
+    expect(box.x).toBeGreaterThanOrEqual(outer.x);
+    expect(box.x + box.width).toBeLessThanOrEqual(outer.x + outer.width);
+    expect(box.y + box.height).toBeLessThanOrEqual(outer.y + outer.height);
+  }
+  await source.selectOption("both");
+  await expect(offer).toHaveCount(0);
+});
+
 test("Record from keeps the choice when the page is loaded again", async ({ page }) => {
   await installFixtures(page, 1, { liveAvailable: true, liveCached: true });
   // What the server keeps: a partial save is merged in, and the next page load reads it back.

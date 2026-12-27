@@ -1,7 +1,9 @@
 import { useEffect, useRef, useState, type DragEvent, type ReactNode } from "react";
 
 import { api } from "../api";
+import { hasNativeBridge, nativeBridge } from "../dictation/nativeBridge";
 import { blockedReason, isActive } from "../format";
+import { useRecheck } from "../hooks/useRecheck";
 import { LanguageSelect } from "./LanguageSelect";
 import { Alert } from "./ui/Alert";
 import type { Capabilities, Job, MeetingAudioSource, Settings } from "../types";
@@ -63,6 +65,14 @@ export function MeetingActions({
   const captureSources = SOURCE_OPTIONS[source];
   const rejected = badFiles;
   const micBlocked = microphoneDenied && captureSources.includes("microphone");
+  const [onCall, setOnCall] = useState(false);
+  // Only ask the Mac app while the offer to record both sides could be shown.
+  const mayOfferBoth = !recording && !!settings && settings.meeting_suggestion !== false && source !== "both"
+    && !microphoneDenied && liveAvailable && !liveBlocked;
+  const askForCalls = mayOfferBoth && hasNativeBridge();
+  const checkForCall = async () => setOnCall((await nativeBridge.callIsRunning()).active === true);
+  useEffect(() => { if (askForCalls) void checkForCall().catch(() => {}); }, [askForCalls]); // eslint-disable-line react-hooks/exhaustive-deps
+  useRecheck(askForCalls, checkForCall);
 
   const recent = settings?.recent_languages ?? [];
   const languages = (caps?.languages ?? []).filter((language) => language.code !== "auto");
@@ -183,15 +193,26 @@ export function MeetingActions({
               </button>
             </div>
           )}
-          <label className="tr-option tnew__source">
-            <span>Record from</span>
-            <select aria-label="Audio source" value={source}
-                    onChange={(event) => void chooseSource(event.currentTarget.value)}>
-              <option value="microphone">Microphone</option>
-              <option value="system">System audio</option>
-              <option value="both">Microphone + system</option>
-            </select>
-          </label>
+          {/* One cell of the card's row grid, for the choice and the offer below it. */}
+          <div className="tnew__source">
+            <label className="tr-option">
+              <span>Record from</span>
+              <select aria-label="Audio source" value={source}
+                      onChange={(event) => void chooseSource(event.currentTarget.value)}>
+                <option value="microphone">Microphone</option>
+                <option value="system">System audio</option>
+                <option value="both">Microphone + system</option>
+              </select>
+            </label>
+            {mayOfferBoth && onCall && (
+              <div className="tnew__call">
+                <svg aria-hidden="true" width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round"><path d="M22 16.9v3a2 2 0 0 1-2.2 2A19.8 19.8 0 0 1 2.1 4.2 2 2 0 0 1 4.1 2h3a2 2 0 0 1 2 1.7c.1 1 .4 1.9.7 2.8a2 2 0 0 1-.5 2.1L8 9.9a16 16 0 0 0 6 6l1.3-1.3a2 2 0 0 1 2.1-.4c.9.3 1.8.5 2.8.6a2 2 0 0 1 1.8 2.1z" /></svg>
+                <span>Looks like you’re on a call. Record&nbsp;both&nbsp;sides?</span>
+                <button type="button" className="fb-btn" disabled={uploading || savingLanguage}
+                        onClick={() => onRecord(SOURCE_OPTIONS.both)}>Record both</button>
+              </div>
+            )}
+          </div>
         </section>
 
         <section className="tnew__card" aria-labelledby="tnew-file">

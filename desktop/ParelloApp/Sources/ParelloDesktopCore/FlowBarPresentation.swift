@@ -58,6 +58,7 @@ public enum RecordingIndicator {
     public static let reminderLabel = "Let participants know"
     public static let suggestionText = "Meeting detected. Record this meeting?"
     public static let reminderText = "Tell participants you're recording."
+    public static let microphoneOnlyLabel = "Only your microphone is recorded"
 
     /// The menu bar item exists only while a meeting records and the user kept the indicator on.
     public static func showsStatusItem(meeting: MeetingBarState, enabled: Bool) -> Bool {
@@ -103,6 +104,7 @@ public struct MeetingQuietWarning: Equatable, Sendable {
 /// Commands the Flow Bar sends to the workspace, which runs the same code path as its own buttons.
 public enum WorkspaceMeetingCommand: String, CaseIterable, Sendable {
     case start
+    case startBoth = "start-both"
     case stop
     case showLive = "show-live"
     case keep
@@ -215,11 +217,15 @@ public enum FlowBarLayout {
         edge.isVertical ? CGSize(width: 68, height: 118) : CGSize(width: 122, height: 54)
     }
 
-    public static func windowSize(for scene: FlowBarScene, edge: FlowBarEdge, reminder: Bool = false, quiet: Bool = false) -> CGSize {
-        // The quiet warning is a tip with a button, taller than the reminder.
+    public static func windowSize(for scene: FlowBarScene, edge: FlowBarEdge, caption: String? = nil, quiet: Bool = false) -> CGSize {
+        // The quiet warning is a tip with a button, taller than the caption.
         if quiet, case .recording = scene { return edge.isVertical ? CGSize(width: 350, height: 120) : CGSize(width: 290, height: 106) }
-        // The reminder is a tip beside or above the recording pill.
-        if reminder, case .recording = scene { return edge.isVertical ? CGSize(width: 250, height: 120) : CGSize(width: 200, height: 96) }
+        // The caption is a tip beside or above the recording pill.
+        if let caption, case .recording = scene {
+            // Above or below the pill the microphone text needs more width to stay on one line.
+            let width: CGFloat = caption == RecordingIndicator.microphoneOnlyLabel ? 270 : 200
+            return edge.isVertical ? CGSize(width: 250, height: 120) : CGSize(width: width, height: 96)
+        }
         let size: CGSize
         if edge.isVertical {
             switch scene {

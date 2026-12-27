@@ -56,7 +56,7 @@ public struct WorkspaceOriginPolicy: Equatable, Sendable {
         ["snapshot", "permissions.request", "settings.open", "appearance.update",
          "shortcuts.update", "shortcuts.retry", "audio-device.update", "practice.scope", "practice.arm", "practice.disarm",
          "meeting.capture.start", "meeting.capture.stop", "meeting.capture.cancel",
-          "meeting.state", "flowbar.position.update", "file.reveal", "folder.reveal", "output-folder.choose", "update.check", "update.auto", "notify.ready"].contains(action)
+          "meeting.state", "call.check", "flowbar.position.update", "file.reveal", "folder.reveal", "output-folder.choose", "update.check", "update.auto", "notify.ready"].contains(action)
     }
 
     public func allowsFileRevealRequest(jobID: String, fileName: String) -> Bool {

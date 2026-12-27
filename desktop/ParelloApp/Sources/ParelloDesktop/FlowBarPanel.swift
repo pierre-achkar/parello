@@ -11,7 +11,7 @@ final class FlowBarPanel {
     private var meetingState: MeetingBarState = .idle
     private var rewriteState: SelectedRewriteState = .idle
     private var audioLevel: Float = 0
-    private var announcedReminder = false
+    private var announcedCaption: String?
     private var announcedSuggestion = false
     private var announcedQuiet = false
     private var isHovered = false
@@ -76,13 +76,14 @@ final class FlowBarPanel {
 
     func renderMeeting(_ meetingState: MeetingBarState) {
         self.meetingState = meetingState
-        if showsReminder, !announcedReminder {
-            announcedReminder = true
+        if let caption = shownCaption, caption != announcedCaption {
+            announcedCaption = caption
+            let spoken = caption == RecordingIndicator.reminderLabel ? RecordingIndicator.reminderText : caption
             NSAccessibility.post(element: NSApp as Any, notification: .announcementRequested,
-                                 userInfo: [.announcement: RecordingIndicator.reminderText,
+                                 userInfo: [.announcement: spoken,
                                             .priority: NSAccessibilityPriorityLevel.medium.rawValue])
-        } else if !controller.meetingReminderVisible {
-            announcedReminder = false
+        } else if controller.meetingCaption == nil {
+            announcedCaption = nil
         }
         if let quiet = controller.meetingQuiet, !announcedQuiet {
             announcedQuiet = true
@@ -140,7 +141,7 @@ final class FlowBarPanel {
             edge: displayedEdge,
             rewriteState: rewriteState,
             audioLevel: audioLevel,
-            recordingReminder: showsReminder,
+            recordingCaption: shownCaption,
             recordingQuiet: showsQuiet ? controller.meetingQuiet : nil,
             recordingPaused: controller.meetingPaused,
             actions: actions()
@@ -149,7 +150,7 @@ final class FlowBarPanel {
 
     private var showsQuiet: Bool { controller.meetingQuiet != nil && !isDragging }
 
-    private var showsReminder: Bool { controller.meetingReminderVisible && !isDragging }
+    private var shownCaption: String? { isDragging ? nil : controller.meetingCaption }
 
     private func renderFrame(initial: Bool, animate: Bool = false) {
         let scene = scene
@@ -177,7 +178,7 @@ final class FlowBarPanel {
     private func panelSize(scene: FlowBarScene, visible: NSSize) -> NSSize {
         let proposed: NSSize
         switch rewriteState {
-        case .idle: proposed = FlowBarLayout.windowSize(for: scene, edge: placement.edge, reminder: showsReminder, quiet: showsQuiet)
+        case .idle: proposed = FlowBarLayout.windowSize(for: scene, edge: placement.edge, caption: shownCaption, quiet: showsQuiet)
         case .reading, .generating, .replacing: proposed = NSSize(width: 430, height: 94)
         case .review: proposed = NSSize(width: 600, height: 430)
         case .error: proposed = NSSize(width: 500, height: 170)
@@ -317,7 +318,7 @@ final class FlowBarPanel {
         case .openAccessibilitySettings: controller.openAccessibilitySettings()
         case .copyText: controller.copyLast()
         case .retryDictation: controller.retryFromFlowBar()
-        case .retryMeeting: controller.startMeetingFromFlowBar()
+        case .retryMeeting: controller.retryMeetingFromFlowBar()
         case .openParello:
             controller.dismissMeetingError()
             controller.openWorkspace()

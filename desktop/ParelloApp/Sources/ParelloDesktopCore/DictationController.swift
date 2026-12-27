@@ -18,9 +18,9 @@ public final class DictationController {
     public private(set) var recordingIndicatorEnabled = true {
         didSet { if oldValue != recordingIndicatorEnabled { onMeetingStateChange?(meetingState) } }
     }
-    /// True for a few seconds after a recording starts when the reminder switch is on.
-    public private(set) var meetingReminderVisible = false {
-        didSet { if oldValue != meetingReminderVisible { onMeetingStateChange?(meetingState) } }
+    /// The caption over the recording, for a few seconds: the participant reminder or "only your microphone".
+    public private(set) var meetingCaption: String? {
+        didSet { if oldValue != meetingCaption { onMeetingStateChange?(meetingState) } }
     }
     /// The workspace's no-speech warning while a meeting records.
     public private(set) var meetingQuiet: MeetingQuietWarning? {
@@ -30,7 +30,9 @@ public final class DictationController {
     public private(set) var meetingPaused = false {
         didSet { if oldValue != meetingPaused { onMeetingStateChange?(meetingState) } }
     }
-    private var meetingReminderTask: Task<Void, Never>?
+    private var meetingCaptionTask: Task<Void, Never>?
+    /// What the last Flow Bar start asked for, so that Retry asks for the same.
+    private var meetingStartCommand = WorkspaceMeetingCommand.start
     /// Saved setting: suggest recording when a call starts. On until the workspace says otherwise.
     public private(set) var meetingSuggestionEnabled = true
     /// The call app the Flow Bar currently offers to record, if any.
@@ -41,6 +43,8 @@ public final class DictationController {
     private let callDetector = CallDetector()
     private var lastInputBundleIDs: Set<String> = []
     private var suggestionTimeout: Task<Void, Never>?
+    /// True while a call app uses the microphone.
+    public var callIsRunning: Bool { CallApps.isCall(lastInputBundleIDs) }
     /// Sends a command to the workspace page; returns false when no workspace page can receive it.
     public var onMeetingCommand: ((WorkspaceMeetingCommand) -> Bool)?
     /// Moves the Flow Bar to an edge of the display it is on (Settings › General).
@@ -227,6 +231,7 @@ public final class DictationController {
         case "accessibility": permissionService.openAccessibilitySettings()
         case "input_monitoring": permissionService.openInputMonitoringSettings()
         case "keyboard": permissionService.openKeyboardSettings()
+        case "system_audio": permissionService.openSystemAudioSettings()
         default: throw NativeWorkspaceActionError.unsupportedSection
         }
     }
@@ -329,24 +334,26 @@ public final class DictationController {
         applySuggestion(meetingSuggestion.dismiss())
     }
 
-    /// Record on the suggestion: the same Flow Bar start as the Record button, so the participant reminder still applies.
+    /// Record on the suggestion: a Flow Bar start of both sides, whatever "Record from" says.
+    /// The participant reminder still applies.
     public func acceptMeetingSuggestion() {
         dismissMeetingSuggestion()
-        startMeetingFromFlowBar()
+        startMeetingFromFlowBar(.startBoth)
     }
 
     /// Asks the workspace to start a meeting exactly as its own Record button does.
-    public func startMeetingFromFlowBar() {
+    public func startMeetingFromFlowBar(_ command: WorkspaceMeetingCommand = .start) {
         switch meetingState {
         case .idle, .failed: break
         default: return
         }
+        meetingStartCommand = command
         guard endpoint != nil else {
             meetingState = .failed("Parello is still starting. Try again in a moment.", retryable: true)
             return
         }
         meetingState = .starting
-        guard onMeetingCommand?(.start) == true else {
+        guard onMeetingCommand?(command) == true else {
             meetingState = .failed("Parello is not ready to record yet. Try again in a moment.", retryable: true)
             return
         }
@@ -356,6 +363,10 @@ public final class DictationController {
             guard !Task.isCancelled, let self, self.meetingState == .starting else { return }
             self.meetingState = .failed("Parello did not start the recording. Open Parello and try again.", retryable: false)
         }
+    }
+
+    public func retryMeetingFromFlowBar() {
+        startMeetingFromFlowBar(meetingStartCommand)
     }
 
     /// Stops through the workspace's own Stop path, then opens Parello where the recording is refined.
@@ -407,21 +418,26 @@ public final class DictationController {
         meetingState = next
         evaluateMeetingSuggestion()
         if case .recording = next {
-            if !wasRecording, reminder != false { showMeetingReminder() }
+            if !wasRecording, reminder != false { showCaption(RecordingIndicator.reminderLabel) }
         } else {
-            meetingReminderTask?.cancel()
-            meetingReminderVisible = false
+            meetingCaptionTask?.cancel()
+            meetingCaption = nil
         }
     }
 
+    /// System audio did not start, so the recording has one side only.
+    public func showMicrophoneOnlyCaption() {
+        showCaption(RecordingIndicator.microphoneOnlyLabel)
+    }
+
     /// A short, non-blocking caption; recording never waits for it.
-    private func showMeetingReminder() {
-        meetingReminderVisible = true
-        meetingReminderTask?.cancel()
-        meetingReminderTask = Task { [weak self] in
+    private func showCaption(_ text: String) {
+        meetingCaption = text
+        meetingCaptionTask?.cancel()
+        meetingCaptionTask = Task { [weak self] in
             try? await Task.sleep(nanoseconds: 8_000_000_000)
             guard !Task.isCancelled else { return }
-            self?.meetingReminderVisible = false
+            self?.meetingCaption = nil
         }
     }
 

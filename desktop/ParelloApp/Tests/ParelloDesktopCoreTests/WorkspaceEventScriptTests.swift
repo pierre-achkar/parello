@@ -50,6 +50,7 @@ final class WorkspaceEventScriptTests: XCTestCase {
         let scripts = WorkspaceMeetingCommand.allCases.map(WorkspaceEventScript.meetingCommandDispatch)
         XCTAssertEqual(scripts, [
             "window.dispatchEvent(new CustomEvent('parello:meeting-command', { detail: { action: 'start' } }));",
+            "window.dispatchEvent(new CustomEvent('parello:meeting-command', { detail: { action: 'start-both' } }));",
             "window.dispatchEvent(new CustomEvent('parello:meeting-command', { detail: { action: 'stop' } }));",
             "window.dispatchEvent(new CustomEvent('parello:meeting-command', { detail: { action: 'show-live' } }));",
             "window.dispatchEvent(new CustomEvent('parello:meeting-command', { detail: { action: 'keep' } }));",

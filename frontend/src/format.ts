@@ -66,6 +66,8 @@ export function formatCaptureGap(gap: CaptureGap, sourceLabel?: string): string 
   }
   if (gap.reason === "source_failure") {
     const detail = gap.message ? ` — ${gap.message}` : "";
+    // Time 0: it never started.
+    if (gap.timestamp_s === 0) return `${source}: not recorded${detail}`;
     return `${source}: stopped${gap.timestamp_s === undefined ? "" : ` at ${fmtDur(gap.timestamp_s)}`}${detail}`;
   }
   if (gap.reason === "storage_limit") {

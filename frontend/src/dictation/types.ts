@@ -169,7 +169,7 @@ export type AutoUpdateState = { configured: boolean; enabled: boolean };
 export type NativeBridgeAction =
   | { type: "snapshot" }
   | { type: "permissions.request"; permission: "microphone" | "input_monitoring" }
-  | { type: "settings.open"; section: "microphone" | "accessibility" | "input_monitoring" | "keyboard" }
+  | { type: "settings.open"; section: "microphone" | "accessibility" | "input_monitoring" | "keyboard" | "system_audio" }
   | { type: "shortcuts.update"; key: string }
   | { type: "shortcuts.retry" }
   | { type: "notify.ready"; what: "local-ai" | "speech" }
@@ -186,7 +186,8 @@ export type NativeBridgeAction =
   | { type: "practice.scope"; active: boolean }
   | { type: "meeting.capture.start"; sources: Array<"microphone" | "system">; deviceID: string | null }
   | { type: "meeting.capture.stop" }
-  | { type: "meeting.capture.cancel" };
+  | { type: "meeting.capture.cancel" }
+  | { type: "call.check" };
 
 // Dictation commands/events use the authenticated native URLSession transport.
 // PCM stays a binary URLSession frame and never enters the WKWebView message bridge.

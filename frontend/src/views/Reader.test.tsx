@@ -2167,3 +2167,23 @@ it("greys out Polish while the model is missing", async () => {
   fireEvent.click(button);
   expect(api.polishTranscript).not.toHaveBeenCalled();
 });
+
+it("says calmly that only the microphone was recorded, apart from real gaps", async () => {
+  const neverStarted = { source_id: "system", reason: "source_failure", timestamp_s: 0, message: "macOS hasn’t allowed it." };
+  const missing = { source_id: "microphone", reason: "timestamp_gap", from_timestamp_s: 61, to_timestamp_s: 62 };
+  const open = (gaps: object[]) => {
+    const job = makeReaderJob({ capture: { gaps } as Job["capture"] });
+    vi.mocked(api.getJob).mockResolvedValue(job);
+    vi.mocked(api.transcript).mockResolvedValue({ kind: "plain", speakers: [], lines: [] });
+    render(<Reader jobId={job.id} jobs={[job]} onBack={vi.fn()} onRefresh={vi.fn()} />);
+  };
+  open([neverStarted]);
+  expect((await screen.findByText(/^Only your microphone was recorded\./)).getAttribute("role")).toBe("status");
+  expect(screen.queryByRole("alert", { name: "Recording gaps" })).toBeNull();
+  cleanup();
+
+  open([neverStarted, missing]);
+  const gaps = await screen.findByRole("alert", { name: "Recording gaps" });
+  expect(within(gaps).getAllByRole("listitem").map((item) => item.textContent)).toEqual([expect.stringContaining("Microphone: missing audio")]);
+  expect(screen.getByText(/^Only your microphone was recorded\./)).toBeTruthy();
+});

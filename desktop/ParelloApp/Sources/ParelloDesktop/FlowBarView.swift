@@ -32,7 +32,7 @@ struct FlowBarView: View {
     let edge: FlowBarEdge
     let rewriteState: SelectedRewriteState
     let audioLevel: Float
-    var recordingReminder = false
+    var recordingCaption: String?
     var recordingQuiet: MeetingQuietWarning?
     var recordingPaused = false
     let actions: FlowBarActions
@@ -127,7 +127,7 @@ struct FlowBarView: View {
     private var tipText: String? {
         switch scene {
         case .controls: return hoveredTip
-        case .recording: return recordingReminder ? RecordingIndicator.reminderLabel : nil
+        case .recording: return recordingCaption
         case .suggestion: return vertical ? RecordingIndicator.suggestionLabel : nil
         case .error(let message, _): return vertical ? message : nil
         case .inserted(let label, let warning?, _): return vertical ? "\(label). \(warning)" : nil
@@ -152,7 +152,7 @@ struct FlowBarView: View {
         } else if let tipText {
             HStack(spacing: 6) {
                 if case .recording = scene {
-                    Image(systemName: "person.2")
+                    Image(systemName: tipText == RecordingIndicator.microphoneOnlyLabel ? "mic" : "person.2")
                         .font(.system(size: 11, weight: .semibold))
                         .foregroundStyle(FlowBarPalette.accent)
                         .accessibilityHidden(true)

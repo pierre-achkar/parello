@@ -26,7 +26,8 @@ export function useDictationHistory() {
   const generation = useRef(0);
   const loadingMoreRef = useRef(false);
   const itemsRef = useRef<DictationHistoryItem[]>([]);
-  const lastQuery = useRef<string | null>(null);
+  /** The query whose answer is on screen. Reloading it keeps that answer, an empty list too, until the new one is there. */
+  const shownQuery = useRef<string | null>(null);
   const [serverTotal, setServerTotal] = useState<number | null>(null);
   /** Counts local changes, so a refresh asked for before one cannot undo it. */
   const edits = useRef(0);
@@ -44,26 +45,27 @@ export function useDictationHistory() {
   useEffect(() => {
     let current = true;
     const activeGeneration = ++generation.current;
-    const keepVisibleResults = lastQuery.current === query && itemsRef.current.length > 0;
-    lastQuery.current = query;
-    if (!keepVisibleResults) setLoading(true);
-    setError(null);
-    if (!keepVisibleResults) {
+    const reloading = shownQuery.current === query;
+    if (!reloading) {
+      shownQuery.current = null;
       itemsRef.current = [];
+      setLoading(true);
       setItems([]);
       setNextCursor(null);
     }
+    setError(null);
 
     const editsBefore = edits.current;
     api.listDictationHistory({ query, limit: FIRST_PAGE_SIZE })
       .then((page: DictationHistoryPage) => {
         if (!current || generation.current !== activeGeneration) return;
-        if (keepVisibleResults && edits.current !== editsBefore) return;
+        if (reloading && edits.current !== editsBefore) return;
+        shownQuery.current = query;
         // ponytail: a refresh reads page one only (25 rows); rows loaded below it are not re-read until a new search or remount.
         const last = page.items.at(-1);
         const ids = new Set(page.items.map((item) => item.id));
         // Keep them only if the page still reaches them: else rows in between would never be listed.
-        const older = keepVisibleResults && page.next_cursor && last && itemsRef.current.some((item) => ids.has(item.id))
+        const older = reloading && page.next_cursor && last && itemsRef.current.some((item) => ids.has(item.id))
           ? itemsRef.current.filter((item) => !ids.has(item.id) && (item.created_at < last.created_at
             || (item.created_at === last.created_at && item.session_id < last.session_id)))
           : [];

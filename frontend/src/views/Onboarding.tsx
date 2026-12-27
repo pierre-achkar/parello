@@ -21,7 +21,7 @@ export interface OnboardingProps extends Pick<DictationSetupProps, "snapshot" | 
   name: string;
   onSaveName: (name: string) => Promise<void>;
   /** Saves setup. The caller answers with `leaving` when it worked and `actionError` when it did not. */
-  onFinish: () => void;
+  onFinish: (tour: boolean) => void;
   actionError?: string;
   /** The way into the app when setup cannot be saved. */
   onOpenAnyway?: () => void;
@@ -277,10 +277,10 @@ export function Onboarding({
   // Step 6: finish once, but allow another try after an error
   const finishing = useRef(false);
   useEffect(() => { if (actionError) finishing.current = false; }, [actionError]);
-  function finish() {
+  function finish(tour: boolean) {
     if (finishing.current) return;
     finishing.current = true;
-    onFinish();
+    onFinish(tour);
   }
   const [jump, setJump] = useState(0);
   const flyer = useRef<HTMLDivElement>(null);
@@ -480,18 +480,18 @@ export function Onboarding({
         <button className="on-again" type="button" onClick={() => setJump((n) => n + 1)} aria-label="Make Parello jump again" />
       </div>
       {title(shownName ? `You're all set, ${shownName}!` : "You're all set!")}
-      <p className="on-p">{dictationReady ? `Hold ${shortcut} in any app to dictate, or start a recording from Transcribe. I'll be listening, and only for you.`
-        : speech.ready ? "Start a recording from Transcribe. When you want to dictate, finish the setup on the Dictation screen."
-          : downloading ? "My speech model is still downloading. Home shows you how far it is."
-            : "I still need my speech model. You can finish speech setup on Home."}</p>
+      <p className="on-p">{dictationReady ? ""
+        : speech.ready ? "When you want to dictate, finish the setup on the Dictation screen. "
+          : downloading ? "My speech model is still downloading. Home shows you how far it is. "
+            : "I still need my speech model. You can finish speech setup on Home. "}Shall I show you around? It takes less than a minute.</p>
       <div className="on-summary">
         {[speech.ready && "Speech model ready", speakers === "ready" && "Speaker labels on", localAi.installed && "Local AI ready",
           dictationReady && "Dictation ready"].map((text) => text && <span key={text}><Tick />{text}</span>)}
       </div>
       <div className="on-actions">
         {problem(actionError)}
-        <button className="on-cta is-beak" type="button" onClick={finish}>Open Parello</button>
-        {actionError && onOpenAnyway && link("Open Parello anyway", onOpenAnyway)}
+        <button className="on-cta is-beak" type="button" onClick={() => finish(true)}>Show me around</button>
+        {actionError && onOpenAnyway ? link("Open Parello anyway", onOpenAnyway) : link("Open Parello", () => finish(false))}
       </div>
     </>
   );

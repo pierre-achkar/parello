@@ -5,14 +5,25 @@ final class FlowBarPresentationTests: XCTestCase {
     private let hint = "Hold fn to dictate"
     private let start = Date(timeIntervalSince1970: 1_000)
 
-    private func scene(_ dictation: FlowBarState, meeting: MeetingBarState = .idle, expanded: Bool = false) -> FlowBarScene {
-        FlowBarPresentation.scene(dictation: dictation, meeting: meeting, expanded: expanded, dictationHint: hint)
+    private func scene(_ dictation: FlowBarState, meeting: MeetingBarState = .idle, expanded: Bool = false,
+                       suggestion: Bool = false, tour: Bool = false) -> FlowBarScene {
+        FlowBarPresentation.scene(dictation: dictation, meeting: meeting, expanded: expanded, dictationHint: hint,
+                                  suggestion: suggestion, tour: tour)
     }
 
     func testRestingShowsCapsuleAndHoverShowsTipWithCurrentKey() {
         XCTAssertEqual(scene(.resting), .resting)
         XCTAssertEqual(scene(.resting, expanded: true), .controls(tip: hint))
         XCTAssertEqual(scene(.hidden), .hidden)
+    }
+
+    func testTheTourOpensTheIdleBarEvenWhenTheUserHidIt() {
+        XCTAssertEqual(scene(.resting, tour: true), .controls(tip: hint))
+        XCTAssertEqual(scene(.hidden, tour: true), .controls(tip: hint))
+        XCTAssertEqual(scene(.listening(.toggle), tour: true), .listening(label: "Listening", canFinish: true))
+        XCTAssertEqual(scene(.resting, meeting: .recording(startedAt: start), tour: true), .recording(startedAt: start))
+        XCTAssertEqual(scene(.resting, suggestion: true, tour: true), .suggestion)
+        XCTAssertEqual(scene(.failed("Old."), tour: true), .error(message: "Old.", recovery: .retryDictation))
     }
 
     func testEveryDictationPhaseMapsToADesignedScene() {

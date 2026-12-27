@@ -107,7 +107,24 @@ it("opens the app at once with reduced motion, and only once", async () => {
   step(6);
   const { props, user } = setup();
   await user.dblClick(button("Open Parello"));
-  expect(props.onFinish).toHaveBeenCalledOnce();
+  expect(props.onFinish).toHaveBeenCalledExactlyOnceWith(false);
+});
+it("offers the tour first, and takes only the first of two clicks", async () => {
+  step(6);
+  const { props, user } = setup();
+  await user.click(button("Show me around"));
+  await user.click(button("Open Parello"));
+  expect(props.onFinish).toHaveBeenCalledExactlyOnceWith(true);
+});
+it.each([
+  ["everything is ready", {}, ""],
+  ["dictation is not set up", { snapshot: snap({ microphone: "denied" }) }, "When you want to dictate, finish the setup on the Dictation screen. "],
+  ["the speech model still downloads", { speech: speech({ busy: true }) }, "My speech model is still downloading. Home shows you how far it is. "],
+  ["there is no speech model", { speech: speech() }, "I still need my speech model. You can finish speech setup on Home. "],
+])("asks to show around when %s", (_, patch, before) => {
+  step(6);
+  setup(patch);
+  expect(document.querySelector(".on-p")!.textContent).toBe(`${before}Shall I show you around? It takes less than a minute.`);
 });
 
 it.each(["0", "7", "2.5", "x", ""])("starts at the beginning when the stored step is %j", (stored) => {
@@ -351,7 +368,6 @@ it("lists only what is really on", () => {
   for (const on of ["Speech model ready", "Speaker labels on", "Dictation ready"]) expect(screen.getByText(on)).toBeTruthy();
   update({ speech: speech({ busy: true }), snapshot: snap({ microphone: "denied" }) });
   for (const off of ["Speech model ready", "Speaker labels on", "Dictation ready", "Local AI ready"]) expect(screen.queryByText(off)).toBeNull();
-  expect(screen.queryByText(/in any app to dictate/)).toBeNull();
 });
 it("stays on the last step when setup cannot be saved, and tries again", async () => {
   step(6);
@@ -369,6 +385,7 @@ it("offers a way into the app when setup cannot be saved", async () => {
   const { props, user, update } = setup({ onOpenAnyway });
   expect(screen.queryByRole("button", { name: "Open Parello anyway" })).toBeNull();
   update({ actionError: "Setup could not be saved." });
+  expect(screen.queryByRole("button", { name: "Open Parello" })).toBeNull();
   await user.click(button("Open Parello anyway"));
   expect(onOpenAnyway).toHaveBeenCalledOnce();
   expect(props.onFinish).not.toHaveBeenCalled();

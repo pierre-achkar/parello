@@ -97,12 +97,18 @@ async function installFixtures(page: Page, setupVersion = 1, options: {
       audio_devices: [],
       selected_audio_device_id: null,
     };
+    // The tour asks for the Flow Bar. A test sets `flowBarBox` to say where it is, and reads the calls.
+    const flowBarCalls: boolean[] = [];
+    Object.defineProperty(window, "flowBarCalls", { value: flowBarCalls });
     Object.defineProperty(window, "webkit", {
       configurable: true,
-      value: { messageHandlers: { parello: { postMessage: async ({ type }: { type: string }) => ({
-        ok: true,
-        value: type.startsWith("meeting.capture.") ? { started: true, stopped: true, cancelled: true } : snapshot,
-      }) } } },
+      value: { messageHandlers: { parello: { postMessage: async ({ type, active }: { type: string; active?: boolean }) => {
+        if (type === "flowbar.show") {
+          flowBarCalls.push(active!);
+          return { ok: true, value: (active && Reflect.get(window, "flowBarBox")) || null };
+        }
+        return { ok: true, value: type.startsWith("meeting.capture.") ? { started: true, stopped: true, cancelled: true } : snapshot };
+      } } } },
     });
   });
   let dictationPreferences = { ...preferences, setup_version: setupVersion };
@@ -892,7 +898,8 @@ test("shortcut practice only shows results for the focused field and can be skip
   await page.getByRole("button", { name: "Open Parello" }).click();
   await expect(page.getByRole("alert")).toHaveText("Setup could not be saved.");
   rejectFinish = false;
-  await page.getByRole("button", { name: "Open Parello", exact: true }).click();
+  await page.getByRole("button", { name: "Show me around" }).click();
+  await page.getByRole("button", { name: "Skip tour" }).click();
   await page.locator(".sidebar").getByRole("button", { name: "Dictation", exact: true }).click();
   const change = page.getByRole("button", { name: "Change dictation shortcut" });
   await expect(page.getByRole("textbox", { name: "Practice dictation" })).toHaveCount(0);
@@ -1754,3 +1761,99 @@ test("a select shows its focus ring for the keyboard, not under the list the mou
   await expect(select).toBeFocused();
   await expect.poll(async () => (await ring())[0]).toBe("solid");
 });
+
+const TOUR = [
+  { title: "Record a meeting", lit: ['.sidebar [aria-current="page"]', ".tnew__card"] },
+  { title: "Dictate anywhere", lit: ['.sidebar [aria-current="page"]', ".dc-shortcut"] },
+  { title: "Make it yours", lit: [".navgroup"] },
+  { title: "The Flow Bar", lit: [] },
+  { title: "Settings", lit: [".sidebar-footer .navitem"] },
+];
+
+async function openOnboardingEnd(page: Page) {
+  await installFixtures(page, 0, { speechReady: () => true });
+  await page.addInitScript(() => sessionStorage.setItem("parello.onboarding", "6"));
+  await page.goto("/");
+}
+
+test("Show me around walks through the five stops and ends on Home", async ({ page }) => {
+  await openOnboardingEnd(page);
+  await page.getByRole("button", { name: "Show me around" }).click();
+  await expect(page.getByRole("heading", { name: "Transcribe", exact: true })).toBeVisible();
+  for (const [i, { title }] of TOUR.entries()) {
+    await expect(page.getByRole("dialog", { name: title })).toBeVisible();
+    await expect(page.getByRole("button", { name: i < 4 ? "Next" : "Done" })).toBeFocused();
+    await page.getByRole("button", { name: i < 4 ? "Next" : "Done" }).click();
+  }
+  await expect(page.getByRole("dialog")).toHaveCount(0);
+  await expect(page.getByRole("heading", { name: /^Good / })).toBeVisible();
+  await expect(page.locator(".sidebar").getByRole("button", { name: "Home", exact: true })).toBeFocused();
+  const calls = await page.evaluate(() => Reflect.get(window, "flowBarCalls") as boolean[]);
+  expect([calls[0], calls.at(-1), calls.filter((active) => !active).length]).toEqual([true, false, 1]);
+});
+
+test("Open Parello opens the app without the tour", async ({ page }) => {
+  await openOnboardingEnd(page);
+  await page.getByRole("button", { name: "Open Parello" }).click();
+  await expect(page.getByRole("heading", { name: /^Good / })).toBeVisible();
+  await expect(page.locator(".on, .on-home")).toHaveCount(0);
+  await expect(page.getByRole("dialog")).toHaveCount(0);
+});
+
+test("the tour starts again from Settings, and Escape gives the page back", async ({ page }) => {
+  await installFixtures(page);
+  await page.goto("/");
+  const sidebar = page.locator(".sidebar");
+  await sidebar.getByRole("button", { name: "Settings" }).click();
+  await page.getByRole("button", { name: "Start the tour" }).click();
+  await expect(page.getByRole("dialog", { name: "Record a meeting" })).toBeVisible();
+  await expect(page.getByRole("heading", { name: "Transcribe", exact: true })).toBeVisible();
+  await expect(page.getByRole("dialog")).toHaveCount(1);
+  await expect(page.getByRole("button", { name: "Next" })).toBeFocused();
+  await page.keyboard.press("Escape");
+  await expect(page.getByRole("dialog")).toHaveCount(0);
+  await sidebar.getByRole("button", { name: "Dictation", exact: true }).click();
+  await expect(page.getByRole("heading", { name: "Dictation", exact: true })).toBeVisible();
+});
+
+for (const [width, height] of [[1512, 949], [960, 640], [760, 540]]) {
+  test(`every stop of the tour lights its place and keeps the card in a ${width}x${height} window`, async ({ page }, testInfo) => {
+    await page.setViewportSize({ width, height });
+    await installFixtures(page, 1, { speechReady: () => true });
+    await page.addInitScript(([w, h]) => Object.assign(window, { flowBarBox: { x: w / 2 - 100, y: h - 86, width: 200, height: 68 } }), [width, height]);
+    await page.goto("/");
+    await page.locator(".sidebar").getByRole("button", { name: "Settings" }).click();
+    await page.getByRole("button", { name: "Start the tour" }).click();
+    for (const [i, { title, lit }] of TOUR.entries()) {
+      await expect(page.getByRole("dialog", { name: title })).toBeVisible();
+      // The page may still be moving, so look until everything is in its place.
+      await expect(async () => {
+        const problems = await page.evaluate(({ lit, wide }) => {
+          const found: string[] = [];
+          const rect = (node: Element) => node.getBoundingClientRect();
+          const rings = [...document.querySelectorAll(".tour__ring")].map(rect);
+          const want = lit.length ? lit.map((selector) => [...document.querySelectorAll(selector)].map(rect))
+            : [[new DOMRect(innerWidth / 2 - 100, innerHeight - 86, 200, 68)]];
+          if (rings.length !== want.length) return [`${rings.length} rings`];
+          want.forEach((boxes, n) => {
+            const edges = [Math.min(...boxes.map((b) => b.left)) - 6, Math.min(...boxes.map((b) => b.top)) - 6,
+              Math.max(...boxes.map((b) => b.right)) + 6, Math.max(...boxes.map((b) => b.bottom)) + 6];
+            const ring = rings[n], got = [ring.left, ring.top, ring.right, ring.bottom];
+            if (edges.some((edge, k) => Math.abs(edge - got[k]) > 1)) found.push(`ring ${n}: ${got} for ${edges}`);
+          });
+          const inside = (b: DOMRect) => b.left >= -0.5 && b.top >= -0.5 && b.right <= innerWidth + 0.5 && b.bottom <= innerHeight + 0.5;
+          for (const node of lit.filter((s) => /sidebar|navgroup/.test(s)).flatMap((s) => [...document.querySelectorAll(s)])) {
+            if (!inside(rect(node))) found.push("the sidebar target is outside the window");
+          }
+          const card = rect(document.querySelector(".tour__card")!);
+          if (!inside(card)) found.push("the card is outside the window");
+          if (wide && rings.some((r) => r.left < card.right && r.right > card.left && r.top < card.bottom && r.bottom > card.top)) found.push("the card covers a ring");
+          return found;
+        }, { lit, wide: width === 1512 });
+        expect(problems).toEqual([]);
+      }).toPass({ timeout: 3000 });
+      await page.screenshot({ path: testInfo.outputPath(`tour-${i + 1}.png`) });
+      await page.getByRole("button", { name: i < 4 ? "Next" : "Done" }).click();
+    }
+  });
+}

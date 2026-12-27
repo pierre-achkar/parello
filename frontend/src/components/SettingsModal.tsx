@@ -73,6 +73,8 @@ interface Props {
   appearanceSaving: boolean;
   /** Resolves to whether the choice was saved. */
   onAppearanceChange: (mode: AppearanceMode) => Promise<boolean | void>;
+  /** Missing while a recording runs. */
+  onStartTour?: () => void;
 }
 
 export function SettingsModal({
@@ -80,7 +82,7 @@ export function SettingsModal({
   dictationCapabilities, capabilitiesError, onRetryCapabilities, onSpeechPreparationChanged,
   nativeSnapshot, onSettingsSaved, onPreferencesChanged,
   onNativeSnapshotChanged, onSaveAudioDevice, onSaveFlowBarEdge,
-  appearanceMode, appearanceError, appearanceSaving, onAppearanceChange,
+  appearanceMode, appearanceError, appearanceSaving, onAppearanceChange, onStartTour,
 }: Props) {
   const [section, setSection] = useState<SectionKey>("general");
   const [savingAudioDevice, setSavingAudioDevice] = useState(false);
@@ -396,6 +398,14 @@ export function SettingsModal({
                     onChange={(event) => setNameDraft(event.currentTarget.value)}
                     onBlur={() => void saveName()}
                     onKeyDown={(event) => { if (event.key === "Enter" && !event.nativeEvent.isComposing) void saveName(); }} />
+                </div>
+                <div className="list-row">
+                  <div className="list-grow">
+                    <div className="list-title">Tour</div>
+                    <div className="list-sub">Shows you where everything is, in less than a minute.</div>
+                  </div>
+                  <button type="button" className="list-btn" disabled={!onStartTour} onClick={onStartTour}
+                    title={onStartTour ? undefined : "Available when no recording is running."}>Start the tour</button>
                 </div>
               </div>
               {flowBarEdgeError && <p className="list-caption is-error" role="alert">{flowBarEdgeError}</p>}

@@ -166,6 +166,9 @@ export interface NativeWorkspaceSnapshot {
 export type UpdateCheckResult = { status: "started" | "unconfigured" };
 export type AutoUpdateState = { configured: boolean; enabled: boolean };
 
+/** A place in the page, in CSS pixels. */
+export type Box = { x: number; y: number; width: number; height: number };
+
 export type NativeBridgeAction =
   | { type: "snapshot" }
   | { type: "permissions.request"; permission: "microphone" | "input_monitoring" }
@@ -176,6 +179,7 @@ export type NativeBridgeAction =
   | { type: "audio-device.update"; deviceID: string | null }
   | { type: "appearance.update"; mode: AppearanceMode }
   | { type: "flowbar.position.update"; edge: FlowBarEdge }
+  | { type: "flowbar.show"; active: boolean }
   | ({ type: "meeting.state" } & NativeMeetingState)
   | { type: "file.reveal"; jobID: string; name: string }
   | { type: "folder.reveal"; jobID?: string }

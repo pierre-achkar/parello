@@ -41,6 +41,19 @@ public enum FlowBarGeometry {
         return CGRect(x: x, y: y, width: width, height: height)
     }
 
+    /// Where the open bar's card is on the screen: it stands another `inset` inside the panel.
+    public static func controlsFrame(for placement: FlowBarPlacement, in visible: CGRect) -> CGRect {
+        frame(for: placement, size: FlowBarLayout.controlsSize(edge: placement.edge),
+              in: visible.insetBy(dx: inset, dy: inset))
+    }
+
+    /// `frame` as the page measures it, from its top left corner downwards; nil unless all of it is over the page.
+    /// Both arguments are in screen coordinates.
+    public static func pageFrame(of frame: CGRect, page: CGRect) -> CGRect? {
+        guard page.contains(frame) else { return nil }
+        return CGRect(x: frame.minX - page.minX, y: page.maxY - frame.maxY, width: frame.width, height: frame.height)
+    }
+
     /// The edge closest to `point`. Ties prefer bottom, top, left, right.
     public static func nearestEdge(to point: CGPoint, in visible: CGRect) -> FlowBarEdge {
         let x = min(max(point.x, visible.minX), visible.maxX)

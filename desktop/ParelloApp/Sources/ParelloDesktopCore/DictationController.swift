@@ -49,6 +49,8 @@ public final class DictationController {
     public var onMeetingCommand: ((WorkspaceMeetingCommand) -> Bool)?
     /// Moves the Flow Bar to an edge of the display it is on (Settings › General).
     public var onFlowBarEdgeRequest: ((FlowBarEdge) -> Void)?
+    /// Opens the Flow Bar for the tour, or closes it again. Returns where its buttons are on the screen.
+    public var onFlowBarTour: ((Bool) -> CGRect?)?
     public let flowBarPositions: FlowBarPositionStore
     public var onPracticeEvent: ((UUID, WorkspacePracticeEvent, [String: String]) -> Void)?
     public var isPracticePageActive: (() -> Bool)?

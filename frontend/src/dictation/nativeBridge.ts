@@ -1,4 +1,4 @@
-import type { AppearanceMode, AutoUpdateState, FlowBarEdge, NativeBridgeAction, NativeMeetingState, NativeWorkspaceSnapshot, UpdateCheckResult } from "./types";
+import type { AppearanceMode, AutoUpdateState, Box, FlowBarEdge, NativeBridgeAction, NativeMeetingState, NativeWorkspaceSnapshot, UpdateCheckResult } from "./types";
 
 type ReplyHandler = { postMessage: (message: NativeBridgeAction) => Promise<unknown> };
 type NativeWindow = Window & {
@@ -35,6 +35,8 @@ export const nativeBridge = {
     callNative<NativeWorkspaceSnapshot>({ type: "appearance.update", mode }),
   updateFlowBarEdge: (edge: FlowBarEdge) =>
     callNative<NativeWorkspaceSnapshot>({ type: "flowbar.position.update", edge }),
+  /** For the tour: opens or closes the Flow Bar, and answers with its place in the page. */
+  showFlowBar: (active: boolean) => callNative<Box | null>({ type: "flowbar.show", active }),
   reportMeetingState: (report: NativeMeetingState) =>
     callNative<{ accepted: boolean }>({ type: "meeting.state", ...report }),
   revealOutputFile: (jobID: string, name: string) =>

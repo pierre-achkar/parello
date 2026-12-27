@@ -39,7 +39,9 @@ final class WorkspaceBridge: NSObject, WKNavigationDelegate, WKUIDelegate, WKDow
         self.webView = webView
     }
 
+    /// Also closes the Flow Bar the tour opened: the same moments end both.
     func disarmPractice() {
+        _ = controller.onFlowBarTour?(false)
         guard let id = practiceArmID else {
             if practicePage { controller.cancelPendingPracticeShortcut() }
             return
@@ -374,6 +376,17 @@ final class WorkspaceBridge: NSObject, WKNavigationDelegate, WKUIDelegate, WKDow
                 }
                 controller.updateFlowBarEdge(edge)
                 replyHandler(["ok": true, "value": controller.nativeWorkspaceSnapshot()], nil)
+            case "flowbar.show":
+                guard Set(body.keys) == ["type", "active"], let active = body["active"] as? Bool else {
+                    throw BridgeError.invalidRequest
+                }
+                var value: Any = NSNull()
+                if let bar = controller.onFlowBarTour?(active), let webView, let window = webView.window,
+                   let frame = FlowBarGeometry.pageFrame(
+                    of: bar, page: window.convertToScreen(webView.convert(webView.bounds, to: nil))) {
+                    value = ["x": frame.minX, "y": frame.minY, "width": frame.width, "height": frame.height]
+                }
+                replyHandler(["ok": true, "value": value], nil)
             default:
                 throw BridgeError.invalidRequest
             }

@@ -519,3 +519,24 @@ it("puts the keyboard on the section it was opened at", async () => {
   renderSheet({ initialSection: "models" });
   expect(document.activeElement).toBe(within(screen.getByRole("navigation", { name: "Settings sections" })).getByRole("button", { name: "Models" }));
 });
+
+it("starts the tour from General, and not while a recording runs", async () => {
+  const onStartTour = vi.fn();
+  const user = userEvent.setup();
+  const sheet = (start?: () => void) => (
+    <SettingsModal open onClose={vi.fn()} settings={settings}
+      preferences={preferences} preferencesError="" onRetryPreferences={vi.fn()} dictationCapabilities={null}
+      capabilitiesError="" onRetryCapabilities={vi.fn()} nativeSnapshot={null}
+      onSettingsSaved={vi.fn()} onPreferencesChanged={vi.fn()} onCapabilitiesChanged={vi.fn()}
+      onNativeSnapshotChanged={vi.fn()} onSaveAudioDevice={vi.fn().mockResolvedValue(emptyNativeSnapshot)}
+      appearanceMode="system" appearanceError="" appearanceSaving={false} onAppearanceChange={vi.fn().mockResolvedValue(undefined)}
+      onStartTour={start} />
+  );
+  const view = render(sheet(onStartTour));
+  await user.click(screen.getByRole("button", { name: "Start the tour" }));
+  expect(onStartTour).toHaveBeenCalledOnce();
+  view.rerender(sheet());
+  const off = screen.getByRole("button", { name: "Start the tour" }) as HTMLButtonElement;
+  expect(off.disabled).toBe(true);
+  expect(off.title).toBe("Available when no recording is running.");
+});

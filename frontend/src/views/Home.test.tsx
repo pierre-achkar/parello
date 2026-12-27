@@ -1,4 +1,4 @@
-import { act, cleanup, render, screen, waitFor, within } from "@testing-library/react";
+import { cleanup, render, screen, within } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import { afterEach, expect, it, vi } from "vitest";
 
@@ -57,7 +57,6 @@ const insightsData: Insights = {
 
 function renderHome({
   jobs = [meeting()], insights = insightsData, jobLoading = false, jobError = null as string | null,
-  speechReady = false,
 } = {}) {
   vi.mocked(api.getDictationPreferences).mockResolvedValue({
     version: 1, setup_version: 1, setup_skipped: false, history_enabled: true,
@@ -72,11 +71,9 @@ function renderHome({
     jobs,
     jobsLoading: jobLoading,
     jobsError: jobError,
-    speechReady,
     onFinishSetup: vi.fn(),
     onOpenJob: vi.fn(),
     onOpenDictation: vi.fn(),
-    onOpenTranscribe: vi.fn(),
     onRetryJobs: vi.fn(),
   };
   return { ...render(<Home {...props} />), props };
@@ -148,49 +145,6 @@ it("shows honest empty states", async () => {
   expect(await screen.findByText("No recent activity yet.")).toBeTruthy();
 });
 
-it("offers a first recording and a first dictation while there is nothing yet", async () => {
-  const user = userEvent.setup();
-  vi.mocked(api.listDictationHistory).mockResolvedValue({ items: [], next_cursor: null, total: 0 });
-  const { props } = renderHome({ jobs: [], speechReady: true });
-  expect(await screen.findByText("No recent activity yet.")).toBeTruthy();
-  await user.click(screen.getByRole("button", { name: "Record a meeting" }));
-  expect(props.onOpenTranscribe).toHaveBeenCalledOnce();
-  await user.click(screen.getByRole("button", { name: "Try dictation" }));
-  expect(props.onOpenDictation).toHaveBeenCalledOnce();
-});
-
-it.each([
-  ["the speech model is not ready", { speechReady: false }, []],
-  ["there is a finished recording", { jobs: [meeting()] }, []],
-  ["a recording is still running", { jobs: [meeting({ status: "running" })] }, []],
-  ["there is a dictation", {}, [dictation()]],
-  ["the recordings could not be loaded", { jobError: "Jobs failed." }, []],
-  ["activity is still loading", { jobLoading: true }, []],
-])("does not offer them when %s", async (_case, options, items) => {
-  vi.mocked(api.listDictationHistory).mockResolvedValue({ items, next_cursor: null, total: items.length });
-  renderHome({ jobs: [], speechReady: true, ...options });
-  await screen.findByText("1,200");   // the page has settled
-  if (!("jobLoading" in options)) {
-    await waitFor(() => expect(screen.queryByRole("status", { name: /loading recent activity/i })).toBeNull());
-  }
-  expect(screen.queryByRole("button", { name: "Record a meeting" })).toBeNull();
-  expect(screen.queryByRole("button", { name: "Try dictation" })).toBeNull();
-});
-
-it("keeps the buttons and the keyboard focus while the list reloads", async () => {
-  vi.useFakeTimers();
-  vi.mocked(api.listDictationHistory)
-    .mockReturnValue(new Promise(() => {}))
-    .mockResolvedValueOnce({ items: [], next_cursor: null, total: 0 });
-  renderHome({ jobs: [], speechReady: true });
-  await act(async () => { await vi.advanceTimersByTimeAsync(0); });
-  const record = screen.getByRole("button", { name: "Record a meeting" });
-  record.focus();
-  await act(async () => { await vi.advanceTimersByTimeAsync(5000); });
-  expect(api.listDictationHistory).toHaveBeenCalledTimes(2);
-  expect(document.activeElement).toBe(record);
-});
-
 it("leaves recording and file picking to Transcribe", async () => {
   const { container } = renderHome();
   await screen.findByText("1,200");
@@ -221,7 +175,7 @@ it("shows the setup note only when given one", () => {
   vi.mocked(api.insights).mockReturnValue(new Promise(() => {}));
   vi.mocked(api.getDictationPreferences).mockReturnValue(new Promise(() => {}));
   const props = { jobs: [], jobsLoading: false, jobsError: null, setupStatus: "Downloading…",
-    onFinishSetup: vi.fn(), onOpenJob: vi.fn(), onOpenDictation: vi.fn(), onOpenTranscribe: vi.fn(), onRetryJobs: vi.fn() };
+    onFinishSetup: vi.fn(), onOpenJob: vi.fn(), onOpenDictation: vi.fn(), onRetryJobs: vi.fn() };
   const view = render(<Home {...props} />);
   expect(screen.queryByText("Keep it open.")).toBeNull();
   view.rerender(<Home {...props} setupNote="Keep it open." />);

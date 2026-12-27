@@ -421,28 +421,6 @@ test("Home shows the latest transcript and recent dictations to pick up", async 
   }
 });
 
-test("Home takes a new user to their first recording and first dictation", async ({ page }) => {
-  await installFixtures(page, 1, { speechReady: () => true });
-  await page.goto("/");
-  const record = page.getByRole("button", { name: "Record a meeting" });
-  const dictate = page.getByRole("button", { name: "Try dictation" });
-  const home = page.locator(".sidebar").getByRole("button", { name: "Home", exact: true });
-
-  await record.click();
-  await expect(page.getByRole("heading", { name: "Transcribe", exact: true })).toBeVisible();
-  await expect(page).toHaveURL(/\?view=meetings$/);
-  await home.click();
-  await dictate.click();
-  await expect(page.getByRole("heading", { name: "Dictation", exact: true })).toBeVisible();
-
-  await page.setViewportSize({ width: 760, height: 440 });   // the smallest window
-  await home.click();
-  for (const button of [record, dictate]) {
-    await button.scrollIntoViewIfNeeded();
-    await expect(button).toBeVisible();
-  }
-});
-
 test("dark recovery links use the approved high-contrast accent", async ({ page }) => {
   await installFixtures(page, 1, { jobsError: "The meeting list is unavailable." });
   await page.emulateMedia({ colorScheme: "dark" });

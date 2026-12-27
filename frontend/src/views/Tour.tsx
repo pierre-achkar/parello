@@ -32,7 +32,6 @@ export interface TourProps extends Pick<DictationSetupProps, "snapshot" | "onReq
 
 const STEPS = [1, 2, 3, 4, 5, 6];
 const STEP_KEY = "parello.tour";
-const SPEAKERS_KEY = "parello.tour.speakers";
 const WAIT_MS = 60_000;
 const FLIGHT_MS = 1250;
 const TIP_MS = 3600;
@@ -136,6 +135,34 @@ function PermissionRow({ id, name, why, status, action, label, answersAtOnce, on
   );
 }
 
+/** A model Parello can do without: what it is for, and its own Download button. */
+function ExtraRow({ name, title, does, note, ready, busy, onDownload }: {
+  name: string; title: string; does: string; note?: string; ready: boolean;
+  /** What the running download says. */
+  busy?: string;
+  /** Missing while the download cannot start. */
+  onDownload?: () => void;
+}) {
+  return (
+    <li tabIndex={-1}>
+      <div className="on-perm-copy">
+        <strong>{title}</strong>
+        <div className="on-sub">Optional. {does}</div>
+        {note && <div className="on-sub">{note}</div>}
+      </div>
+      {ready ? <span className="on-ok"><Tick />Ready</span>
+        : busy ? <span className="on-waiting"><i />{busy}</span>
+          : onDownload && (
+            <button className="on-perm-btn" type="button" aria-label={`Download ${name}`} onClick={(event) => {
+              // The button goes away; keep the focus in its row.
+              event.currentTarget.closest("li")?.focus();
+              onDownload();
+            }}>Download</button>
+          )}
+    </li>
+  );
+}
+
 export function Tour({
   speech, localAi, snapshot, name, onSaveName, onRequestMicrophone, onRequestInputMonitoring, onOpenSystemSettings,
   onRefreshSnapshot, onArmPractice, onDisarmPractice, onPracticeScope, onFinish, actionError, onOpenAnyway, leaving = false, onLeft,
@@ -170,7 +197,7 @@ export function Tour({
   const showInputMonitoring = needsInputMonitoring || (askedInputMonitoring.current && permissions?.input_monitoring === "granted");
   const dictationReady = speech.ready && allowed && snapshot?.shortcuts.running === true;
 
-  // Step 2: the speech model. Only the user's click starts it, never a reload.
+  // Step 2: the models. Only a click on its own button starts a download, never a reload.
   const downloading = speech.busy || speech.acting;
   const spaceWarning = !speech.ready && !downloading ? speech.option?.disk_warning : null;
   const cannotStart = Boolean(speech.statusError || speech.option?.runtime_available === false || spaceWarning);
@@ -182,26 +209,9 @@ export function Tour({
   const percent = speech.ready ? 100 : speech.fraction === null ? null : Math.round(speech.fraction * 100);
   useRecheck(step === 2 && Boolean(spaceWarning), async () => speech.reload());
 
-  // Speaker labels follow the speech model, unless they were switched off before.
-  const [wantSpeakers, setWantSpeakers] = useState(() => read(SPEAKERS_KEY) !== "off");
+  const size = speech.option?.size_label;
   const speakers = speech.speakers?.status;
   const speakersBusy = speakers === "downloading" || speech.speakerRequest;
-  const sawDownload = useRef(false);
-  const askedSpeakers = useRef(false);
-  useEffect(() => {
-    if (speech.busy) sawDownload.current = true;
-    if (askedSpeakers.current || !wantSpeakers || speakers !== "missing") return;
-    // A model that was there from the start leaves the choice open until the user goes on.
-    if (speech.ready ? step > 2 || sawDownload.current : leaving && speech.busy) {
-      askedSpeakers.current = true;
-      void speech.downloadSpeakers();
-    }
-  });
-  function chooseSpeakers(on: boolean) {
-    setWantSpeakers(on);
-    store(SPEAKERS_KEY, on ? null : "off");
-    if (on && speakers === "failed") void speech.downloadSpeakers();
-  }
   async function startLocalAi() {
     localAi.setInclude(true);
     await localAi.start();
@@ -280,7 +290,6 @@ export function Tour({
   useLayoutEffect(() => {
     if (!leaving) return;
     store(STEP_KEY, null);
-    store(SPEAKERS_KEY, null);
     const box = flyer.current?.getBoundingClientRect();
     if (!box || reducedMotion()) { left.current?.(); return; }
     const logo = logoCentre();
@@ -316,12 +325,13 @@ export function Tour({
   else if (step === 2) content = (
     <>
       {title("Teach me to listen")}
-      <p className="on-p">I download my speech model once. After that, nothing ever leaves your Mac.</p>
+      <p className="on-p">I can't work without my speech model. The other two are extras. Everything stays on your Mac.</p>
       <div className="on-card">
         <div className="on-row">
           <div>
-            <strong>Speech model · {speech.option?.label ?? "Parakeet TDT v3"}</strong>
-            <div className="on-sub">{speech.ready ? `${speech.option?.size_label ?? "Installed"} · ready on this Mac` : progress || speech.status}</div>
+            <strong>Speech model{size && ` · ${size}`}</strong>
+            <div className="on-sub">Needed. Without it I can't write down meetings or type what you dictate.</div>
+            {!speech.ready && <div className="on-sub">{progress || speech.status}</div>}
           </div>
           {speech.ready && <span className="on-ok"><Tick />Ready</span>}
         </div>
@@ -329,48 +339,31 @@ export function Tour({
           <i style={{ width: `${percent ?? 0}%` }} />
         </div>
       </div>
-      <span className="on-sr" role="status">{speech.ready ? "The speech model is on this Mac." : ""}</span>
+      <span className="on-sr" role="status">
+        {[speech.ready && "The speech model is on this Mac.", speakers === "ready" && "Speaker labels are on this Mac.",
+          localAi.installed && "Local AI is on this Mac."].filter(Boolean).join(" ")}
+      </span>
       {!speech.ready && speech.error && <Alert tone="error" title={speech.statusError ? "Couldn’t check the speech model" : "Couldn’t download the speech model"}>{speech.error}</Alert>}
-      {spaceWarning && <NotEnoughSpace model={speech.option!.label}>{spaceWarning}</NotEnoughSpace>}
+      {spaceWarning && <NotEnoughSpace model="the speech model">{spaceWarning}</NotEnoughSpace>}
       {speech.option?.runtime_available === false && (
         <Alert tone="error" title="Speech runtime not installed">Reopen Parello. If the runtime is still missing, reinstall Parello.</Alert>
       )}
       <ul className="on-opt">
         {(speech.speakers || !speech.option) && (
-          <li>
-            <label>
-              <span>
-                Speaker labels · 33 MB
-                {speakersBusy ? <span className="on-sub">Downloading…</span>
-                  : speakers === "failed" && <span className="on-sub">Couldn’t download. Switch it on to try again.</span>}
-              </span>
-              <span className="sw">
-                <input type="checkbox" checked={speakers === "ready" || speakersBusy || (speakers !== "failed" && wantSpeakers)}
-                  disabled={speakers === "ready" || speakersBusy} onChange={(event) => chooseSpeakers(event.currentTarget.checked)} />
-                <span />
-              </span>
-            </label>
-          </li>
+          <ExtraRow name="speaker labels" title="Speaker labels · 33 MB" does="Shows who said what in a meeting."
+            note={speakers === "failed" && !speakersBusy ? "Couldn’t download. Press Download to try again." : undefined}
+            ready={speakers === "ready"} busy={speakersBusy ? "Downloading…" : undefined}
+            onDownload={speakers && (() => void speech.downloadSpeakers())} />
         )}
         {localAi.model && (
-          <li>
-            <label>
-              <span>
-                Local AI for briefs{localAi.size && ` · ${localAi.size}`}
-                {["", "Checking…", "Not downloaded"].includes(localAi.status)
-                  ? localAi.why && <span className="on-sub">{localAi.why}</span>
-                  : <span className="on-sub">{localAi.status}</span>}
-              </span>
-              <span className="sw">
-                <input type="checkbox" checked={localAi.installed || localAi.installing || localAi.include}
-                  disabled={!localAi.canPick || localAi.include} onChange={() => void startLocalAi()} />
-                <span />
-              </span>
-            </label>
-          </li>
+          <ExtraRow name="Local AI" title={`Local AI${localAi.size ? ` · ${localAi.size}` : ""}`}
+            does="Writes briefs, polishes transcripts and cleans up dictation."
+            note={localAi.installed || localAi.installing || ["", "Checking…", "Not downloaded"].includes(localAi.status) ? localAi.why : localAi.status}
+            ready={localAi.installed} busy={localAi.installing ? localAi.status : localAi.include ? "Downloading…" : undefined}
+            onDownload={localAi.canPick ? () => void startLocalAi() : undefined} />
         )}
       </ul>
-      <p className="on-note">Optional. You can add both later: speaker labels from Home, local AI in Settings › Models.</p>
+      <p className="on-note">You can add the extras later: speaker labels from Home, local AI in Settings › Models.</p>
       <div className="on-tip">
         <img className="on-tip-mark" src="/parrot-front.svg" alt="" width="26" height="30" />
         <span><b>{tipTitle}</b> {tipText}</span>
@@ -380,9 +373,9 @@ export function Tour({
           : downloading ? <button className="on-cta" type="button" disabled>Downloading…</button>
             : cannotStart ? <button className="on-cta" type="button" onClick={() => setUpSpeech(speech.reload)}>Check again</button>
               : !speech.option ? <button className="on-cta" type="button" disabled>Checking…</button>
-                : <button className="on-cta" type="button" onClick={() => setUpSpeech(speech.download)}>{speech.retry ? "Retry" : speech.option.size_label ? `Download · ${speech.option.size_label}` : "Download"}</button>}
+                : <button className="on-cta" type="button" onClick={() => setUpSpeech(speech.download)}>{speech.retry ? "Retry" : size ? `Download speech model · ${size}` : "Download speech model"}</button>}
         {!speech.ready && link(downloading ? "Continue in the background" : "Set up later", () => go(3))}
-        {downloading && <p className="on-note">{KEEP_RUNNING}</p>}
+        {(downloading || speakersBusy || localAi.installing) && <p className="on-note">{KEEP_RUNNING}</p>}
       </div>
     </>
   );

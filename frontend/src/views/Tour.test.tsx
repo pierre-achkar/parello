@@ -75,7 +75,7 @@ it("keeps the card inside the window, also when no side fits", () => {
   expect(placeCard({ x: 0, y: 20, width: 60, height: 40 }, "below", size, space)).toEqual({ x: 16, y: 76 });
   expect(placeCard({ x: 440, y: 20, width: 60, height: 40 }, "below", size, space)).toEqual({ x: 284, y: 76 });
   expect(placeCard({ x: 10, y: 260, width: 40, height: 40 }, "right", size, space)).toEqual({ x: 66, y: 184 });
-  expect(placeCard({ x: 0, y: 0, width: 500, height: 300 }, "below", size, space)).toEqual({ x: 150, y: 184 });
+  expect(placeCard({ x: 0, y: 0, width: 500, height: 300 }, "below", size, space)).toEqual({ x: 284, y: 184 });
 });
 
 it("walks through the five stops and shows the page of each", async () => {

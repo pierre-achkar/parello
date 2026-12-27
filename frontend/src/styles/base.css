@@ -214,8 +214,10 @@
     .sheet-main { padding: 16px; }
   }
   @media (prefers-reduced-motion: reduce) {
+    /* Transitions get 0s, not .01ms: `transition-property` is `all` by default, so .01ms would start one on
+       every element for every change, and its first frames still show the old value. */
     *, *::before, *::after { scroll-behavior: auto !important; animation-duration: .01ms !important;
-                             animation-iteration-count: 1 !important; transition-duration: .01ms !important; }
+                             animation-iteration-count: 1 !important; transition-duration: 0s !important; }
   }
 /* Native Parello first-run setup */
 .ob { position: fixed; inset: 0; z-index: 700; display: flex; flex-direction: column; background: var(--flow-window); color: var(--flow-text); }

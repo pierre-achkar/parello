@@ -1827,6 +1827,19 @@ for (const [width, height] of [[1512, 949], [960, 640], [760, 540]]) {
     await installFixtures(page, 1, { speechReady: () => true });
     await page.addInitScript(([w, h]) => Object.assign(window, { flowBarBox: { x: w / 2 - 100, y: h - 86, width: 200, height: 68 } }), [width, height]);
     await page.goto("/");
+    // Every frame in which the card is painted somewhere else than where it was put.
+    await page.evaluate(() => {
+      const astray: string[] = [];
+      Object.assign(window, { astray });
+      requestAnimationFrame(function look() {
+        const card = document.querySelector<HTMLElement>(".tour__card");
+        if (card) {
+          const { left, top } = card.getBoundingClientRect(), x = parseFloat(card.style.left), y = parseFloat(card.style.top);
+          if (Math.abs(left - x) > 1 || Math.abs(top - y) > 1) astray.push(`put at ${x},${y}, painted at ${left},${top}`);
+        }
+        requestAnimationFrame(look);
+      });
+    });
     await page.locator(".sidebar").getByRole("button", { name: "Settings" }).click();
     await page.getByRole("button", { name: "Start the tour" }).click();
     for (const [i, { title, lit }] of TOUR.entries()) {
@@ -1852,7 +1865,9 @@ for (const [width, height] of [[1512, 949], [960, 640], [760, 540]]) {
           }
           const card = rect(document.querySelector(".tour__card")!);
           if (!inside(card)) found.push("the card is outside the window");
-          if (wide && rings.some((r) => r.left < card.right && r.right > card.left && r.top < card.bottom && r.bottom > card.top)) found.push("the card covers a ring");
+          const underCard = (r: DOMRect) => r.left < card.right && r.right > card.left && r.top < card.bottom && r.bottom > card.top;
+          if (wide && rings.some(underCard)) found.push("the card covers a ring");
+          if ([...document.querySelectorAll(".tnew__record")].map(rect).some(underCard)) found.push("the card covers Start recording");
           return found;
         }, { lit, wide: width === 1512 });
         expect(problems).toEqual([]);
@@ -1860,5 +1875,6 @@ for (const [width, height] of [[1512, 949], [960, 640], [760, 540]]) {
       await page.screenshot({ path: testInfo.outputPath(`tour-${i + 1}.png`) });
       await page.getByRole("button", { name: i < 4 ? "Next" : "Done" }).click();
     }
+    expect(await page.evaluate(() => Reflect.get(window, "astray"))).toEqual([]);
   });
 }

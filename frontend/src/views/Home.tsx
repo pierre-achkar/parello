@@ -2,7 +2,6 @@ import { useEffect, useState } from "react";
 
 import { api } from "../api";
 import { CopyButton, DictationSheet } from "../components/DictationSheet";
-import { Button } from "../components/ui/Button";
 import { useHiddenIds } from "../components/ui/Toast";
 import { dayLabel, fmtDur, fmtHours, jobDisplayTitle, latestPerRecording, recency } from "../format";
 import { useDictationHistory } from "../hooks/useDictationHistory";
@@ -18,11 +17,9 @@ interface Props {
   setupLabel?: string;
   setupNote?: string;
   speechFraction?: number | null;
-  speechReady?: boolean;
   onFinishSetup: () => void;
   onOpenJob: (id: string) => void;
   onOpenDictation: () => void;
-  onOpenTranscribe: () => void;
   onRetryJobs: () => void;
 }
 
@@ -34,8 +31,8 @@ export function greeting(hour: number, name: string) {
 }
 
 export function Home({
-  name = "", jobs, jobsLoading, jobsError, setupStatus, setupLabel = "Finish speech setup", setupNote, speechFraction, speechReady = false,
-  onFinishSetup, onOpenJob, onOpenDictation, onOpenTranscribe, onRetryJobs,
+  name = "", jobs, jobsLoading, jobsError, setupStatus, setupLabel = "Finish speech setup", setupNote, speechFraction,
+  onFinishSetup, onOpenJob, onOpenDictation, onRetryJobs,
 }: Props) {
   const history = useDictationHistory();
   const hidden = useHiddenIds();
@@ -124,17 +121,7 @@ export function Home({
         {jobsError && <div className="home-error" role="alert"><span>{jobsError}</span><button type="button" onClick={onRetryJobs}>Try again</button></div>}
         {history.error && <p className="home-note" role="status">{history.error}</p>}
         {loading && !activity.length && <p className="home-note" role="status" aria-label="Loading recent activity">Loading recent activity…</p>}
-        {!loading && !jobsError && !history.error && !activity.length && (
-          <>
-            <p className="home-note">No recent activity yet.</p>
-            {speechReady && !jobs.length && (
-              <div className="home-start">
-                <Button variant="primary" onClick={onOpenTranscribe}>Record a meeting</Button>
-                <Button onClick={onOpenDictation}>Try dictation</Button>
-              </div>
-            )}
-          </>
-        )}
+        {!loading && !jobsError && !history.error && !activity.length && <p className="home-note">No recent activity yet.</p>}
         {[...groups].map(([date, items]) => (
           <div key={date} role="group" aria-labelledby={`home-day-${date}`} className={`home-day home-day--${recency(date)}`}>
             <h3 id={`home-day-${date}`}>{date ? dayLabel(date) : "Date unknown"}</h3>

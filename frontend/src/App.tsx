@@ -376,8 +376,6 @@ export default function App() {
                 onFinishSetup={download?.localAi ? () => openSettings("models") : openSpeechSetup}
                 onOpenJob={openJob}
                 onOpenDictation={() => setView("dictation")}
-                speechReady={speech.ready}
-                onOpenTranscribe={() => setView("meetings")}
                 onRetryJobs={() => { void refresh(); }}
               />
             )}

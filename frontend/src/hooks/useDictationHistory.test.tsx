@@ -76,6 +76,18 @@ it("takes the page as it is when nothing was listed", async () => {
   expect(result.current.nextCursor).toBe("new");
 });
 
+it("keeps a known empty list on screen while it reloads", async () => {
+  const list = vi.spyOn(api, "listDictationHistory")
+    .mockResolvedValueOnce(page([], null))
+    .mockReturnValue(new Promise(() => {}));
+  const { result } = renderHook(() => useDictationHistory());
+  await tick();
+  expect(result.current.loading).toBe(false);
+  await tick(5000);
+  expect(list).toHaveBeenCalledTimes(2);
+  expect(result.current.loading).toBe(false);
+});
+
 it("drops an older page when a refresh moved the list on in the meantime", async () => {
   const answers: ((value: DictationHistoryPage) => void)[] = [];
   vi.spyOn(api, "listDictationHistory")

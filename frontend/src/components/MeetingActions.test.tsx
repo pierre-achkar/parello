@@ -128,3 +128,30 @@ it("takes the upload message away once every added file is finished", async () =
   rerender(<MeetingActions {...props} jobs={[]} />);
   expect(screen.queryByText("Files added to Transcribe.")).toBeNull();
 });
+
+it("shows the saved choice of what to record from, and records it", async () => {
+  render(<MeetingActions {...props} settings={{ ...settings, meeting_sources: ["microphone", "system"] }} />);
+  expect(select("Audio source").value).toBe("both");
+  await userEvent.setup().click(screen.getByRole("button", { name: "Start recording" }));
+  expect(props.onRecord).toHaveBeenCalledWith(["microphone", "system"]);
+});
+
+it("saves a new choice of what to record from at once", async () => {
+  const saved: Settings = { ...settings, meeting_sources: ["system"] };
+  vi.mocked(api.updateSettings).mockResolvedValue(saved);
+  render(<MeetingActions {...props} />);
+  await userEvent.setup().selectOptions(select("Audio source"), "system");
+  expect(api.updateSettings).toHaveBeenCalledWith({ meeting_sources: ["system"] });
+  await waitFor(() => expect(props.onSettingsChange).toHaveBeenCalledWith(saved));
+  expect(select("Audio source").value).toBe("system");
+});
+
+it("keeps a new choice for this visit when it cannot be saved", async () => {
+  vi.mocked(api.updateSettings).mockRejectedValue(new Error("offline"));
+  const user = userEvent.setup();
+  render(<MeetingActions {...props} />);
+  await user.selectOptions(select("Audio source"), "both");
+  expect(select("Audio source").value).toBe("both");
+  await user.click(screen.getByRole("button", { name: "Start recording" }));
+  expect(props.onRecord).toHaveBeenCalledWith(["microphone", "system"]);
+});

@@ -41,6 +41,14 @@ def test_the_missing_folder_flag_is_never_stored(client, tmp_path):
     assert "output_folder_missing" not in client.app.state.ctx.settings.get()
 
 
+def test_what_to_record_from_is_kept_by_later_partial_saves(client):
+    saved = client.post("/api/settings?partial=true", json={"meeting_sources": ["system"]}).json()
+    assert saved["meeting_sources"] == ["system"]
+    later = client.post("/api/settings?partial=true", json={"timestamps": True}).json()
+    assert later["meeting_sources"] == ["system"]
+    assert client.get("/api/settings").json()["meeting_sources"] == ["system"]
+
+
 def test_a_drive_that_does_not_answer_does_not_hold_up_the_settings(client, tmp_path, monkeypatch):
     answer, looks = threading.Event(), []
 

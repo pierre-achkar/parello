@@ -285,7 +285,6 @@ export default function App() {
   const onLiveInterrupted = useCallback(() => setRecoveryRefresh((value) => value + 1), []);
   const { live, start, stop, pause, resume } = useLiveSession(onLiveJob, onLiveInterrupted);
   const recordMeeting = useCallback((sources: MeetingAudioSource[]) => {
-    rememberMeetingSources(sources);
     void start({
       sources,
       deviceID: nativeSnapshot?.selected_audio_device_id ?? null,
@@ -307,8 +306,8 @@ export default function App() {
     indicator: settings?.recording_indicator !== false,
     suggestion: settings?.meeting_suggestion !== false,
     startBlockedReason: liveRecordingBlockReason(caps, settings),
-    // The Flow Bar starts the same recording as the Record button, with the last sources chosen in the app.
-    onStart: () => recordMeeting(lastMeetingSources()),
+    // The Flow Bar starts the same recording as the Record button, with the sources chosen on Transcribe.
+    onStart: () => recordMeeting(settings?.meeting_sources ?? ["microphone"]),
     onStop: stop,
     onShowLive: () => goTo("meetings"),
   });
@@ -530,22 +529,4 @@ export default function App() {
       <Toasts />
     </>
   );
-}
-
-const MEETING_SOURCES_KEY = "parello.lastMeetingSources";
-
-/** Per-device convenience: the Flow Bar reuses whatever audio sources the user last recorded with. */
-function rememberMeetingSources(sources: MeetingAudioSource[]) {
-  try { localStorage.setItem(MEETING_SOURCES_KEY, JSON.stringify(sources)); } catch { /* storage unavailable */ }
-}
-
-export function lastMeetingSources(): MeetingAudioSource[] {
-  try {
-    const saved: unknown = JSON.parse(localStorage.getItem(MEETING_SOURCES_KEY) ?? "null");
-    if (Array.isArray(saved)) {
-      const valid = saved.filter((value): value is MeetingAudioSource => value === "microphone" || value === "system");
-      if (valid.length) return [...new Set(valid)];
-    }
-  } catch { /* storage unavailable or corrupt */ }
-  return ["microphone"];
 }

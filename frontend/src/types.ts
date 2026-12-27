@@ -141,6 +141,8 @@ export interface Settings {
   meeting_suggestion: boolean;
   /** What happens when a recording has no speech for 10 minutes. */
   quiet_stop: "stop" | "ask" | "off";
+  /** What a meeting recording captures, as last chosen on Transcribe. */
+  meeting_sources?: MeetingAudioSource[];
   /** What happens to recording audio once transcripts are final. Transcripts are always kept. */
   audio_retention: "keep" | "30d" | "after_final";
   /** What Home greets the user with; "" = no name. */

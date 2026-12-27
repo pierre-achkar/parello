@@ -163,3 +163,23 @@ def test_quiet_stop_defaults_to_stop_and_rejects_bad_values(tmp_path):
     for value in ("ask", "off"):
         prefs.set({**prefs.get(), "quiet_stop": value})
         assert Prefs(path).get()["quiet_stop"] == value
+
+
+def test_meeting_sources_default_to_the_microphone_and_survive_a_restart(tmp_path):
+    path = tmp_path / "prefs.json"
+    prefs = Prefs(path)
+    assert prefs.get()["meeting_sources"] == ["microphone"]
+    for value in (["system"], ["microphone", "system"], ["microphone"]):
+        prefs.set({**prefs.get(), "meeting_sources": value})
+        assert Prefs(path).get()["meeting_sources"] == value
+
+
+@pytest.mark.parametrize("raw, saved", [
+    ("both", ["microphone"]), ([], ["microphone"]), (["speaker"], ["microphone"]),
+    ([1, {"a": 1}], ["microphone"]), (None, ["microphone"]),
+    (["system", "microphone", "system", "x"], ["microphone", "system"]),
+])
+def test_bad_meeting_sources_in_the_file_are_cleaned(tmp_path, raw, saved):
+    path = tmp_path / "prefs.json"
+    path.write_text(json.dumps({"meeting_sources": raw}), encoding="utf-8")
+    assert Prefs(path).get()["meeting_sources"] == saved

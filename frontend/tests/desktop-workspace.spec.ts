@@ -970,6 +970,30 @@ test("native meeting setup exposes microphone and system audio as independent ch
   await expect(page.getByText(/macOS may ask for audio-capture permission/i)).toBeVisible();
 });
 
+test("Record from keeps the choice when the page is loaded again", async ({ page }) => {
+  await installFixtures(page, 1, { liveAvailable: true, liveCached: true });
+  // What the server keeps: a partial save is merged in, and the next page load reads it back.
+  const store: Record<string, unknown> = { ...settings };
+  const saves: unknown[] = [];
+  await page.route((url) => url.pathname === "/api/settings", async (route) => {
+    if (route.request().method() === "POST") {
+      const patch = route.request().postDataJSON() as Record<string, unknown>;
+      saves.push(patch);
+      Object.assign(store, patch);
+    }
+    await route.fulfill({ json: store });
+  });
+
+  await page.goto("/?view=transcribe");
+  const source = page.getByRole("combobox", { name: "Audio source" });
+  await expect(source).toHaveValue("microphone");
+  await source.selectOption("both");
+  await expect.poll(() => saves).toEqual([{ meeting_sources: ["microphone", "system"] }]);
+  await page.evaluate(() => localStorage.clear()); // the Mac app's web storage does not survive a restart
+  await page.reload();
+  await expect(source).toHaveValue("both");
+});
+
 test("live transcript stays readable during catch-up and supports bounded scrollback", async ({ page }) => {
   await installFixtures(page, 1, { liveAvailable: true, liveCached: true });
   await page.addInitScript(() => {

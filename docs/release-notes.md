@@ -38,6 +38,7 @@
 - **Vocabulary** now says what it does: it fixes words that dictation gets wrong. A new term needs both what Parello writes and what to change it to. Terms you added alone are kept and marked “No effect yet”.
 - **Record from** on Transcribe keeps your choice. Parello remembers whether you record the microphone, system audio or both, also after you quit it, and the Flow Bar's record button uses the same choice.
 - **Home** offers **Record a meeting** and **Try dictation** until you have your first recording or dictation.
+- Parello no longer says “Load failed” now and then when nothing is wrong.
 
 ## Parello 0.1.2
 

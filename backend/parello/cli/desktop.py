@@ -166,6 +166,8 @@ def main(argv: Optional[list[str]] = None) -> int:
             port=port,
             log_level="warning",
             access_log=False,
+            # Longer than the pages' 5 s reload. uvicorn's own 5 s closed the connection just as the next request arrived.
+            timeout_keep_alive=75,
         ))
         server.run(sockets=[listener])
         return 0 if server.ready_announced else 1

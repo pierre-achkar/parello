@@ -1380,10 +1380,10 @@ it("says why a transcript has no speaker labels while the download is missing", 
   vi.mocked(api.transcript).mockResolvedValue({ kind: "none", lines: [], speakers: [] });
 
   const view = render(<Reader jobId={job.id} jobs={[job]} onBack={vi.fn()} onRefresh={vi.fn()} speakerPackMissing />);
-  expect(await screen.findByText(/Download speaker labels from Home/)).toBeTruthy();
+  expect(await screen.findByText(/Download speaker labels in Settings › Models/)).toBeTruthy();
 
   view.rerender(<Reader jobId={job.id} jobs={[job]} onBack={vi.fn()} onRefresh={vi.fn()} />);
-  expect(screen.queryByText(/Download speaker labels from Home/)).toBeNull();
+  expect(screen.queryByText(/Download speaker labels in Settings › Models/)).toBeNull();
 });
 
 const budgetLines = ["The budget is fine.", "Next topic.", "Budget again."];

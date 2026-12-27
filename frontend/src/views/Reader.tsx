@@ -656,7 +656,7 @@ export function Reader({ jobId, jobs, briefTemplate, onBriefTemplate, openBrief,
       {job.status === "done" && !job.no_speech && ((job.speaker_labels_pending && !speakerPackReady)
         || (speakerPackMissing && job.mode === "transcribe")) && (
         <div className="note" role="status">
-          Your transcript is ready. Download speaker labels from Home to add them to this recording.
+          Your transcript is ready. Download speaker labels in Settings › Models to add them to this recording.
         </div>
       )}
 

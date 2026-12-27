@@ -230,8 +230,7 @@
 .ob-group { margin-top: 24px; }
 .ob-speech .obbody { padding-block: 24px; }
 .ob-speech-actions { display: flex; flex-wrap: wrap; justify-content: flex-end; gap: 8px; margin-top: 20px; }
-.ob-include { display: inline-flex; align-items: center; gap: 6px; font-size: 13px; white-space: nowrap; }
-.ob-include input { accent-color: var(--flow-accent); }
+.ob-speech .list-row:focus { outline: none; }
 .ob-ok { display: inline-flex; flex: none; color: var(--flow-green); }
 .ob-bar { display: block; width: 100%; height: 5px; margin-top: 7px; accent-color: var(--flow-accent); }
 .ob-result { display: grid; gap: 7px; justify-items: start; margin-top: 20px; }

@@ -363,7 +363,7 @@ export function Onboarding({
             onDownload={localAi.canPick ? () => void startLocalAi() : undefined} />
         )}
       </ul>
-      <p className="on-note">You can add the extras later: speaker labels from Home, local AI in Settings › Models.</p>
+      <p className="on-note">You can add the extras later in Settings › Models.</p>
       <div className="on-tip">
         <img className="on-tip-mark" src="/parrot-front.svg" alt="" width="26" height="30" />
         <span><b>{tipTitle}</b> {tipText}</span>

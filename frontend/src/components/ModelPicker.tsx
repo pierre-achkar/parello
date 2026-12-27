@@ -5,18 +5,20 @@ import type { CleanupMode, DictationPreferences } from "../dictation/types";
 import { useLocalAiDownload } from "../hooks/useLocalAiDownload";
 import { useRecheck } from "../hooks/useRecheck";
 import { isPreparationBusy, KEEP_RUNNING, projectPreparation } from "../models/preparationState";
-import type { ModelsOverview } from "../types";
+import type { ModelsOverview, SpeakerPack } from "../types";
 import { AddOllamaModel, VERDICT } from "./AddOllamaModel";
 import { NotEnoughSpace } from "./NotEnoughSpace";
 import { Button } from "./ui/Button";
 import { toast } from "./ui/Toast";
 
-interface Props {
+export interface ModelPickerProps {
   onRetryCapabilities: () => Promise<void>;
   onPreferencesChanged?: (preferences: DictationPreferences) => void;
   onSpeechPreparationChanged?: () => void;
   /** The speech model may not know the language dictation is set to. */
   languageUnsupported?: boolean;
+  /** The app follows this download; without it there is no speaker labels row. */
+  speakers?: { status: SpeakerPack["status"]; download: () => void };
 }
 
 const ADD = "__add__";
@@ -36,7 +38,7 @@ export function machineSummary(machine: ModelsOverview["machine"]): string {
   ].filter(Boolean).join(" · ");
 }
 
-export function ModelPicker({ onRetryCapabilities, onPreferencesChanged, onSpeechPreparationChanged, languageUnsupported }: Props) {
+export function ModelPicker({ onRetryCapabilities, onPreferencesChanged, onSpeechPreparationChanged, languageUnsupported, speakers }: ModelPickerProps) {
   const [overview, setOverview] = useState<ModelsOverview | null>(null);
   /** Why the models could not be read; `error` is an action that failed and stays until the next one. */
   const [statusError, setStatusError] = useState("");
@@ -218,17 +220,25 @@ export function ModelPicker({ onRetryCapabilities, onPreferencesChanged, onSpeec
           )}
           {failed && op.error && <p className="list-caption is-error" role="alert">{op.error}</p>}
         </div>
-        {overview.speaker_pack && <div className="list-row">
+        {speakers && <div className="list-row" tabIndex={-1}>
           <div className="list-grow">
             <div className="list-title">Speaker labels · pyannote Community-1</div>
             <div className="list-sub">Tells voices apart in recorded meetings.</div>
             <div className="list-sub" role="status">{{
               ready: "Installed",
               downloading: "Downloading…",
-              missing: "Not downloaded",
-              failed: "Download failed",
-            }[overview.speaker_pack.status]}</div>
+              missing: "Not downloaded · 33 MB",
+              failed: "Download failed. Press Download to try again.",
+            }[speakers.status]}</div>
+            {speakers.status === "downloading" && <div className="list-sub">{KEEP_RUNNING}</div>}
           </div>
+          {(speakers.status === "missing" || speakers.status === "failed") && (
+            <button type="button" className="list-btn" aria-label="Download speaker labels" onClick={(event) => {
+              // The button goes away; keep the focus in its row.
+              event.currentTarget.closest<HTMLElement>(".list-row")?.focus();
+              speakers.download();
+            }}>Download</button>
+          )}
         </div>}
         {local &&<div className="list-row" style={{ flexWrap: "wrap" }}>
           {/* The controls go on their own line, so a long model name has room. */}

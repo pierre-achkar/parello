@@ -20,6 +20,7 @@
 **What is different**
 
 - Transcribe has one list with all recordings, and one language for recording and importing.
+- Speaker labels are not ticked in advance any more. They have their own **Download** button, also in **Settings › Models**, and **Not now** on Home takes the offer away.
 - While you record, the live text uses the full width of Transcribe. Import comes back when the recording stops.
 - The Dictation page is simpler: your shortcut in one line, then your dictations. Length, language and cleanup are in the details of each dictation.
 - Dictation cleanup is off in a new installation. Turn it on in **Rewrites**. If you already use Parello, your setting stays as it is.

@@ -13,7 +13,7 @@ const calls: string[] = [];
 /** What the backend answers, by path. A test may change an answer while the app runs. */
 let answers: Record<string, unknown> = {};
 
-function openApp(view: string, setupVersion = 1) {
+function openApp(view: string, setupVersion = 1, patch: Record<string, unknown> = {}) {
   calls.length = 0;
   window.history.replaceState(null, "", `/?view=${view}`);
   answers = {
@@ -28,6 +28,7 @@ function openApp(view: string, setupVersion = 1) {
     "/api/brief-templates": { templates: [{ id: "weekly", name: "Weekly", builtin: false, prompt: "## Wins" }] },
     "/api/models/local_ai/check": { model, installed: false, ollama: "running", can_download: true, message: "" },
     "/api/models/local_ai/install": { state: "idle", model: null, completed: 0, total: 0, message: "" },
+    ...patch,
   };
   vi.stubGlobal("fetch", vi.fn(async (input: string) => {
     const path = input.split("?")[0];
@@ -171,4 +172,38 @@ it("does not call a speech model that is ready a download while its files are st
   await waitFor(() => expect(calls.filter((path) => path === "/api/models").length).toBeGreaterThan(reads));
   await act(() => new Promise((resolve) => setTimeout(resolve, 50)));
   expect(document.querySelector(".bg-status")).toBeNull();
+});
+
+/** Home with speech ready and no speaker labels. */
+function openWithoutSpeakers(settings: object = {}) {
+  return openApp("home", 1, {
+    "/api/models": { ...overview({}, { dictation: { ready: true,
+      options: row("dictation").options.map((option) => ({ ...option, ready: true })) } }), speaker_pack: { status: "missing" } },
+    "/api/settings": { mode: "transcribe", language: "auto", timestamps: false, display_name: "", ...settings },
+  });
+}
+
+it("offers speaker labels on Home until Not now is saved", async () => {
+  const user = openWithoutSpeakers();
+  await screen.findByText("Speaker labels are optional.");
+  answers["/api/settings"] = { ...answers["/api/settings"] as object, speaker_labels_hint: false };
+  await user.click(screen.getByRole("button", { name: "Not now" }));
+  await waitFor(() => expect(screen.queryByText("Speaker labels are optional.")).toBeNull());
+  expect(fetch).toHaveBeenCalledWith("/api/settings?partial=true", expect.objectContaining({ body: JSON.stringify({ speaker_labels_hint: false }) }));
+});
+
+it("never offers speaker labels after Not now", async () => {
+  openWithoutSpeakers({ speaker_labels_hint: false });
+  await waitFor(() => expect(calls).toContain("/api/models"));
+  await act(() => new Promise((resolve) => setTimeout(resolve, 50)));
+  expect(screen.queryByText("Speaker labels are optional.")).toBeNull();
+});
+
+it("keeps the offer and says why when Not now cannot be saved", async () => {
+  const user = openWithoutSpeakers();
+  await screen.findByText("Speaker labels are optional.");
+  delete answers["/api/settings"];
+  await user.click(screen.getByRole("button", { name: "Not now" }));
+  await waitFor(() => expect(screen.getAllByRole("alert").map((alert) => alert.textContent)).toContain("Not here."));
+  expect(screen.getByText("Speaker labels are optional.")).toBeTruthy();
 });

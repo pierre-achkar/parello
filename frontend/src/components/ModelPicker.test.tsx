@@ -49,10 +49,30 @@ it("reports missing runtime without offering a different speech model", async ()
 });
 
 it("lists the speaker model with its install state", async () => {
-  vi.spyOn(api, "getModels").mockResolvedValue({ ...overview(), speaker_pack: { status: "ready" } });
-  renderPicker();
+  vi.spyOn(api, "getModels").mockResolvedValue(overview());
+  render(<ModelPicker onRetryCapabilities={vi.fn().mockResolvedValue(undefined)} speakers={{ status: "ready", download: vi.fn() }} />);
   expect(await screen.findByText("Speaker labels · pyannote Community-1")).toBeTruthy();
   expect(screen.getByText("Installed")).toBeTruthy();
+});
+
+it.each([
+  ["ready", "Installed", false],
+  ["downloading", "Downloading…", false],
+  ["missing", "Not downloaded · 33 MB", true],
+  ["failed", "Download failed. Press Download to try again.", true],
+] as const)("shows speaker labels that are %s", async (status, text, offered) => {
+  vi.spyOn(api, "getModels").mockResolvedValue(overview());
+  const download = vi.fn();
+  render(<ModelPicker onRetryCapabilities={vi.fn().mockResolvedValue(undefined)} speakers={{ status, download }} />);
+  expect(await screen.findByText(text)).toBeTruthy();
+  expect(screen.queryByText(KEEP_RUNNING) !== null).toBe(status === "downloading");
+  const button = screen.queryByRole("button", { name: "Download speaker labels" });
+  expect(button !== null).toBe(offered);
+  if (button) {
+    await userEvent.click(button);
+    expect(download).toHaveBeenCalledOnce();
+    expect(document.activeElement?.textContent).toContain("Speaker labels");
+  }
 });
 
 /** The overview while the shared speech model is being downloaded by an earlier visit. */

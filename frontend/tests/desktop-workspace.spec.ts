@@ -562,9 +562,16 @@ test("first-run speech download stays visible through setup and finishes on Home
   await expect(page.getByRole("heading", { name: "Hi, I'm Parello." })).toBeVisible();
   expect(downloads).toBe(0);
   await page.getByRole("button", { name: "Let's get started" }).click();
-  await expect(page.getByText("1.3 of 2.5 GB")).toBeVisible();
+  // Nothing downloads until the user asks for it.
+  const download = page.getByRole("button", { name: "Download · 2.5 GB" });
+  await expect(download).toBeVisible();
+  await expect(page.getByRole("button", { name: "Set up later" })).toBeVisible();
+  expect(downloads).toBe(0);
+  await download.click();
+  await expect(page.getByText("Downloading… 50%")).toBeVisible();
+  expect(downloads).toBe(1);
   await page.reload();
-  await expect(page.getByText("1.3 of 2.5 GB")).toBeVisible();
+  await expect(page.getByText("Downloading… 50%")).toBeVisible();
   await page.getByRole("button", { name: "Continue in the background" }).click();
   await page.getByRole("button", { name: "Continue" }).click();
   await expect(page.getByText(/still downloading/)).toBeVisible();
@@ -643,12 +650,13 @@ test("first-run setup offers Local AI switched off and downloads it only when sw
 
   await page.goto("/?view=dictation");
   await page.getByRole("button", { name: "Let's get started" }).click();
+  await page.getByRole("button", { name: "Download · 2.5 GB" }).click();
   const localAi = page.getByRole("checkbox", { name: /Local AI for briefs · 9\.5 GB/ });
   await expect(localAi).toBeEnabled();
   await expect(localAi).not.toBeChecked();
   expect(installs).toEqual([]);
   await localAi.click();
-  await expect(page.getByText("Downloading… 50%")).toBeVisible();
+  await expect(page.locator("label").filter({ has: localAi }).getByText("Downloading… 50%")).toBeVisible();
   await expect(localAi).toBeChecked();
   speechDone = true;
   await page.getByRole("button", { name: "Continue", exact: true }).click();
@@ -716,6 +724,10 @@ test("the tour's main button stays in view when a step is taller than the window
 test("while the speech model downloads, the tour keeps its button, its link and the line about not quitting in view", async ({ page }) => {
   await page.setViewportSize({ width: 960, height: 592 });
   await openTallSecondStep(page, false);
+  const download = page.getByRole("button", { name: "Download · 2.5 GB" });
+  await expect(download).toBeInViewport({ ratio: 1 });
+  await expect(page.getByRole("button", { name: "Set up later" })).toBeInViewport({ ratio: 1 });
+  await download.click();
   await expect(page.getByRole("button", { name: "Downloading…" })).toBeInViewport({ ratio: 1 });
   await expect(page.getByRole("button", { name: "Continue in the background" })).toBeInViewport({ ratio: 1 });
   await expect(page.getByText("Don’t quit Parello until the download finishes. Closing the window is fine.")).toBeInViewport({ ratio: 1 });

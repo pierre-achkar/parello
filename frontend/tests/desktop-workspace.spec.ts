@@ -657,7 +657,7 @@ test("first-run setup downloads an extra model only with its own button", async 
   await expect(download).toBeVisible();
   expect(installs).toEqual([]);
   await download.click();
-  const row = page.getByRole("listitem").filter({ hasText: "Local AI · 9.5 GB" });
+  const row = page.getByRole("listitem").filter({ hasText: "Local AI · Gemma 4 E4B · 9.5 GB" });
   await expect(row.getByText("Downloading… 50%")).toBeVisible();
   await expect(download).toHaveCount(0);
   speechDone = true;
@@ -704,7 +704,7 @@ async function openTallSecondStep(page: Page, speechReady: boolean) {
   await page.goto("/");
   await page.getByRole("button", { name: "Let's get started" }).click();
   await expect(page.getByRole("heading", { name: "Teach me to listen" })).toBeFocused();
-  await expect(page.getByText("Recommended for this Mac's 24 GB of memory")).toBeVisible();
+  await expect(page.getByText("Recommended for this Mac.")).toBeVisible();
 }
 
 test("the tour's main button stays in view when a step is taller than the window", async ({ page }) => {

@@ -408,6 +408,7 @@
 .home-stats dt svg, .home-resume-row > svg { flex: none; color: var(--muted); }
 .home-stats dd { margin: 4px 0 0; font-size: 20px; font-weight: 600; font-variant-numeric: tabular-nums; }
 .home-note { margin: 0; color: var(--muted); font-size: 13px; }
+.home-start { display: flex; flex-wrap: wrap; gap: 8px; margin-top: 12px; }
 .home-day { margin-top: 14px; }
 .home-day h3 { margin: 0 0 5px; color: var(--muted); font-size: 12px; font-weight: 500; }
 .home-resume { list-style: none; margin: 0; padding: 0; border: 1px solid var(--line-soft); border-radius: var(--radius-md); background: var(--flow-group); }

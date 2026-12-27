@@ -334,13 +334,12 @@ test("permission denial keeps navigation and file transcription available", asyn
   await page.emulateMedia({ colorScheme: "light" });
   await expect(page.locator("html")).toHaveAttribute("data-color-scheme", "light");
   await page.screenshot({ path: testInfo.outputPath("setup-narrow-light.png") });
-  // The tour works by keyboard alone, and speaker labels stay off when they are switched off.
+  // The tour works by keyboard alone, and speaker labels are only downloaded when their button is pressed.
   await page.keyboard.press("Tab");
   await page.keyboard.press("Enter");
   await expect(page.getByRole("heading", { name: "Teach me to listen" })).toBeFocused();
   await page.keyboard.press("Tab");
-  await page.keyboard.press("Space");
-  await expect(page.getByRole("checkbox", { name: /Speaker labels/ })).not.toBeChecked();
+  await expect(page.getByRole("button", { name: "Download speaker labels" })).toBeFocused();
   await page.keyboard.press("Tab");
   await page.keyboard.press("Enter");
   await expect(page.getByRole("heading", { name: "Let me hear you" })).toBeFocused();
@@ -563,7 +562,7 @@ test("first-run speech download stays visible through setup and finishes on Home
   expect(downloads).toBe(0);
   await page.getByRole("button", { name: "Let's get started" }).click();
   // Nothing downloads until the user asks for it.
-  const download = page.getByRole("button", { name: "Download · 2.5 GB" });
+  const download = page.getByRole("button", { name: "Download speech model · 2.5 GB" });
   await expect(download).toBeVisible();
   await expect(page.getByRole("button", { name: "Set up later" })).toBeVisible();
   expect(downloads).toBe(0);
@@ -627,9 +626,11 @@ test("a model download started in Settings shows in the sidebar on every page", 
   await expect(page.getByText("Downloading Local AI… 50%")).toHaveCount(0);
 });
 
-test("first-run setup offers Local AI switched off and downloads it only when switched on", async ({ page }) => {
+test("first-run setup downloads an extra model only with its own button", async ({ page }) => {
   let speechDone = false;
-  await installFixtures(page, 0, { speechReady: () => speechDone, localAi: true });
+  await installFixtures(page, 0, { speechReady: () => speechDone, localAi: true, speakerPackMissing: true });
+  let speakerDownloads = 0;
+  page.on("request", (request) => { if (request.method() === "POST" && request.url().endsWith("/api/models/speakers/download")) speakerDownloads++; });
   const installs: unknown[] = [];
   let started = false;
   const state = (pct: number) => ({ state: "downloading", model: "gemma4:e4b", completed: pct, total: 100, message: "" });
@@ -650,14 +651,15 @@ test("first-run setup offers Local AI switched off and downloads it only when sw
 
   await page.goto("/?view=dictation");
   await page.getByRole("button", { name: "Let's get started" }).click();
-  await page.getByRole("button", { name: "Download · 2.5 GB" }).click();
-  const localAi = page.getByRole("checkbox", { name: /Local AI for briefs · 9\.5 GB/ });
-  await expect(localAi).toBeEnabled();
-  await expect(localAi).not.toBeChecked();
+  await page.getByRole("button", { name: "Download speech model · 2.5 GB" }).click();
+  await expect(page.getByRole("button", { name: "Download speaker labels" })).toBeVisible();
+  const download = page.getByRole("button", { name: "Download Local AI" });
+  await expect(download).toBeVisible();
   expect(installs).toEqual([]);
-  await localAi.click();
-  await expect(page.locator("label").filter({ has: localAi }).getByText("Downloading… 50%")).toBeVisible();
-  await expect(localAi).toBeChecked();
+  await download.click();
+  const row = page.getByRole("listitem").filter({ hasText: "Local AI · 9.5 GB" });
+  await expect(row.getByText("Downloading… 50%")).toBeVisible();
+  await expect(download).toHaveCount(0);
   speechDone = true;
   await page.getByRole("button", { name: "Continue", exact: true }).click();
   await page.getByRole("button", { name: "Continue", exact: true }).click();
@@ -667,6 +669,7 @@ test("first-run setup offers Local AI switched off and downloads it only when sw
   await expect(page.getByRole("heading", { name: /^Good / })).toBeVisible();
   await expect(page.getByText("Downloading Local AI… 50%")).toBeVisible();
   expect(installs).toEqual([{ model: "gemma4:e4b" }]);
+  expect(speakerDownloads).toBe(0);
 });
 
 test("only people who never finished setup see the tour, and it flies into Home", async ({ browser }) => {
@@ -724,7 +727,7 @@ test("the tour's main button stays in view when a step is taller than the window
 test("while the speech model downloads, the tour keeps its button, its link and the line about not quitting in view", async ({ page }) => {
   await page.setViewportSize({ width: 960, height: 592 });
   await openTallSecondStep(page, false);
-  const download = page.getByRole("button", { name: "Download · 2.5 GB" });
+  const download = page.getByRole("button", { name: "Download speech model · 2.5 GB" });
   await expect(download).toBeInViewport({ ratio: 1 });
   await expect(page.getByRole("button", { name: "Set up later" })).toBeInViewport({ ratio: 1 });
   await download.click();
@@ -780,7 +783,6 @@ test("setup that cannot be saved does not lock the user out", async ({ page }) =
     ? route.fulfill({ status: 400, json: { detail: "Dictation preferences were saved by a newer Parello version." } }) : route.fallback());
   await page.goto("/");
   await page.getByRole("button", { name: "Let's get started" }).click();
-  await page.getByText("Speaker labels · 33 MB").click();
   await page.getByRole("button", { name: "Continue" }).click();
   await page.getByRole("button", { name: "Continue" }).click();
   await page.getByRole("button", { name: "Skip", exact: true }).click();

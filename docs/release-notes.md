@@ -6,7 +6,7 @@
 
 **New**
 
-- **A new design** for every screen, in light and dark, with a new app icon. A short tour helps you set up a new installation.
+- **A new design** for every screen, in light and dark, with a new app icon. A short tour helps you set up a new installation. It says what each model is for, and nothing downloads until you press its button.
 - **Pause a recording.** Nothing is saved while it is paused, and the recording continues without a gap. The Flow Bar and the menu bar say "Paused".
 - **Undo a delete.** Dictations, vocabulary and inserts can be brought back for 5 seconds. If you quit Parello in that time, they are deleted.
 - **Tasks in the Meeting protocol.** Its action items can be ticked off, and show an owner and a date when somebody said them. Check them before you rely on them: the model sometimes lists a suggestion nobody agreed to. Other templates show plain lines.

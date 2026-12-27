@@ -33,7 +33,7 @@ it("downloads the speech model only when Download is pressed, and keeps Continue
   await user.click(button("Let's get started"));
   expect(props.speech.download).not.toHaveBeenCalled();
   expect(button("Set up later")).toBeTruthy();
-  await user.click(button("Download · 2.5 GB"));
+  await user.click(button("Download speech model · 2.5 GB"));
   expect(props.speech.download).toHaveBeenCalledOnce();
   update({ speech: speech({ busy: true, fraction: 0.4 }) });
   expect(button("Downloading…").disabled).toBe(true);
@@ -65,12 +65,15 @@ it("asks for Input Monitoring only when the shortcut needs it", () => {
   update({ snapshot: { ...running, shortcuts: { ...running.shortcuts, running: false } } });
   expect(screen.getByText("Input Monitoring")).toBeTruthy();
 });
-it("says not to quit only while the speech model downloads", () => {
+it("says not to quit while any model downloads", () => {
   step(2);
   const { update } = setup({ speech: speech() });
   expect(screen.queryByText(KEEP_RUNNING)).toBeNull();
-  update({ speech: speech({ busy: true }) });
-  expect(screen.getByText(KEEP_RUNNING)).toBeTruthy();
+  for (const patch of [{ speech: speech({ busy: true }) }, { speech: speech({ speakers: { status: "downloading" } }) },
+    { speech: speech(), localAi: { ...localAi, installing: true } }]) {
+    update(patch);
+    expect(screen.getByText(KEEP_RUNNING)).toBeTruthy();
+  }
 });
 it("can go on while the model still downloads", async () => {
   step(2);
@@ -128,14 +131,14 @@ it("starts nothing by itself when the model becomes known after the step opened"
   update({ speech: known });
   update({ speech: known });
   expect(known.download).not.toHaveBeenCalled();
-  expect(button("Download · 2.5 GB").disabled).toBe(false);
+  expect(button("Download speech model · 2.5 GB").disabled).toBe(false);
 });
 it("warns instead of downloading when space is short, and can look again", async () => {
   const short = speech({ option: { label: "Parakeet TDT v3", size_label: "2.5 GB", runtime_available: true,
     disk_warning: "It needs 2.5 GB, and 1.2 GB is free on this Mac." } });
   const { user, update } = setup({ speech: short });
   await user.click(button("Let's get started"));
-  expect(screen.getByText("Not enough space for Parakeet TDT v3")).toBeTruthy();
+  expect(screen.getByText("Not enough space for the speech model")).toBeTruthy();
   expect(screen.getByText("It needs 2.5 GB, and 1.2 GB is free on this Mac.")).toBeTruthy();
   expect(short.download).not.toHaveBeenCalled();
   await user.click(button("Check again"));
@@ -144,7 +147,7 @@ it("warns instead of downloading when space is short, and can look again", async
   const enough = speech();
   update({ speech: enough });
   expect(enough.download).not.toHaveBeenCalled();
-  expect(button("Download · 2.5 GB").disabled).toBe(false);
+  expect(button("Download speech model · 2.5 GB").disabled).toBe(false);
 });
 it("shows the percent, and the time left only after five seconds of progress", () => {
   vi.useFakeTimers();
@@ -160,45 +163,54 @@ it("shows the percent, and the time left only after five seconds of progress", (
   expect(screen.getByText("Downloading… 40% · about 1 min left")).toBeTruthy();
   expect(screen.getByRole("progressbar").getAttribute("aria-valuenow")).toBe("40");
 });
-it("downloads speaker labels after the speech model", () => {
+it("never downloads speaker labels by itself", async () => {
   step(2);
-  const { props, update } = setup({ speech: speech({ busy: true }) });
-  expect(props.speech.downloadSpeakers).not.toHaveBeenCalled();
+  const busy = speech({ busy: true });
+  const { user, update } = setup({ speech: busy });
   const done = speech({ ready: true });
   update({ speech: done });
-  expect(done.downloadSpeakers).toHaveBeenCalledOnce();
-});
-it("does not download speaker labels that were switched off, also after a reload", async () => {
-  step(2);
-  const { user } = setup({ speech: speech({ busy: true }) });
-  await user.click(screen.getByRole("checkbox", { name: /Speaker labels/ }));
-  cleanup();
-  const { update } = setup({ speech: speech({ busy: true }) });
-  expect((screen.getByRole("checkbox", { name: /Speaker labels/ }) as HTMLInputElement).checked).toBe(false);
-  const done = speech({ ready: true });
-  update({ speech: done });
+  await user.click(button("Continue"));
+  update({ speech: done, leaving: true });
+  expect(busy.downloadSpeakers).not.toHaveBeenCalled();
   expect(done.downloadSpeakers).not.toHaveBeenCalled();
 });
-it("still gets speaker labels when the tour ends before the speech model is there", () => {
-  step(6);
-  const busy = speech({ busy: true });
-  const { update } = setup({ speech: busy });
-  expect(busy.downloadSpeakers).not.toHaveBeenCalled();
-  update({ speech: busy, leaving: true });
-  expect(busy.downloadSpeakers).toHaveBeenCalledOnce();
+it("downloads speaker labels with their own button, and says how it goes", async () => {
+  step(2);
+  const off = speech();
+  const { user, update } = setup({ speech: off });
+  const row = () => screen.getByText("Speaker labels · 33 MB").closest("li")!;
+  await user.click(button("Download speaker labels"));
+  expect(off.downloadSpeakers).toHaveBeenCalledOnce();
+  expect(document.activeElement).toBe(row());
+  update({ speech: speech({ speakers: { status: "downloading" } }) });
+  expect(row().textContent).toContain("Downloading…");
+  expect(row().querySelector("button")).toBeNull();
+  update({ speech: speech({ speakers: { status: "failed" } }) });
+  expect(row().textContent).toContain("Couldn’t download. Press Download to try again.");
+  expect(button("Download speaker labels")).toBeTruthy();
+  update({ speech: speech({ speakers: { status: "ready" } }) });
+  expect(row().textContent).toContain("Ready");
+  expect(row().querySelector("button")).toBeNull();
 });
-it("starts Local AI only when it is switched on", async () => {
+it("says what each model is for", () => {
+  step(2);
+  setup({ speech: speech() });
+  for (const text of ["I can't work without my speech model. The other two are extras. Everything stays on your Mac.", "Speech model · 2.5 GB", "Needed. Without it I can't write down meetings or type what you dictate.",
+    "Optional. Shows who said what in a meeting.", "Optional. Writes briefs, polishes transcripts and cleans up dictation."]) {
+    expect(screen.getByText(text)).toBeTruthy();
+  }
+  expect(screen.queryByRole("checkbox")).toBeNull();
+});
+it("starts Local AI only with its own button", async () => {
   step(2);
   const start = vi.fn(async () => {});
   const { user } = setup({ localAi: { ...localAi, start } });
-  const box = screen.getByRole("checkbox", { name: /Local AI for briefs/ }) as HTMLInputElement;
-  expect(box.checked).toBe(false);
   expect(start).not.toHaveBeenCalled();
-  await user.click(box);
+  await user.click(button("Download Local AI"));
   expect(start).toHaveBeenCalledOnce();
 });
 
-it("says why this model until there is a status to show", () => {
+it("says why this model, also while it downloads, until there is a message", () => {
   step(2);
   const why = "Test. Recommended for this Mac.";
   const { update } = setup({ localAi: { ...localAi, why } });
@@ -206,9 +218,14 @@ it("says why this model until there is a status to show", () => {
   update({ localAi: { ...localAi, why, status: "Not downloaded" } });
   expect(screen.getByText(why)).toBeTruthy();
   expect(screen.queryByText("Not downloaded")).toBeNull();
-  update({ localAi: { ...localAi, why, status: "Downloading… 37%" } });
+  update({ localAi: { ...localAi, why, installing: true, canPick: false, status: "Downloading… 37%" } });
+  expect(screen.getByText(why)).toBeTruthy();
   expect(screen.getByText("Downloading… 37%")).toBeTruthy();
+  expect(screen.queryByRole("button", { name: "Download Local AI" })).toBeNull();
+  update({ localAi: { ...localAi, why, canPick: false, status: "Local AI is starting…" } });
+  expect(screen.getByText("Local AI is starting…")).toBeTruthy();
   expect(screen.queryByText(why)).toBeNull();
+  expect(screen.queryByRole("button", { name: "Download Local AI" })).toBeNull();
 });
 
 it("lets macOS ask for the microphone first, and never by itself", async () => {

@@ -29,13 +29,18 @@ const SOURCE_OPTIONS: Record<string, MeetingAudioSource[]> = {
   both: ["microphone", "system"],
 };
 
+/** The menu's value for a saved list of sources. */
+const sourceKey = (sources?: MeetingAudioSource[]) =>
+  sources?.includes("system") ? (sources.includes("microphone") ? "both" : "system") : "microphone";
+
 export function MeetingActions({
   caps, settings, jobs, recording, liveCard, microphoneDenied = false, notice,
   onRecord, onUploaded, onOpenSettings, onOpenSystemSettings,
   onSettingsChange,
 }: Props) {
   const picker = useRef<HTMLInputElement>(null);
-  const [source, setSource] = useState("microphone");
+  const [picked, setPicked] = useState<string | null>(null);
+  const source = picked ?? sourceKey(settings?.meeting_sources);
   const [uploading, setUploading] = useState(false);
   const [dragging, setDragging] = useState(false);
   const [uploadNotice, setUploadNotice] = useState<{ message: string; error: boolean; ids?: string[] } | null>(null);
@@ -74,6 +79,14 @@ export function MeetingActions({
     } finally {
       setSavingLanguage(false);
     }
+  }
+
+  async function chooseSource(value: string) {
+    setPicked(value);
+    setMicAlertClosed(false);
+    try {
+      onSettingsChange?.(await api.updateSettings({ meeting_sources: SOURCE_OPTIONS[value] }));
+    } catch { /* still the choice for this visit; it is only not remembered */ }
   }
 
   function record() {
@@ -173,7 +186,7 @@ export function MeetingActions({
           <label className="tr-option tnew__source">
             <span>Record from</span>
             <select aria-label="Audio source" value={source}
-                    onChange={(event) => { setSource(event.currentTarget.value); setMicAlertClosed(false); }}>
+                    onChange={(event) => void chooseSource(event.currentTarget.value)}>
               <option value="microphone">Microphone</option>
               <option value="system">System audio</option>
               <option value="both">Microphone + system</option>

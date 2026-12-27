@@ -54,6 +54,8 @@ DEFAULTS: dict[str, Any] = {
     "meeting_suggestion": True,
     # When a recording goes quiet for 2 minutes: "stop" = warn, then stop; "ask" = warn only; "off".
     "quiet_stop": "stop",
+    # What a meeting recording captures, as last chosen on Transcribe; the Flow Bar's record button uses it too.
+    "meeting_sources": ["microphone"],
     # Recording audio retention: "keep", "30d" or "after_final". Only audio.
     "audio_retention": "keep",
     # Brief templates: last template picked in the Brief tab, and the brief's language
@@ -66,6 +68,7 @@ DEFAULTS: dict[str, Any] = {
 BRIEF_LANGUAGES = ("auto", "en", "de")
 AUDIO_RETENTION = ("keep", "30d", "after_final")
 QUIET_STOP = ("stop", "ask", "off")
+MEETING_SOURCES = ("microphone", "system")
 
 
 def _count(value: object) -> Optional[int]:
@@ -130,6 +133,9 @@ def clean(raw: object) -> dict[str, Any]:
 
     if data.get("quiet_stop") in QUIET_STOP:
         out["quiet_stop"] = data["quiet_stop"]
+
+    sources = data.get("meeting_sources")
+    out["meeting_sources"] = [s for s in MEETING_SOURCES if isinstance(sources, list) and s in sources] or ["microphone"]
 
     if data.get("audio_retention") in AUDIO_RETENTION:
         out["audio_retention"] = data["audio_retention"]

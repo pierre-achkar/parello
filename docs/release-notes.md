@@ -36,6 +36,7 @@
 - **Settings › Models** and first-run setup now say why a local AI model is recommended for this Mac. If you choose a model that is heavy for this Mac's memory, Parello says so before the download. If it is too large for this Mac, **Download** is greyed out.
 - A brief that gets stuck now stops by itself. A local AI model sometimes repeats one word without end, and Parello used to wait up to 15 minutes. Now it notices within seconds and tries again by itself, up to three attempts in all. Only if none of them finishes does it say so and offer **Try again**.
 - **Vocabulary** now says what it does: it fixes words that dictation gets wrong. A new term needs both what Parello writes and what to change it to. Terms you added alone are kept and marked “No effect yet”.
+- **Record from** on Transcribe keeps your choice. Parello remembers whether you record the microphone, system audio or both, also after you quit it, and the Flow Bar's record button uses the same choice.
 
 ## Parello 0.1.2
 

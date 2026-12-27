@@ -356,7 +356,7 @@ export function Tour({
             onDownload={speakers && (() => void speech.downloadSpeakers())} />
         )}
         {localAi.model && (
-          <ExtraRow name="Local AI" title={`Local AI${localAi.size ? ` · ${localAi.size}` : ""}`}
+          <ExtraRow name="Local AI" title={localAi.title}
             does="Writes briefs, polishes transcripts and cleans up dictation."
             note={localAi.installed || localAi.installing || ["", "Checking…", "Not downloaded"].includes(localAi.status) ? localAi.why : localAi.status}
             ready={localAi.installed} busy={localAi.installing ? localAi.status : localAi.include ? "Downloading…" : undefined}

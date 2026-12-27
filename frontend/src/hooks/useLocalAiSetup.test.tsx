@@ -3,7 +3,7 @@ import { afterEach, expect, it, vi } from "vitest";
 
 import { api, LOCAL_AI_INSTALL_STARTED } from "../api";
 import { row } from "../components/modelsFixture";
-import type { LocalModelInstall } from "../types";
+import type { LocalModelInstall, ModelRow } from "../types";
 import { useLocalAiSetup } from "./useLocalAiSetup";
 
 const install = (patch: Partial<LocalModelInstall> = {}): LocalModelInstall =>
@@ -22,11 +22,13 @@ async function startElsewhere(next: LocalModelInstall) {
   return hook.result;
 }
 
-it("says which model it is and why, and nothing without a row", () => {
+it("names the model in its title and says shortly how it fits this Mac", () => {
   vi.spyOn(api, "getLocalInstall").mockResolvedValue(install());
-  expect(renderHook(() => useLocalAiSetup(localRow, false)).result.current.why)
-    .toBe(`Qwen 3.5 4B. ${localRow.recommended.reason}`);
-  expect(renderHook(() => useLocalAiSetup(undefined, false)).result.current.why).toBe("");
+  const setup = (next?: ModelRow) => renderHook(() => useLocalAiSetup(next, false)).result.current;
+  expect(setup(localRow).title).toContain("Local AI · Qwen 3.5 4B");
+  expect(setup(localRow).why).toBe("Recommended for this Mac.");
+  expect(setup({ ...localRow, recommended: { ...localRow.recommended, low_memory: true } }).why).toBe("May run slowly on this Mac.");
+  expect(setup().why).toBe("");
 });
 
 it("picks up a download started on another screen", async () => {

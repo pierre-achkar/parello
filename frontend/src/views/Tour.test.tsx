@@ -210,10 +210,11 @@ it("starts Local AI only with its own button", async () => {
   expect(start).toHaveBeenCalledOnce();
 });
 
-it("says why this model, also while it downloads, until there is a message", () => {
+it("names the model, and says how it fits this Mac until there is a message", () => {
   step(2);
-  const why = "Test. Recommended for this Mac.";
+  const why = "Recommended for this Mac.";
   const { update } = setup({ localAi: { ...localAi, why } });
+  expect(screen.getByText("Local AI · Test · 3.3 GB")).toBeTruthy();
   expect(screen.getByText(why)).toBeTruthy();
   update({ localAi: { ...localAi, why, status: "Not downloaded" } });
   expect(screen.getByText(why)).toBeTruthy();

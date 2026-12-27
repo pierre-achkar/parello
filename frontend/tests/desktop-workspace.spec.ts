@@ -240,7 +240,7 @@ async function installFixtures(page: Page, setupVersion = 1, options: {
 }
 
 /** From the welcome step to Home, without dictation. */
-async function leaveTour(page: Page) {
+async function leaveOnboarding(page: Page) {
   await page.getByRole("button", { name: "Skip dictation for now" }).click();
   await page.getByRole("button", { name: "Skip", exact: true }).click();
   await page.getByRole("button", { name: "Open Parello" }).click();
@@ -334,7 +334,7 @@ test("permission denial keeps navigation and file transcription available", asyn
   await page.emulateMedia({ colorScheme: "light" });
   await expect(page.locator("html")).toHaveAttribute("data-color-scheme", "light");
   await page.screenshot({ path: testInfo.outputPath("setup-narrow-light.png") });
-  // The tour works by keyboard alone, and speaker labels are only downloaded when their button is pressed.
+  // The onboarding works by keyboard alone, and speaker labels are only downloaded when their button is pressed.
   await page.keyboard.press("Tab");
   await page.keyboard.press("Enter");
   await expect(page.getByRole("heading", { name: "Teach me to listen" })).toBeFocused();
@@ -344,7 +344,7 @@ test("permission denial keeps navigation and file transcription available", asyn
   await page.keyboard.press("Enter");
   await expect(page.getByRole("heading", { name: "Let me hear you" })).toBeFocused();
   await expect(page.getByRole("button", { name: "Continue" })).toBeDisabled();
-  await leaveTour(page);
+  await leaveOnboarding(page);
   await expect(page.getByRole("heading", { name: /Good (morning|afternoon|evening)/ })).toBeVisible();
   await expect(page.locator(".home-setup")).toHaveCount(1);
   await expect(page.getByText("Speaker labels are optional.")).toBeVisible();
@@ -672,13 +672,13 @@ test("first-run setup downloads an extra model only with its own button", async 
   expect(speakerDownloads).toBe(0);
 });
 
-test("only people who never finished setup see the tour, and it flies into Home", async ({ browser }) => {
+test("only people who never finished setup see the onboarding, and it flies into Home", async ({ browser }) => {
   for (const setupVersion of [0, 1]) {
     const context = await browser.newContext({ reducedMotion: "no-preference" });
     const page = await context.newPage();
     await installFixtures(page, setupVersion, { speechReady: () => true });
-    // An unfinished step must not bring the tour back for somebody who has finished setup.
-    await page.addInitScript(() => sessionStorage.setItem("parello.tour", "6"));
+    // An unfinished step must not bring the onboarding back for somebody who has finished setup.
+    await page.addInitScript(() => sessionStorage.setItem("parello.onboarding", "6"));
     await page.goto("/");
     if (setupVersion === 0) {
       let saves = 0;
@@ -707,7 +707,7 @@ async function openTallSecondStep(page: Page, speechReady: boolean) {
   await expect(page.getByText("Recommended for this Mac.")).toBeVisible();
 }
 
-test("the tour's main button stays in view when a step is taller than the window", async ({ page }) => {
+test("the onboarding's main button stays in view when a step is taller than the window", async ({ page }) => {
   await openTallSecondStep(page, true);
   const button = page.getByRole("button", { name: "Continue", exact: true });
   const body = page.locator(".on-body");
@@ -724,7 +724,7 @@ test("the tour's main button stays in view when a step is taller than the window
   }
 });
 
-test("while the speech model downloads, the tour keeps its button, its link and the line about not quitting in view", async ({ page }) => {
+test("while the speech model downloads, the onboarding keeps its button, its link and the line about not quitting in view", async ({ page }) => {
   await page.setViewportSize({ width: 960, height: 592 });
   await openTallSecondStep(page, false);
   const download = page.getByRole("button", { name: "Download speech model · 2.5 GB" });
@@ -736,7 +736,7 @@ test("while the speech model downloads, the tour keeps its button, its link and 
   await expect(page.getByText("Don’t quit Parello until the download finishes. Closing the window is fine.")).toBeInViewport({ ratio: 1 });
 });
 
-test("an error in the tour is not covered by the actions that stay in view", async ({ page }) => {
+test("an error in the onboarding is not covered by the actions that stay in view", async ({ page }) => {
   await installFixtures(page, 0, { speechReady: () => true });
   await page.route("**/api/settings**", (route) => route.request().method() === "GET"
     ? route.fallback() : route.fulfill({ status: 500, json: { detail: "The disk is full." } }));
@@ -758,7 +758,7 @@ test("an error in the tour is not covered by the actions that stay in view", asy
   })).toBe(true);
 });
 
-test("a tour step that is only a little taller than the window loses nothing behind its actions", async ({ page }) => {
+test("an onboarding step that is only a little taller than the window loses nothing behind its actions", async ({ page }) => {
   await installFixtures(page, 0, { speechReady: () => true });
   await page.setViewportSize({ width: 960, height: 592 });   // the page in the window a new installation opens with
   await page.goto("/");
@@ -792,7 +792,7 @@ test("setup that cannot be saved does not lock the user out", async ({ page }) =
   await page.getByRole("button", { name: "Open Parello anyway" }).click();
   await expect(page.getByRole("heading", { name: /^Good / })).toBeVisible();
   await expect(page.locator(".on, .on-home")).toHaveCount(0);
-  expect(await page.evaluate(() => sessionStorage.getItem("parello.tour"))).toBeNull();
+  expect(await page.evaluate(() => sessionStorage.getItem("parello.onboarding"))).toBeNull();
   // The later setup screen saves the same file, so it must let the user out too.
   await page.getByRole("button", { name: "Speaker label setup" }).click();
   await page.getByRole("button", { name: "Open Parello" }).click();
@@ -805,7 +805,7 @@ test("setup that cannot be saved does not lock the user out", async ({ page }) =
   await expect(page.getByRole("heading", { name: "Hi, I'm Parello." })).toBeVisible();
 });
 
-test("the tour never replaces an app that is already in use", async ({ page }) => {
+test("the onboarding never replaces an app that is already in use", async ({ page }) => {
   await installFixtures(page, 0, { speechReady: () => true });
   let fail = true;
   await page.route("**/api/dictation-preferences", (route) => fail ? route.fulfill({ status: 503, json: { detail: "Not ready." } }) : route.fallback());
@@ -880,13 +880,13 @@ test("shortcut practice only shows results for the focused field and can be skip
   await page.getByRole("button", { name: "Continue" }).click();
   await expect(page.getByRole("textbox", { name: "Practice dictation" })).toBeFocused();
   await expect(page.locator(".on-listen")).toHaveText("Hold Right Option");
-  const tourArm = (await actions()).at(-1)!.armId;
+  const onboardingArm = (await actions()).at(-1)!.armId;
   await page.evaluate((id) => {
     window.dispatchEvent(new CustomEvent("parello:practice-result", { detail: { armId: id, text: "My first words." } }));
-  }, tourArm);
+  }, onboardingArm);
   await expect(page.getByText("My first words.")).toBeVisible();
   await page.getByRole("button", { name: "Sounds right" }).click();
-  await expect.poll(async () => (await actions()).at(-1)).toEqual({ type: "practice.disarm", armId: tourArm });
+  await expect.poll(async () => (await actions()).at(-1)).toEqual({ type: "practice.disarm", armId: onboardingArm });
   await page.evaluate(() => { (Reflect.get(window, "practiceTestActions") as unknown[]).length = 0; });
   await page.getByRole("button", { name: "Skip", exact: true }).click();
   await page.getByRole("button", { name: "Open Parello" }).click();

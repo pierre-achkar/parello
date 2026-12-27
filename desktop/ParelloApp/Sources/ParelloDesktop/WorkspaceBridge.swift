@@ -249,6 +249,9 @@ final class WorkspaceBridge: NSObject, WKNavigationDelegate, WKUIDelegate, WKDow
                     disarmPractice()
                 }
                 replyHandler(["ok": true, "value": [:] as [String: Bool]], nil)
+            case "call.check":
+                guard Set(body.keys) == ["type"] else { throw BridgeError.invalidRequest }
+                replyHandler(["ok": true, "value": ["active": controller.callIsRunning]], nil)
             case "meeting.capture.start":
                 guard Set(body.keys) == ["type", "sources", "deviceID"],
                       let sources = body["sources"] as? [String], !sources.isEmpty else {
@@ -289,8 +292,9 @@ final class WorkspaceBridge: NSObject, WKNavigationDelegate, WKUIDelegate, WKDow
                     self.meetingCapture = capture
                     self.setCaptureActivity(true)
                     do {
-                        try await capture.start(sources: sources, deviceID: deviceID)
-                        replyHandler(["ok": true, "value": ["started": true]], nil)
+                        let running = try await capture.start(sources: sources, deviceID: deviceID)
+                        if running.count < sources.count { self.controller.showMicrophoneOnlyCaption() }
+                        replyHandler(["ok": true, "value": ["started": true, "sources": running] as [String: Any]], nil)
                     } catch {
                         self.meetingCapture = nil
                         self.setCaptureActivity(false)

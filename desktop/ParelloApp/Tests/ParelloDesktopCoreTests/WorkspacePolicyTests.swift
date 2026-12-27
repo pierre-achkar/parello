@@ -53,6 +53,7 @@ final class WorkspacePolicyTests: XCTestCase {
         XCTAssertTrue(policy.allowsBridgeAction("meeting.capture.stop"))
         XCTAssertTrue(policy.allowsBridgeAction("meeting.capture.cancel"))
         XCTAssertTrue(policy.allowsBridgeAction("meeting.state"))
+        XCTAssertTrue(policy.allowsBridgeAction("call.check"))
         XCTAssertTrue(policy.allowsBridgeAction("flowbar.position.update"))
         XCTAssertFalse(policy.allowsBridgeAction("meeting.start"))
         XCTAssertFalse(policy.allowsBridgeAction("flowbar.hide"))

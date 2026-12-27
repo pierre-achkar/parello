@@ -30,6 +30,12 @@ final class CallDetectorTests: XCTestCase {
         XCTAssertNil(step(&s, ["com.apple.voicememos"]))
     }
 
+    func testSaysWhetherAnyoneOnACallUsesTheMicrophone() {
+        XCTAssertTrue(CallApps.isCall(["com.apple.voicememos", "com.google.Chrome.helper"]))
+        XCTAssertFalse(CallApps.isCall(["com.apple.voicememos"]))
+        XCTAssertFalse(CallApps.isCall([]))
+    }
+
     func testSuggestsOnceThenHidesAfterFifteenSeconds() {
         var s = MeetingSuggestion()
         XCTAssertEqual(step(&s, [zoom]), .suggest(app: zoom))

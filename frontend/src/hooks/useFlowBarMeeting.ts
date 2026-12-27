@@ -16,7 +16,8 @@ interface Options {
   suggestion: boolean;
   /** Why recording cannot start right now (same guards as the Record button), or null. */
   startBlockedReason: string | null;
-  onStart: () => void;
+  /** `both`: microphone and system audio, whatever is saved. */
+  onStart: (both: boolean) => void;
   onStop: () => void;
   onShowLive: () => void;
   /** No-speech warning: shown in the Flow Bar, which can send `keep`. */
@@ -37,10 +38,10 @@ export function useFlowBarMeeting({ live, reminder, indicator, suggestion, start
     const onCommand = (event: Event) => {
       const action = (event as CustomEvent<{ action?: string }>).detail?.action;
       const current = handlers.current;
-      if (action === "start") {
+      if (action === "start" || action === "start-both") {
         if (current.live.active) return;
         if (current.startBlockedReason) report({ state: "error", message: current.startBlockedReason });
-        else current.onStart();
+        else current.onStart(action === "start-both");
       } else if (action === "stop") current.onStop();
       else if (action === "show-live") current.onShowLive();
       else if (action === "keep") current.onKeep?.();

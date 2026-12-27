@@ -60,6 +60,10 @@ public final class PermissionService {
         string: "x-apple.systempreferences:com.apple.settings.PrivacySecurity.extension?Privacy_ListenEvent"
     )!
 
+    public static let systemAudioSettingsURL = URL(
+        string: "x-apple.systempreferences:com.apple.settings.PrivacySecurity.extension?Privacy_ScreenCapture"
+    )!
+
     private let microphoneStatusProvider: () -> PermissionStatus
     private let accessibilityStatusProvider: () -> PermissionStatus
     private let inputMonitoringStatusProvider: () -> PermissionStatus
@@ -182,6 +186,11 @@ public final class PermissionService {
     /// Opens the setting needed to grant microphone access after an explicit failed attempt.
     public func openMicrophoneSettings() {
         settingsOpener(Self.microphoneSettingsURL)
+    }
+
+    /// Opens Screen & System Audio Recording, where system audio is allowed.
+    public func openSystemAudioSettings() {
+        settingsOpener(Self.systemAudioSettingsURL)
     }
 
     /// Opens Keyboard settings, where "Press the globe (fn) key to" lives.

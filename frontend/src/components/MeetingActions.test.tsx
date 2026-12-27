@@ -1,12 +1,14 @@
-import { cleanup, createEvent, fireEvent, render, screen, waitFor } from "@testing-library/react";
+import { act, cleanup, createEvent, fireEvent, render, screen, waitFor } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import { afterEach, beforeEach, expect, it, vi } from "vitest";
 
 import { api } from "../api";
+import { hasNativeBridge, nativeBridge } from "../dictation/nativeBridge";
 import type { Capabilities, Job, Settings } from "../types";
 import { MeetingActions } from "./MeetingActions";
 
 vi.mock("../api", () => ({ api: { updateSettings: vi.fn(), upload: vi.fn() } }));
+vi.mock("../dictation/nativeBridge", () => ({ hasNativeBridge: vi.fn(), nativeBridge: { callIsRunning: vi.fn() } }));
 
 const caps = {
   asr_backend: "parakeet", asr_model: "parakeet", asr_cached: true, diarization_available: true,
@@ -154,4 +156,35 @@ it("keeps a new choice for this visit when it cannot be saved", async () => {
   expect(select("Audio source").value).toBe("both");
   await user.click(screen.getByRole("button", { name: "Start recording" }));
   expect(props.onRecord).toHaveBeenCalledWith(["microphone", "system"]);
+});
+
+const onACall = (active = true) => {
+  vi.mocked(hasNativeBridge).mockReturnValue(true);
+  vi.mocked(nativeBridge.callIsRunning).mockResolvedValue({ active });
+};
+const offer = () => screen.queryByRole("button", { name: "Record both" });
+const settle = () => act(() => new Promise<void>((resolve) => setTimeout(resolve, 0)));
+
+it("offers to record both sides of a call, without saving that choice", async () => {
+  onACall();
+  render(<MeetingActions {...props} />);
+  await userEvent.setup().click(await screen.findByRole("button", { name: "Record both" }));
+  expect(screen.getByText("Looks like you’re on a call. Record both sides?")).toBeTruthy();
+  expect(props.onRecord).toHaveBeenCalledWith(["microphone", "system"]);
+  expect(api.updateSettings).not.toHaveBeenCalled();
+  expect(select("Audio source").value).toBe("microphone");
+});
+
+it.each([
+  ["there is no call", {}, false],
+  ["both sides are chosen already", { settings: { ...settings, meeting_sources: ["microphone", "system"] } as Settings }, true],
+  ["the suggestion is switched off", { settings: { ...settings, meeting_suggestion: false } as Settings }, true],
+  ["the microphone is denied", { microphoneDenied: true }, true],
+  ["a model is missing", { caps: { ...caps, live: { ...caps.live, cached: false } } as Capabilities }, true],
+  ["a recording runs", { recording: true }, true],
+])("offers nothing when %s", async (_, over, active) => {
+  onACall(active);
+  render(<MeetingActions {...props} {...over} />);
+  await settle();
+  expect(offer()).toBeNull();
 });

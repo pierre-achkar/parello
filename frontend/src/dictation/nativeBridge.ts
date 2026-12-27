@@ -25,7 +25,7 @@ export const nativeBridge = {
   requestMicrophone: () => callNative<NativeWorkspaceSnapshot>({ type: "permissions.request", permission: "microphone" }),
   requestInputMonitoring: () => callNative<NativeWorkspaceSnapshot>({ type: "permissions.request", permission: "input_monitoring" }),
   retryShortcuts: () => callNative<NativeWorkspaceSnapshot>({ type: "shortcuts.retry" }),
-  openSettings: (section: "microphone" | "accessibility" | "input_monitoring" | "keyboard") =>
+  openSettings: (section: "microphone" | "accessibility" | "input_monitoring" | "keyboard" | "system_audio") =>
     callNative<{ opened: boolean }>({ type: "settings.open", section }),
   updateShortcuts: (key: string) =>
     callNative<NativeWorkspaceSnapshot>({ type: "shortcuts.update", key }),
@@ -51,7 +51,9 @@ export const nativeBridge = {
   disarmPractice: (armId: string) => callNative<unknown>({ type: "practice.disarm", armId }),
   practiceScope: (active: boolean) => callNative<unknown>({ type: "practice.scope", active }),
   startMeetingCapture: (sources: Array<"microphone" | "system">, deviceID: string | null) =>
-    callNative<{ started: boolean }>({ type: "meeting.capture.start", sources, deviceID }),
+    callNative<{ started: boolean; sources?: Array<"microphone" | "system"> }>({ type: "meeting.capture.start", sources, deviceID }),
+  /** Whether a call or meeting app is using the microphone right now. */
+  callIsRunning: () => callNative<{ active: boolean }>({ type: "call.check" }),
   stopMeetingCapture: () => callNative<{ stopped: boolean }>({ type: "meeting.capture.stop" }),
   // Fire and forget: a missing bridge or a failed post must never break the app.
   notifyReady: (what: "local-ai" | "speech") => {

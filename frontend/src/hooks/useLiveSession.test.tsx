@@ -850,3 +850,25 @@ it("counts only recorded time", async () => {
   expect(elapsedSeconds(result.current.live, Date.now())).toBe(15);
   expect(elapsedSeconds({ startedAt: 0, pausedAt: null } as LiveState, Date.now())).toBe(0);
 });
+
+it("goes on with the microphone alone when macOS does not let system audio start", async () => {
+  vi.stubGlobal("WebSocket", FakeWebSocket);
+  vi.spyOn(nativeBridge, "startMeetingCapture").mockResolvedValue({ started: true, sources: ["microphone"] });
+  const { result } = renderHook(() => useLiveSession(vi.fn()));
+
+  await act(async () => result.current.start({ sources: ["microphone", "system"], deviceID: null, language: "auto" }));
+  const socket = FakeWebSocket.instances[0];
+  act(() => socket.open());
+  await act(async () => socket.message(captureReady()));
+
+  expect(result.current.live.active).toBe(true);
+  expect(result.current.live.ready).toBe(true);
+  expect(result.current.live.microphoneOnly).toBe(true);
+  expect(result.current.live.notice).toBeNull();
+  expect(socket.sent.map((message) => JSON.parse(message)).filter((message) => message.type === "source_failure"))
+    .toEqual([{ type: "source_failure", source_id: "system", timestamp_s: 0, message: "macOS hasn’t allowed it.", capture_epoch: "test-epoch" }]);
+  act(() => socket.message({ type: "ready", backend: "parakeet", model: "fake-model" }));
+  act(() => socket.message({ type: "partial", segments: [] }));
+  expect(result.current.live.microphoneOnly).toBe(true);
+  await act(async () => socket.message({ type: "job", id: "job-1" }));
+});

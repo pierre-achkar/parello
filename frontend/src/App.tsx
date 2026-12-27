@@ -34,6 +34,7 @@ import { pickBriefTemplate } from "./views/reader/BriefTab";
 import { Snippets } from "./views/Snippets";
 import { Templates } from "./views/Templates";
 import { Onboarding } from "./views/Onboarding";
+import { Tour } from "./views/Tour";
 import { Transforms } from "./views/Transforms";
 import type { Capabilities, DictionaryEntry, DictationCapabilities, Job, MeetingAudioSource, Settings, Snippet } from "./types";
 
@@ -143,6 +144,7 @@ export default function App() {
   }
   if (onboarding === "open" && dictationPreferences?.setup_version !== 0) setOnboarding("leaving");
   const needsOnboarding = onboarding === "open";
+  const [touring, setTouring] = useState(false);
   const inSetup = needsOnboarding || resumeSetup;
   const localAi = useLocalAiSetup(speech.localAi, inSetup);
   // Tell the user when a background download finishes; only transitions seen in this session count.
@@ -295,6 +297,8 @@ export default function App() {
   const [reminderDismissed, setReminderDismissed] = useState(false);
   useEffect(() => { if (!live.active) setReminderDismissed(false); }, [live.active]);
   useEffect(() => { setParrotQuiet(live.active); }, [live.active]);
+  // Settings and a recording need the whole page.
+  useEffect(() => { if (route.view === "settings" || live.active) setTouring(false); }, [route.view, live.active]);
   const showReminder = live.active && !reminderDismissed && settings?.recording_reminder !== false;
   const dismissReminder = useCallback(() => setReminderDismissed(true), []);
   const { warning: quiet, keep: keepRecording } = useQuietStop(live, settings?.quiet_stop ?? "stop", stop);
@@ -337,9 +341,9 @@ export default function App() {
           onArmPractice={nativeBridge.armPractice}
           onDisarmPractice={nativeBridge.disarmPractice}
           onPracticeScope={nativeBridge.practiceScope}
-          onFinish={() => { setView("home"); void leaveSpeechSetup(); }}
+          onFinish={(tour) => { setTouring(tour); setView(tour ? "meetings" : "home"); void leaveSpeechSetup(); }}
           actionError={setupError}
-          onOpenAnyway={() => { setView("home"); setOnboarding("leaving"); }}
+          onOpenAnyway={() => { setTouring(false); setView("home"); setOnboarding("leaving"); }}
           leaving={onboarding === "leaving"}
           onLeft={() => setOnboarding("closed")}
         />
@@ -521,12 +525,17 @@ export default function App() {
           appearanceError={appearance.error}
           appearanceSaving={appearance.saving}
           onAppearanceChange={appearance.updateAppearance}
+          onStartTour={live.active ? undefined : () => leave(() => { setView("meetings"); setTouring(true); })}
         />
       )}
 
       {live.active && pageRoute.view !== "meetings" && <LivePanel live={live}
         speakerish={!!settings && settings.mode !== "transcribe" && caps?.diarization_available === true}
         onStop={stop} onPause={pause} onResume={resume} reminder={showReminder} onDismissReminder={dismissReminder} quiet={quiet} onKeep={keepRecording} />}
+      {touring && onboarding === "closed" && (
+        <Tour view={pageRoute.view} shortcut={nativeSnapshot?.shortcuts.label ?? "your shortcut"} onShow={setView}
+          onFlowBar={nativeBridge.showFlowBar} onEnd={() => setTouring(false)} />
+      )}
       <Toasts />
     </>
   );

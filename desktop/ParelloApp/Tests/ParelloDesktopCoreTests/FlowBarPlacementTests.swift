@@ -37,6 +37,30 @@ final class FlowBarPlacementTests: XCTestCase {
         XCTAssertEqual(offsetScreen.minY, secondary.minY + FlowBarGeometry.inset)
     }
 
+    func testControlsFrameIsTheOpenBarsCardInsideTheHoverArea() {
+        let expected: [FlowBarEdge: CGRect] = [
+            .bottom: CGRect(x: 2151, y: -184, width: 98, height: 34),
+            .top: CGRect(x: 2151, y: 750, width: 98, height: 34),
+            .left: CGRect(x: 1616, y: 253, width: 48, height: 94),
+            .right: CGRect(x: 2736, y: 253, width: 48, height: 94),
+        ]
+        for edge in FlowBarEdge.allCases {
+            let placement = FlowBarPlacement(edge: edge)
+            let card = FlowBarGeometry.controlsFrame(for: placement, in: secondary)
+            XCTAssertEqual(card, expected[edge])
+            let hover = FlowBarGeometry.frame(for: placement, size: FlowBarLayout.hoverSize(edge: edge), in: secondary)
+            XCTAssertTrue(hover.contains(card))
+        }
+    }
+
+    func testPageFrameMeasuresFromThePagesTopLeftAndNeedsTheWholeBar() {
+        let page = CGRect(x: 100, y: 200, width: 800, height: 600)
+        XCTAssertEqual(FlowBarGeometry.pageFrame(of: CGRect(x: 451, y: 216, width: 98, height: 34), page: page),
+                       CGRect(x: 351, y: 550, width: 98, height: 34))
+        XCTAssertNil(FlowBarGeometry.pageFrame(of: CGRect(x: 451, y: 180, width: 98, height: 34), page: page))
+        XCTAssertNil(FlowBarGeometry.pageFrame(of: CGRect(x: 1000, y: 216, width: 98, height: 34), page: page))
+    }
+
     func testDroppingAnywhereSnapsToTheCentreOfTheNearestEdge() {
         let size = CGSize(width: 56, height: 20)
         let bottom = FlowBarGeometry.placement(snapping: CGPoint(x: 400, y: 30), in: screen)

@@ -157,7 +157,8 @@ public enum FlowBarPresentation {
         meeting: MeetingBarState,
         expanded: Bool,
         dictationHint: String,
-        suggestion: Bool = false
+        suggestion: Bool = false,
+        tour: Bool = false
     ) -> FlowBarScene {
         // A dictation in progress wins; a finished or failed one yields to a running meeting
         // so the Stop control is never hidden behind an old message.
@@ -178,7 +179,8 @@ public enum FlowBarPresentation {
         }
         if suggestion { return .suggestion }
         switch dictation.phase {
-        case .hidden: return .hidden
+        // The tour's stop about the bar shows its buttons, also when the user has hidden it.
+        case .hidden: return tour ? .controls(tip: dictationHint) : .hidden
         case .completed:
             let warning = dictation.warningMessage
             return .inserted(label: dictation.statusLabel, warning: warning,
@@ -190,7 +192,7 @@ public enum FlowBarPresentation {
                 : .retryDictation
             return .error(message: dictation.errorMessage ?? dictation.statusLabel, recovery: recovery)
         default:
-            return expanded ? .controls(tip: dictationHint) : .resting
+            return expanded || tour ? .controls(tip: dictationHint) : .resting
         }
     }
 
@@ -215,6 +217,11 @@ public enum FlowBarLayout {
     /// The panel itself is larger, because it leaves room for the tip.
     public static func hoverSize(edge: FlowBarEdge) -> CGSize {
         edge.isVertical ? CGSize(width: 68, height: 118) : CGSize(width: 122, height: 54)
+    }
+
+    /// The open bar itself: three buttons and the card around them.
+    public static func controlsSize(edge: FlowBarEdge) -> CGSize {
+        edge.isVertical ? CGSize(width: 48, height: 94) : CGSize(width: 98, height: 34)
     }
 
     public static func windowSize(for scene: FlowBarScene, edge: FlowBarEdge, caption: String? = nil, quiet: Bool = false) -> CGSize {

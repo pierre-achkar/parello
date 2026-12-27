@@ -18,6 +18,7 @@ final class FlowBarPanel {
     private var hoverTask: Task<Void, Never>?
     private var isAccessibilityExpanded = false
     private var isDragging = false
+    private var isShownByTour = false
     private var dragScreen: NSScreen?
     private var placement = FlowBarPlacement()
     private var currentScreen: NSScreen?
@@ -60,6 +61,7 @@ final class FlowBarPanel {
         meetingState = controller.meetingState
         rewriteState = controller.selectedRewriteState
         controller.onFlowBarEdgeRequest = { [weak self] edge in self?.setEdge(edge) }
+        controller.onFlowBarTour = { [weak self] active in self?.showForTour(active) }
         observeScreens()
         updateView()
         renderFrame(initial: true)
@@ -129,8 +131,20 @@ final class FlowBarPanel {
             meeting: meetingState,
             expanded: expanded,
             dictationHint: controller.dictationHint,
-            suggestion: controller.meetingSuggestionApp != nil
+            suggestion: controller.meetingSuggestionApp != nil,
+            tour: isShownByTour
         )
+    }
+
+    /// Where the buttons are, only while they are what the bar shows.
+    private func showForTour(_ active: Bool) -> CGRect? {
+        if isShownByTour != active {
+            isShownByTour = active
+            refresh()
+        }
+        guard active, rewriteState == .idle, !isDragging, case .controls = scene,
+              let screen = currentScreen else { return nil }
+        return FlowBarGeometry.controlsFrame(for: placement, in: screen.visibleFrame)
     }
 
     private var displayedEdge: FlowBarEdge { isDragging ? .bottom : placement.edge }

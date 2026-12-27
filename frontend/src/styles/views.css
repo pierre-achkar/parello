@@ -292,6 +292,7 @@
 
   .home-setup { display: flex; align-items: center; justify-content: space-between; flex-wrap: wrap; gap: 10px 16px;
     padding: 9px 12px; border-radius: var(--radius-md); background: var(--flow-group); color: var(--ink); font-size: 12.5px; }
+  .home-setup__actions { display: flex; align-items: center; gap: 8px; }
   .home-setup button { flex: 0 0 auto; padding: 6px 12px; border: 0; border-radius: var(--radius-sm); background: var(--flow-sand-600);
     color: var(--ink); font: inherit; font-weight: 550; cursor: pointer; }
   .home-error, .meeting-history__error { display: flex; align-items: center; justify-content: space-between; gap: 8px;
@@ -400,6 +401,7 @@
 /* ---- Home dashboard ---- */
 .home-page { display: grid; gap: 24px; }
 .home-page h1 { margin: 0; }
+.home-page h1:focus { outline: none; }
 .home-section-title { margin: 0 0 10px; font-size: 13px; font-weight: 600; letter-spacing: 0; }
 .home-week { padding: 14px 16px; border: 1px solid var(--line-soft); border-radius: var(--radius-md); background: var(--flow-group); }
 .home-stats { display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); margin: 0; }

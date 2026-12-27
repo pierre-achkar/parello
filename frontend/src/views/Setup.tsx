@@ -53,7 +53,7 @@ export function shortcutNeedsInputMonitoring(snapshot: NativeWorkspaceSnapshot |
 
 function StatusRow({ title, sub, help, children }: { title: string; sub: string; help?: string; children?: ReactNode }) {
   return (
-    <div className="list-row">
+    <div className="list-row" tabIndex={-1}>
       <div className="list-grow">
         <div className="list-title">{title}</div>
         {help && <div className="list-sub">{help}</div>}
@@ -67,18 +67,16 @@ function StatusRow({ title, sub, help, children }: { title: string; sub: string;
 const Allowed = ({ label }: { label: string }) => <span className="ob-ok" role="img" aria-label={label}><CheckIcon size={16} /></span>;
 
 export function SpeechSetupScreen({ speech, localAi, saving, onSkip, onFinish }: SpeechSetupScreenProps) {
-  const [includeSpeakers, setIncludeSpeakers] = useState(true);
   const heading = useRef<HTMLHeadingElement>(null);
   useEffect(() => { heading.current?.focus(); }, []);
 
   const speaker = speech.speakers?.status;
   const speakerBusy = speaker === "downloading" || speech.speakerRequest;
   const busy = speech.busy || speech.acting || speakerBusy;
-  const canDownload = !speech.ready && !busy && !speech.statusError && speech.option?.runtime_available;
-  const downloadSpeakers = includeSpeakers && (speaker === "missing" || speaker === "failed");
+  // Speaker labels download beside the speech model, so they do not take its button away.
+  const canDownload = !speech.ready && !speech.busy && !speech.acting && !speech.statusError && speech.option?.runtime_available;
   const size = speech.option?.size_label;
-  const downloadLocalAi = localAi.include && localAi.canPick;
-  const label = speech.retry ? "Retry download" : downloadSpeakers || downloadLocalAi ? "Download models" : `Download Parakeet${size ? ` · ${size}` : ""}`;
+  const label = speech.retry ? "Retry download" : `Download Parakeet${size ? ` · ${size}` : ""}`;
   const speakerStatus = speakerBusy ? "Downloading speaker labels…"
     : speaker === "ready" ? "Installed"
       : speaker === "failed" ? "Download failed. You can still transcribe without speaker labels."
@@ -101,31 +99,22 @@ export function SpeechSetupScreen({ speech, localAi, saving, onSkip, onFinish }:
             </StatusRow>
             <StatusRow title="Speaker labels · 33 MB" help="Optional. Shows who spoke when." sub={speakerStatus}>
               {speaker === "ready" && <Allowed label="Ready" />}
-              {!speech.ready && (speaker === "missing" || speaker === "failed") && (
-                <label className="ob-include">
-                  <input type="checkbox" checked={includeSpeakers} aria-label="Include speaker labels · 33 MB"
-                    disabled={busy || saving} onChange={(event) => setIncludeSpeakers(event.currentTarget.checked)} />
-                  Include
-                </label>
-              )}
-              {speech.ready && !busy && (speaker === "missing" || speaker === "failed") && (
-                <Button variant="secondary" disabled={saving} onClick={speech.downloadSpeakers}>
-                  {speaker === "failed" ? "Retry speaker download" : "Download speaker labels"}
-                </Button>
+              {!speakerBusy && (speaker === "missing" || speaker === "failed") && (
+                <Button variant="secondary" aria-label="Download speaker labels" disabled={saving} onClick={(event) => {
+                  // The button goes away; keep the focus in its row.
+                  event.currentTarget.closest<HTMLElement>(".list-row")?.focus();
+                  void speech.downloadSpeakers();
+                }}>Download</Button>
               )}
             </StatusRow>
             {localAi.model && (
               <StatusRow title={localAi.title} help="Optional. Polishes transcripts and writes briefs, on this Mac." sub={localAi.status}>
                 {localAi.installed && <Allowed label="Ready" />}
-                {!speech.ready && localAi.canPick && (
-                  <label className="ob-include">
-                    <input type="checkbox" checked={localAi.include} aria-label={`Include ${localAi.title}`}
-                      disabled={busy || saving} onChange={(event) => localAi.setInclude(event.currentTarget.checked)} />
-                    Include
-                  </label>
-                )}
-                {speech.ready && localAi.canPick && (
-                  <Button variant="secondary" disabled={saving} onClick={() => void localAi.start()}>Download Local AI</Button>
+                {localAi.canPick && (
+                  <Button variant="secondary" aria-label="Download Local AI" disabled={saving} onClick={(event) => {
+                    event.currentTarget.closest<HTMLElement>(".list-row")?.focus();
+                    void localAi.start();
+                  }}>Download</Button>
                 )}
               </StatusRow>
             )}
@@ -141,10 +130,9 @@ export function SpeechSetupScreen({ speech, localAi, saving, onSkip, onFinish }:
               <Button variant="secondary" disabled={saving} onClick={onSkip}>{busy ? "Continue in background" : "Set up later"}</Button>
             )}
             {canDownload ? <Button variant="primary" disabled={saving} onClick={() => {
+              // The button goes away while the screen follows the download.
+              heading.current?.focus();
               void speech.download();
-              if (downloadSpeakers) void speech.downloadSpeakers();
-              if (downloadLocalAi) void localAi.start();
-              onSkip();
             }}>{label}</Button>
               : speech.ready && !busy ? <Button variant="primary" disabled={saving} onClick={onFinish}>Open Parello</Button> : null}
           </div>

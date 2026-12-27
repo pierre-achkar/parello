@@ -1,6 +1,6 @@
 import { useEffect, useRef, useState } from "react";
 
-import { ModelPicker } from "./ModelPicker";
+import { ModelPicker, type ModelPickerProps } from "./ModelPicker";
 import { Alert } from "./ui/Alert";
 import { ConfirmModal } from "./ui/ConfirmModal";
 import { Modal } from "./ui/Modal";
@@ -60,6 +60,7 @@ interface Props {
   capabilitiesError: string;
   onRetryCapabilities: () => Promise<void>;
   onSpeechPreparationChanged?: () => void;
+  speakers?: ModelPickerProps["speakers"];
   nativeSnapshot: NativeWorkspaceSnapshot | null;
   onSettingsSaved: (settings: Settings) => void;
   onPreferencesChanged: (preferences: DictationPreferences) => void;
@@ -80,7 +81,7 @@ interface Props {
 export function SettingsModal({
   open, initialSection, onClose, settings, preferences, preferencesError, onRetryPreferences,
   dictationCapabilities, capabilitiesError, onRetryCapabilities, onSpeechPreparationChanged,
-  nativeSnapshot, onSettingsSaved, onPreferencesChanged,
+  speakers, nativeSnapshot, onSettingsSaved, onPreferencesChanged,
   onNativeSnapshotChanged, onSaveAudioDevice, onSaveFlowBarEdge,
   appearanceMode, appearanceError, appearanceSaving, onAppearanceChange, onStartTour,
 }: Props) {
@@ -455,7 +456,7 @@ export function SettingsModal({
           {section === "models" && (
             <>
               <p className="list-caption sheet-intro">Speech stays on this Mac. Parello downloads the model only when you ask.</p>
-              <ModelPicker onRetryCapabilities={onRetryCapabilities} onPreferencesChanged={onPreferencesChanged} onSpeechPreparationChanged={onSpeechPreparationChanged}
+              <ModelPicker onRetryCapabilities={onRetryCapabilities} onPreferencesChanged={onPreferencesChanged} onSpeechPreparationChanged={onSpeechPreparationChanged} speakers={speakers}
                 languageUnsupported={dictationCapabilities?.stt.status === "ready" && !dictationCapabilities.stt.language_compatible} />
             </>
           )}

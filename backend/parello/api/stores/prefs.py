@@ -52,6 +52,8 @@ DEFAULTS: dict[str, Any] = {
     "recording_indicator": True,
     # Suggest recording (Flow Bar prompt) when a known call app starts using the microphone.
     "meeting_suggestion": True,
+    # Home offers speaker labels until the user says "Not now".
+    "speaker_labels_hint": True,
     # When a recording goes quiet for 2 minutes: "stop" = warn, then stop; "ask" = warn only; "off".
     "quiet_stop": "stop",
     # What a meeting recording captures, as last chosen on Transcribe; the Flow Bar's record button uses it too.
@@ -128,7 +130,7 @@ def clean(raw: object) -> dict[str, Any]:
     out["display_name"] = " ".join(name.split())[:MAX_DISPLAY_NAME].strip() if isinstance(name, str) else ""
 
     out["timestamps"] = bool(data.get("timestamps"))
-    for key in ("recording_reminder", "recording_indicator", "meeting_suggestion"):
+    for key in ("recording_reminder", "recording_indicator", "meeting_suggestion", "speaker_labels_hint"):
         out[key] = data[key] if isinstance(data.get(key), bool) else True
 
     if data.get("quiet_stop") in QUIET_STOP:

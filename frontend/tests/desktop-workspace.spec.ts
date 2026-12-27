@@ -830,7 +830,7 @@ test("the onboarding never replaces an app that is already in use", async ({ pag
   await expect(page.getByRole("heading", { name: "Hi, I'm Parello." })).toBeVisible();
 });
 
-test("Finish speech setup fits a narrow window and downloads both models", async ({ page }, testInfo) => {
+test("Finish speech setup fits a narrow window and downloads each model with its own button", async ({ page }, testInfo) => {
   await installFixtures(page, 1, { speechReady: () => false, speakerPackMissing: true });
   const posts: string[] = [];
   page.on("request", (request) => { if (request.method() === "POST") posts.push(new URL(request.url()).pathname); });
@@ -839,14 +839,19 @@ test("Finish speech setup fits a narrow window and downloads both models", async
   await page.goto("/");
   await page.getByRole("button", { name: "Finish speech setup" }).click();
   await expect(page.getByRole("heading", { name: "Set up offline speech" })).toBeFocused();
-  const download = page.getByRole("button", { name: "Download models" });
+  const download = page.getByRole("button", { name: "Download Parakeet · 2.5 GB" });
   for (const scheme of ["dark", "light"] as const) {
     await page.emulateMedia({ colorScheme: scheme });
     await expect(page.locator("html")).toHaveAttribute("data-color-scheme", scheme);
     await expect(download).toBeInViewport();
     await page.screenshot({ path: testInfo.outputPath(`first-run-narrow-${scheme}.png`) });
   }
+  await page.getByRole("button", { name: "Download speaker labels" }).click();
   await download.click();
+  // The screen stays and follows the download.
+  await expect(page.getByRole("heading", { name: "Set up offline speech" })).toBeFocused();
+  await expect(page.getByRole("progressbar", { name: "Downloading Parakeet" })).toBeVisible();
+  await page.getByRole("button", { name: "Continue in background" }).click();
   await expect(page.getByRole("heading", { name: /^Good / })).toBeVisible();
   await expect(page.getByRole("progressbar", { name: "Downloading Parakeet" })).toBeVisible();
   expect(posts.filter((path) => path.startsWith("/api/models/")).sort()).toEqual(["/api/models/dictation/download", "/api/models/speakers/download"]);

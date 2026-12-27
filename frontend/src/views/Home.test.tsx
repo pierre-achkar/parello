@@ -181,3 +181,18 @@ it("shows the setup note only when given one", () => {
   view.rerender(<Home {...props} setupNote="Keep it open." />);
   expect(screen.getByText("Keep it open.")).toBeTruthy();
 });
+
+it("puts the offer away with Not now, only where it can be", async () => {
+  vi.mocked(api.getDictationPreferences).mockReturnValue(new Promise(() => {}));
+  vi.mocked(api.listDictationHistory).mockReturnValue(new Promise(() => {}));
+  vi.mocked(api.insights).mockReturnValue(new Promise(() => {}));
+  const props = { jobs: [], jobsLoading: false, jobsError: null, setupStatus: "Speaker labels are optional.",
+    onFinishSetup: vi.fn(), onOpenJob: vi.fn(), onOpenDictation: vi.fn(), onRetryJobs: vi.fn() };
+  const view = render(<Home {...props} />);
+  expect(screen.queryByRole("button", { name: "Not now" })).toBeNull();
+  const onDismissSetup = vi.fn();
+  view.rerender(<Home {...props} onDismissSetup={onDismissSetup} />);
+  await userEvent.click(screen.getByRole("button", { name: "Not now" }));
+  expect(onDismissSetup).toHaveBeenCalledOnce();
+  expect(document.activeElement).toBe(screen.getByRole("heading", { level: 1 }));
+});

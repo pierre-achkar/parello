@@ -259,8 +259,16 @@ export default function App() {
     : speechNeedsAttention
       ? speech.retry || speech.statusError || speech.option?.runtime_available === false
         ? speech.status : "Offline speech isn’t set up yet."
-      : speech.speakers?.status === "failed" ? "Speaker labels couldn’t download. Transcription still works."
-        : speech.ready && speech.speakers?.status === "missing" ? "Speaker labels are optional." : undefined;
+      : !settings || settings.speaker_labels_hint === false ? undefined
+        : speech.speakers?.status === "failed" ? "Speaker labels couldn’t download. Transcription still works."
+          : speech.ready && speech.speakers?.status === "missing" ? "Speaker labels are optional." : undefined;
+  async function dismissSpeakerHint() {
+    try {
+      setSettings(await api.updateSettings({ speaker_labels_hint: false }));
+    } catch (reason) {
+      toast(reason instanceof Error ? reason.message : "That could not be saved.", true);
+    }
+  }
   const permissions = nativeSnapshot?.permissions;
   const dictationPermissionProblem = !permissions ? null
     : permissions.microphone !== "granted" ? "Allow microphone access to dictate."
@@ -378,6 +386,7 @@ export default function App() {
                 setupLabel={download ? "View download"
                   : speech.ready ? "Speaker label setup" : "Finish speech setup"}
                 speechFraction={speech.fraction}
+                onDismissSetup={!download && !speechNeedsAttention && setupStatus ? () => void dismissSpeakerHint() : undefined}
                 onFinishSetup={download?.localAi ? () => openSettings("models") : openSpeechSetup}
                 onOpenJob={openJob}
                 onOpenDictation={() => setView("dictation")}
@@ -514,6 +523,10 @@ export default function App() {
           capabilitiesError={dictationCapabilitiesError}
           onRetryCapabilities={refreshDictationCapabilities}
           onSpeechPreparationChanged={reloadSpeech}
+          speakers={speech.speakers && {
+            status: speech.speakerRequest ? "downloading" : speech.speakers.status,
+            download: () => void speech.downloadSpeakers(),
+          }}
           nativeSnapshot={nativeSnapshot}
           onSettingsSaved={setSettings}
           onPreferencesChanged={acceptDictationPreferences}

@@ -72,43 +72,52 @@ it("shows one deduplicated speech model row and downloads it", async () => {
   expect(screen.getAllByRole("button", { name: "Download Parakeet · 2.5 GB" }).length).toBe(1);
   await user.click(screen.getByRole("button", { name: "Download Parakeet · 2.5 GB" }));
   expect(download).toHaveBeenCalledWith("dictation");
-  expect(props.onSkip).toHaveBeenCalledOnce();
+  // The screen stays and follows the download; the button is gone, so the heading takes the focus.
+  expect(props.onSkip).not.toHaveBeenCalled();
+  expect(document.activeElement).toBe(heading("Set up offline speech"));
+  expect(screen.getByRole("button", { name: "Continue in background" })).toBeTruthy();
   expect(await screen.findByRole("button", { name: "Cancel download" })).toBeTruthy();
   expect(screen.getByText(KEEP_RUNNING)).toBeTruthy();
   expect(screen.queryByRole("textbox", { name: "Practice dictation" })).toBeNull();
 });
 
-it("offers the speaker pack and starts both downloads from one action", async () => {
-  vi.spyOn(api, "getModels").mockResolvedValue({
-    ...overview(), speaker_pack: { status: "missing" },
+const connecting = () => ({ ...overview().operation, status: "downloading" as const, backend: "parakeet", phase: "connecting" as const });
+const rowOf = (name: string) => screen.getByText(name).closest(".list-row");
+
+it.each([["before", overview()], ["after", installedOverview()]])(
+  "downloads speaker labels from their own button %s speech is ready", async (_when, models) => {
+    vi.spyOn(api, "getModels").mockResolvedValue({ ...models, speaker_pack: { status: "missing" } });
+    const speechDownload = vi.spyOn(api, "downloadModel");
+    const speakerDownload = vi.spyOn(api, "downloadSpeakerPack").mockResolvedValue({ status: "downloading" });
+    const { props, user } = setup();
+    const button = await screen.findByRole("button", { name: "Download speaker labels" });
+    expect(screen.queryByRole("checkbox")).toBeNull();
+    expect(speakerDownload).not.toHaveBeenCalled();
+    await user.click(button);
+    expect(speakerDownload).toHaveBeenCalledOnce();
+    expect(speechDownload).not.toHaveBeenCalled();
+    expect(props.onSkip).not.toHaveBeenCalled();
+    expect(screen.queryByRole("button", { name: "Download speaker labels" })).toBeNull();
+    expect(document.activeElement).toBe(rowOf("Speaker labels · 33 MB"));
   });
-  const speechDownload = vi.spyOn(api, "downloadModel").mockResolvedValue({
-    ...overview().operation, status: "downloading", backend: "parakeet", phase: "connecting",
-  });
+
+it("keeps the speech download on offer while speaker labels download, and the other way round", async () => {
+  vi.spyOn(api, "getModels").mockResolvedValue({ ...overview(), speaker_pack: { status: "failed" } });
+  const speechDownload = vi.spyOn(api, "downloadModel").mockResolvedValue(connecting());
   const speakerDownload = vi.spyOn(api, "downloadSpeakerPack").mockResolvedValue({ status: "downloading" });
   const { user } = setup();
-  const download = await screen.findByRole("button", { name: "Download models" });
-  expect(screen.getByRole("checkbox", { name: "Include speaker labels · 33 MB" })).toHaveProperty("checked", true);
-  expect(speechDownload).not.toHaveBeenCalled();
-  expect(speakerDownload).not.toHaveBeenCalled();
-  await user.click(download);
-  expect(speechDownload).toHaveBeenCalledWith("dictation");
-  expect(speakerDownload).toHaveBeenCalledTimes(1);
-});
-
-it("downloads only Parakeet when speaker labels are unchecked", async () => {
-  vi.spyOn(api, "getModels").mockResolvedValue({
-    ...overview(), speaker_pack: { status: "missing" },
-  });
-  const speechDownload = vi.spyOn(api, "downloadModel").mockResolvedValue({
-    ...overview().operation, status: "downloading", backend: "parakeet", phase: "connecting",
-  });
-  const speakerDownload = vi.spyOn(api, "downloadSpeakerPack");
-  const { user } = setup();
-  await user.click(await screen.findByRole("checkbox", { name: "Include speaker labels · 33 MB" }));
+  await user.click(await screen.findByRole("button", { name: "Download speaker labels" }));
   await user.click(screen.getByRole("button", { name: "Download Parakeet · 2.5 GB" }));
   expect(speechDownload).toHaveBeenCalledWith("dictation");
-  expect(speakerDownload).not.toHaveBeenCalled();
+  expect(speakerDownload).toHaveBeenCalledOnce();
+
+  cleanup();
+  speakerDownload.mockClear();
+  vi.mocked(api.getModels).mockResolvedValue({ ...overview({ operation: connecting() }), speaker_pack: { status: "missing" } });
+  vi.spyOn(api, "getDictationModelDownload").mockResolvedValue(connecting());
+  const second = setup();
+  await second.user.click(await screen.findByRole("button", { name: "Download speaker labels" }));
+  expect(speakerDownload).toHaveBeenCalledOnce();
 });
 
 it("ignores retired meeting models in older model responses", async () => {
@@ -198,49 +207,54 @@ function localSetup(check = localCheck(), models = overview()) {
   return setup();
 }
 
-it("shows an unticked optional Local AI row with the recommended model", async () => {
+it("offers Local AI with its own button and nothing ticked", async () => {
+  const install = vi.spyOn(api, "installLocalModel");
   localSetup();
-  const box = await screen.findByRole("checkbox", { name: `Include ${localTitle}` });
-  expect(box).toHaveProperty("checked", false);
+  expect(await screen.findByRole("button", { name: "Download Local AI" })).toBeTruthy();
+  expect(screen.queryByRole("checkbox")).toBeNull();
   expect(screen.getByText(localTitle)).toBeTruthy();
   expect(screen.getByText("Optional. Polishes transcripts and writes briefs, on this Mac.")).toBeTruthy();
+  expect(install).not.toHaveBeenCalled();
 });
 
-it("installs Local AI with the primary button and follows its progress", async () => {
-  const check = localCheck();
-  vi.spyOn(api, "getModels").mockResolvedValue(overview());
-  vi.spyOn(api, "checkLocalModel").mockResolvedValue(check);
-  const poll = vi.spyOn(api, "getLocalInstall").mockResolvedValue(localInstall());
-  vi.spyOn(api, "downloadModel").mockResolvedValue({ ...overview().operation, status: "downloading", backend: "parakeet", phase: "connecting" });
-  const install = vi.spyOn(api, "installLocalModel").mockResolvedValue(localInstall({ state: "downloading", model: check.model, completed: 1, total: 4 }));
-  const { user } = setup();
-  await user.click(await screen.findByRole("checkbox", { name: `Include ${localTitle}` }));
-  await user.click(screen.getByRole("button", { name: "Download models" }));
-  expect(install).toHaveBeenCalledWith("qwen3.5:4b");
-  expect(await screen.findByText("Downloading… 25%")).toBeTruthy();
-  poll.mockResolvedValue(localInstall({ state: "ready", model: check.model }));
-  expect(await screen.findByText("Installed", {}, { timeout: 3000 })).toBeTruthy();
-});
+it.each([["before", overview()], ["after", installedOverview()]])(
+  "installs Local AI from its own button %s speech is ready, and follows its progress", async (_when, models) => {
+    const check = localCheck();
+    vi.spyOn(api, "getModels").mockResolvedValue(models);
+    vi.spyOn(api, "checkLocalModel").mockResolvedValue(check);
+    const poll = vi.spyOn(api, "getLocalInstall").mockResolvedValue(localInstall());
+    const speechDownload = vi.spyOn(api, "downloadModel");
+    const install = vi.spyOn(api, "installLocalModel").mockResolvedValue(localInstall({ state: "downloading", model: check.model, completed: 1, total: 4 }));
+    const { props, user } = setup();
+    await user.click(await screen.findByRole("button", { name: "Download Local AI" }));
+    expect(install).toHaveBeenCalledWith("qwen3.5:4b");
+    expect(speechDownload).not.toHaveBeenCalled();
+    expect(props.onSkip).not.toHaveBeenCalled();
+    expect(document.activeElement).toBe(rowOf(localTitle));
+    expect(await screen.findByText("Downloading… 25%")).toBeTruthy();
+    poll.mockResolvedValue(localInstall({ state: "ready", model: check.model }));
+    expect(await screen.findByText("Installed", {}, { timeout: 3000 })).toBeTruthy();
+  });
 
-it("never installs Local AI unless it is ticked", async () => {
+it("downloads only the speech model with the main button", async () => {
   const install = vi.spyOn(api, "installLocalModel");
-  vi.spyOn(api, "downloadModel").mockResolvedValue({ ...overview().operation, status: "downloading", backend: "parakeet", phase: "connecting" });
+  vi.spyOn(api, "downloadModel").mockResolvedValue(connecting());
   const { user } = localSetup();
-  await screen.findByRole("checkbox", { name: `Include ${localTitle}` });
+  await screen.findByRole("button", { name: "Download Local AI" });
   await user.click(screen.getByRole("button", { name: "Download Parakeet · 2.5 GB" }));
   expect(install).not.toHaveBeenCalled();
 });
 
-it("shows an installed Local AI model without a checkbox", async () => {
+it("shows an installed Local AI model without a button", async () => {
   localSetup(localCheck({ installed: true }));
   expect(await screen.findByText("Installed")).toBeTruthy();
-  expect(screen.queryByRole("checkbox", { name: /Local AI/ })).toBeNull();
+  expect(screen.queryByRole("button", { name: "Download Local AI" })).toBeNull();
 });
 
 it("says Local AI is starting while Ollama is not running", async () => {
   localSetup(localCheck({ ollama: "not_running", can_download: false }));
   expect(await screen.findByText("Local AI is starting…")).toBeTruthy();
-  expect(screen.queryByRole("checkbox", { name: /Local AI/ })).toBeNull();
+  expect(screen.queryByRole("button", { name: "Download Local AI" })).toBeNull();
 });
 
 it("opens Parello while Local AI is still downloading", async () => {

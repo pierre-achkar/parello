@@ -1,4 +1,4 @@
-import { useEffect, useState } from "react";
+import { useEffect, useRef, useState } from "react";
 
 import { api } from "../api";
 import { CopyButton, DictationSheet } from "../components/DictationSheet";
@@ -18,6 +18,8 @@ interface Props {
   setupNote?: string;
   speechFraction?: number | null;
   onFinishSetup: () => void;
+  /** Given while the setup card is an offer the user may put away. */
+  onDismissSetup?: () => void;
   onOpenJob: (id: string) => void;
   onOpenDictation: () => void;
   onRetryJobs: () => void;
@@ -32,8 +34,9 @@ export function greeting(hour: number, name: string) {
 
 export function Home({
   name = "", jobs, jobsLoading, jobsError, setupStatus, setupLabel = "Finish speech setup", setupNote, speechFraction,
-  onFinishSetup, onOpenJob, onOpenDictation, onRetryJobs,
+  onFinishSetup, onDismissSetup, onOpenJob, onOpenDictation, onRetryJobs,
 }: Props) {
+  const heading = useRef<HTMLHeadingElement>(null);
   const history = useDictationHistory();
   const hidden = useHiddenIds();
   const dictations = history.items.filter((item) => !hidden.has(`dictation:${item.id}`));
@@ -88,7 +91,7 @@ export function Home({
 
   return (
     <div className="home-page">
-      <h1>{greeting(now.getHours(), name)}</h1>
+      <h1 ref={heading} tabIndex={-1}>{greeting(now.getHours(), name)}</h1>
       <section className="home-week" aria-labelledby="home-week-title">
         <h2 id="home-week-title" className="home-section-title">This week</h2>
         {insightsError ? (
@@ -112,7 +115,16 @@ export function Home({
             {speechFraction != null && <progress className="ob-bar" aria-label="Downloading Parakeet" max={1} value={speechFraction} />}
             {setupNote && <div className="list-sub">{setupNote}</div>}
           </div>
-          <button type="button" onClick={onFinishSetup}>{setupLabel}</button>
+          <div className="home-setup__actions">
+            <button type="button" onClick={onFinishSetup}>{setupLabel}</button>
+            {onDismissSetup && (
+              <button type="button" className="list-btn is-plain" onClick={() => {
+                // The card goes away; keep the focus on the page.
+                heading.current?.focus();
+                onDismissSetup();
+              }}>Not now</button>
+            )}
+          </div>
         </div>
       )}
 

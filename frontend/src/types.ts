@@ -139,6 +139,8 @@ export interface Settings {
   recording_indicator: boolean;
   /** Offer to record in the Flow Bar when a call app starts using the microphone. */
   meeting_suggestion: boolean;
+  /** Home offers speaker labels until the user says "Not now". */
+  speaker_labels_hint: boolean;
   /** What happens when a recording has no speech for 10 minutes. */
   quiet_stop: "stop" | "ask" | "off";
   /** What a meeting recording captures, as last chosen on Transcribe. */

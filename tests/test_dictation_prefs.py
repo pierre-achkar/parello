@@ -136,6 +136,15 @@ def test_meeting_suggestion_defaults_on_and_round_trips(tmp_path):
     assert Prefs(path).get()["meeting_suggestion"] is False
 
 
+def test_speaker_labels_hint_defaults_on_and_round_trips(tmp_path):
+    path = tmp_path / "settings.json"
+    path.write_text(json.dumps({"language": "de", "speaker_labels_hint": "no"}), encoding="utf-8")
+    prefs = Prefs(path)
+    assert prefs.get()["speaker_labels_hint"] is True
+    prefs.set({**prefs.get(), "speaker_labels_hint": False})
+    assert Prefs(path).get()["speaker_labels_hint"] is False
+
+
 def test_cleanup_mode_migrates_from_the_old_boolean_and_stays_in_sync(tmp_path):
     for stored, mode in ((False, "off"), (True, "minimal")):
         path = tmp_path / f"{stored}.json"

@@ -58,7 +58,9 @@ export function placeCard(anchor: Box, side: Side, card: Size, space: Size): { x
   const inside = (from: number, size: number, max: number) => from >= GAP && from + size <= max - GAP;
   const fits = (s: Side) => s === "below" || s === "above"
     ? inside(at[s].y, card.height, space.height) : inside(at[s].x, card.width, space.width);
-  const { x, y } = at[([side, "below", "above", "right", "left"] as const).find(fits) ?? side];
+  const free = ([side, "below", "above", "right", "left"] as const).find(fits);
+  // No room on any side: the lower right corner, where the card hides the least.
+  const { x, y } = free ? at[free] : { x: space.width, y: space.height };
   const clamp = (value: number, size: number, max: number) => Math.max(GAP, Math.min(value, max - size - GAP));
   return { x: clamp(x, card.width, space.width), y: clamp(y, card.height, space.height) };
 }

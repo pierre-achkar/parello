@@ -64,6 +64,12 @@ def test_a_list_ends_where_the_model_goes_on_with_the_next_section(done, shown):
     assert record["sections"] == [{"title": "Done", "items": shown}, {"title": "Blockers", "items": ["Infra"]}]
 
 
+@pytest.mark.parametrize("rest", [["topics"], ["topics", "decisions", "next_steps", "references"]])
+def test_the_summary_of_a_protocol_ends_where_the_model_goes_on_with_the_next_field(rest):
+    record = brief.generate(Fake(json.dumps({"summary": ["We move.", *rest]})), "t", ctx())   # qwen3.5:2b
+    assert record["summary"] == ["We move."]
+
+
 @pytest.mark.parametrize("content", ['{"sections": "x"}', '{"other": 1}', '{"sections": [null]}'])
 def test_malformed_section_output_degrades_to_empty_sections(content):
     record = brief.generate_sections(Fake(content), "t", ctx(), TEMPLATE)

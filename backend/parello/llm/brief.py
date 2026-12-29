@@ -30,6 +30,7 @@ import logging
 import re
 from dataclasses import dataclass
 from datetime import datetime
+from itertools import takewhile
 from typing import Any, Callable, Optional
 
 from .base import LLMError, LLMProvider, LLMUnfinished
@@ -255,7 +256,8 @@ def _coerce_model_fields(raw: dict, known_speakers: list[str]) -> dict:
         "location": _text(raw.get("location")),
         "purpose": _text(raw.get("purpose")),
         "absent": _clean_str_list(raw.get("absent")),
-        "summary": _clean_str_list(raw.get("summary")),
+        # As in _own_lines, but here the leftovers are field names: "topics", "decisions", ...
+        "summary": list(takewhile(lambda line: line.casefold() != "topics", _clean_str_list(raw.get("summary")))),
         "topics": _clean_topics(raw.get("topics")),
         "decisions": _clean_decisions(raw.get("decisions"), known_speakers),
         "actions": _clean_actions(raw.get("actions"), known_speakers),

@@ -53,6 +53,17 @@ def test_sections_accept_title_keyed_shapes(raw):
                                   {"title": "Blockers", "items": ["Infra"]}]
 
 
+@pytest.mark.parametrize("done, shown", [
+    (["Shipped", "Blockers", "[]"], ["Shipped"]),             # both seen with qwen3.5:2b
+    (["Shipped", "Blockers", "Infra is down"], ["Shipped"]),
+    (["Blockers", "Infra"], ["Blockers", "Infra"]),           # an agenda can name the next section
+    (["Welcome", "Blockers", "Done"], ["Welcome", "Blockers", "Done"]),
+])
+def test_a_list_ends_where_the_model_goes_on_with_the_next_section(done, shown):
+    record = brief.generate_sections(Fake(json.dumps({"Done": done, "Blockers": ["Infra"]})), "t", ctx(), TEMPLATE)
+    assert record["sections"] == [{"title": "Done", "items": shown}, {"title": "Blockers", "items": ["Infra"]}]
+
+
 @pytest.mark.parametrize("content", ['{"sections": "x"}', '{"other": 1}', '{"sections": [null]}'])
 def test_malformed_section_output_degrades_to_empty_sections(content):
     record = brief.generate_sections(Fake(content), "t", ctx(), TEMPLATE)

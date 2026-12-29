@@ -361,7 +361,7 @@ test("permission denial keeps navigation and file transcription available", asyn
 
   const sidebar = page.locator(".sidebar");
   await sidebar.getByRole("button", { name: "Transcribe", exact: true }).click();
-  await expect(page.getByRole("button", { name: "Click to upload or drop a file here" })).toBeEnabled();
+  await expect(page.getByRole("button", { name: "Choose a file or drop it here" })).toBeEnabled();
   await expect(page.getByRole("textbox", { name: "Practice dictation" })).toHaveCount(0);
   const upload = page.waitForRequest((request) => request.method() === "POST" && request.url().endsWith("/api/jobs"));
   await page.locator('input[type="file"]').setInputFiles({ name: "sample.wav", mimeType: "audio/wav", buffer: Buffer.from("fixture audio") });

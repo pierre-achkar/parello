@@ -76,7 +76,7 @@ it("names a file it cannot transcribe until the next valid one", async () => {
   expect(api.upload).not.toHaveBeenCalled();
   pick("call.m4a");
   await waitFor(() => expect(props.onUploaded).toHaveBeenCalled());
-  expect(zone().textContent).toBe("Click to upload or drop a file here");
+  expect(zone().textContent).toBe("Choose a file or drop it here");
   expect(screen.queryByRole("alert")).toBeNull();
 });
 

@@ -296,7 +296,7 @@ it("shows saved transcript recovery, cleanup retry, and copies the selected text
 
 it.each([
   ["verified", "Typed where your cursor was"],
-  ["dispatched", "Sent, unverified"],
+  ["dispatched", "Pasted (not confirmed)"],
   ["skipped", "Not inserted"],
   ["failed", "Insertion failed"],
   [null, "Outcome unavailable"],

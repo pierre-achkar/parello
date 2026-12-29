@@ -130,9 +130,9 @@ public struct FlowBarState: Equatable, Sendable {
         case .inserting: "Inserting…"
         case .completed:
             if warningMessage != nil {
-                insertionVerified == true ? "Original transcript inserted" : "Original transcript paste sent"
+                insertionVerified == true ? "Original transcript inserted" : "Original transcript pasted (not confirmed)"
             }
-            else { insertionVerified == true ? "Inserted" : "Paste sent" }
+            else { insertionVerified == true ? "Inserted" : "Pasted (not confirmed)" }
         case .error: "Dictation stopped"
         }
     }

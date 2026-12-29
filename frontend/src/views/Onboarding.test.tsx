@@ -175,10 +175,14 @@ it("shows the percent, and the time left only after five seconds of progress", (
   update({ speech: speech({ busy: true, fraction: 0.2 }) });
   expect(screen.getByText("Downloading… 20%")).toBeTruthy();
   vi.advanceTimersByTime(26000);
-  update({ speech: speech({ busy: true, fraction: 0.4 }) });
-  // 30 % in 30 seconds, so the remaining 60 % take one minute.
-  expect(screen.getByText("Downloading… 40% · about 1 min left")).toBeTruthy();
-  expect(screen.getByRole("progressbar").getAttribute("aria-valuenow")).toBe("40");
+  update({ speech: speech({ busy: true, fraction: 0.3 }) });
+  // 20 % in 30 seconds, so the remaining 70 % take 105 seconds.
+  expect(screen.getByText("Downloading… 30% · about 2 min left")).toBeTruthy();
+  expect(screen.getByRole("progressbar").getAttribute("aria-valuenow")).toBe("30");
+  vi.advanceTimersByTime(30000);
+  update({ speech: speech({ busy: true, fraction: 0.6 }) });
+  // 50 % in 60 seconds, so the remaining 40 % take 48 seconds.
+  expect(screen.getByText("Downloading… 60% · less than a minute left")).toBeTruthy();
 });
 it("never downloads speaker labels by itself", async () => {
   step(2);

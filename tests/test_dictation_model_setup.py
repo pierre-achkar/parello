@@ -13,6 +13,36 @@ from parello.api.stores.dictation_model_setup import (
 )
 
 
+PARAKEET = "mlx-community/parakeet-tdt-0.6b-v3"
+
+
+@pytest.fixture(autouse=True)
+def hub_cache(tmp_path, monkeypatch):
+    """Cancel deletes files, so no test may reach the real Hugging Face cache of whoever runs it."""
+    path = tmp_path / "hub-cache"
+    monkeypatch.setenv("HF_HUB_CACHE", str(path))
+    return path
+
+
+def cached_files(hub_cache, repo_id, revision, *names):
+    """Put files of a model into the cache the way huggingface_hub keeps them; return the snapshot."""
+    repo = hub_cache / f"models--{repo_id.replace('/', '--')}"
+    snapshot = repo / "snapshots" / revision
+    snapshot.mkdir(parents=True, exist_ok=True)
+    (repo / "blobs").mkdir(exist_ok=True)
+    for name in names:
+        (repo / "blobs" / f"blob-{name}").write_bytes(name.encode())
+        (snapshot / name).symlink_to(Path("../../blobs") / f"blob-{name}")
+    return snapshot
+
+
+def unfinished_part(hub_cache, repo_id):
+    part = hub_cache / f"models--{repo_id.replace('/', '--')}" / "blobs" / "weights.incomplete"
+    part.parent.mkdir(parents=True, exist_ok=True)
+    part.write_bytes(b"half")
+    return part
+
+
 class ManualWorker:
     def __init__(self, spec, *, stops=True):
         self.spec = spec
@@ -185,7 +215,9 @@ def test_cancel_rejects_unknown_and_stale_request_ids(tmp_path):
     setup.close()
 
 
-def test_cancel_during_checking_stops_the_owned_worker(tmp_path):
+def test_cancel_during_checking_stops_the_owned_worker(tmp_path, hub_cache):
+    snapshot = cached_files(hub_cache, PARAKEET, "0123456789abcdef0123456789abcdef01234567",
+                            "config.json", "model.safetensors")
     setup, workers = make_setup(tmp_path)
     started = setup.start("parakeet")
     workers[0].events.append({
@@ -200,7 +232,58 @@ def test_cancel_during_checking_stops_the_owned_worker(tmp_path):
     assert result["status"] == "idle"
     assert result["phase"] == "cancelled"
     assert workers[0].terminated
+    assert (snapshot / "config.json").read_bytes() == b"config.json"
+    assert (snapshot / "model.safetensors").read_bytes() == b"model.safetensors"
     setup.close()
+
+
+def test_cancel_removes_only_what_is_unfinished(tmp_path, hub_cache):
+    older = cached_files(hub_cache, PARAKEET, "a" * 40, "config.json", "model.safetensors")
+    newer = cached_files(hub_cache, PARAKEET, "b" * 40, "config.json")
+    part = unfinished_part(hub_cache, PARAKEET)
+    other = cached_files(hub_cache, "someone/other-model", "c" * 40, "config.json")
+    other_part = unfinished_part(hub_cache, "someone/other-model")
+    setup, _workers = make_setup(tmp_path)
+
+    result = setup.cancel(setup.start("parakeet")["request_id"])
+
+    assert result["phase"] == "cancelled"
+    assert not part.exists()
+    assert not (newer / "config.json").is_symlink()
+    assert (older / "config.json").read_bytes() == b"config.json"
+    assert (older / "model.safetensors").read_bytes() == b"model.safetensors"
+    assert other_part.read_bytes() == b"half"
+    assert (other / "config.json").is_symlink()
+    setup.close()
+
+
+@pytest.mark.parametrize("interruption", ["quit", "no progress", "worker does not stop"])
+def test_an_interrupted_download_keeps_its_part(tmp_path, hub_cache, interruption):
+    part = unfinished_part(hub_cache, PARAKEET)
+    now = [10.0]
+    workers = []
+
+    def factory(spec):
+        workers.append(ManualWorker(spec, stops=interruption != "worker does not stop"))
+        return workers[-1]
+
+    setup, _ = make_setup(tmp_path, clock=lambda: now[0], worker_factory=factory)
+    request = setup.start("parakeet")
+    workers[0].events.append({
+        "request_id": request["request_id"], "phase": "downloading",
+        "bytes_downloaded": 10, "bytes_total": 100,
+    })
+    assert setup.get()["phase"] == "downloading"
+
+    if interruption == "no progress":
+        now[0] += 61
+        assert setup.get()["phase"] == "failed"
+    elif interruption == "worker does not stop":
+        with pytest.raises(PreparationWorkerStopFailed):
+            setup.cancel(request["request_id"])
+    setup.close()
+
+    assert part.read_bytes() == b"half"
 
 
 def test_new_preparation_is_rejected_if_owned_child_cannot_be_reaped(tmp_path):

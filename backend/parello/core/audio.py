@@ -50,17 +50,26 @@ def _find_binary(name: str) -> Optional[str]:
     return None
 
 
+_TOOLS_MISSING = "Parello’s audio tools are missing. Reinstall Parello."
+
+
+# The page puts the file's name in front, so these do not repeat it.
+_UNREADABLE = "This file could not be read. Try playing it, or export it again as WAV or AAC."
+
+
 def require_ffmpeg() -> str:
     exe = _find_binary("ffmpeg")
     if not exe:
-        raise RuntimeError("ffmpeg was not found. Install it with: brew install ffmpeg")
+        log.warning("ffmpeg was not found.")
+        raise RuntimeError(_TOOLS_MISSING)
     return exe
 
 
 def require_ffprobe() -> str:
     exe = _find_binary("ffprobe")
     if not exe:
-        raise RuntimeError("Audio inspection is unavailable: ffprobe was not found. Install FFmpeg, then restart Parello.")
+        log.warning("ffprobe was not found.")
+        raise RuntimeError(_TOOLS_MISSING)
     return exe
 
 
@@ -110,12 +119,12 @@ def decode(path: Path, sample_rate: int = SAMPLE_RATE):
     try:
         proc = subprocess.run(cmd, stdout=subprocess.PIPE, stderr=subprocess.PIPE)
     except OSError as exc:
-        raise RuntimeError(f"Could not run ffmpeg to decode {path.name}: {exc}") from exc
+        log.warning("Could not run ffmpeg to decode %s: %s", path.name, exc)
+        raise RuntimeError(_UNREADABLE) from exc
     if proc.returncode != 0:
         detail = proc.stderr.decode(errors="replace").strip().splitlines()
-        raise RuntimeError(
-            f"ffmpeg failed to decode {path.name}: {detail[-1] if detail else 'no error output'}"
-        )
+        log.warning("ffmpeg failed to decode %s: %s", path.name, detail[-1] if detail else "no error output")
+        raise RuntimeError(_UNREADABLE)
 
     raw = proc.stdout
     # A truncated final frame would make frombuffer raise on the element size;
@@ -126,7 +135,8 @@ def decode(path: Path, sample_rate: int = SAMPLE_RATE):
 
     samples = np.frombuffer(raw, dtype=np.int16).astype(np.float32) / 32768.0
     if samples.size == 0:
-        raise RuntimeError(f"{path.name} decoded to zero samples -- is there an audio stream?")
+        log.warning("%s decoded to zero samples.", path.name)
+        raise RuntimeError("This file contains no audio.")
     if samples.size < sample_rate * MIN_SECONDS:
         raise RuntimeError(
             f"{path.name} is only {samples.size / sample_rate:.2f}s long. "

@@ -18,6 +18,14 @@ from typing import Callable, Optional
 
 OWNER_KINDS = frozenset({"brief", "dictation", "diarize", "file", "live", "transcribe", "model-removal", "model-load", "polish"})
 _OWNER_METADATA_BYTES = 64
+_BUSY_REASONS = {
+    "live": "A recording is running.",
+    **dict.fromkeys(("file", "transcribe", "diarize"), "Parello is transcribing a recording."),
+    "dictation": "A dictation is running.",
+    "brief": "Parello is writing a brief.",
+    "polish": "Parello is polishing a transcript.",
+    "model-load": "The local AI model is loading.",
+}
 
 # Each of these loads its own multi-GB model, so dictation's resident copy makes room first.
 HEAVY_OWNERS = frozenset({"brief", "file", "live"})
@@ -31,10 +39,8 @@ class BusyError(RuntimeError):
 
     def __init__(self, owner: Optional[str] = None):
         self.owner = owner if owner in OWNER_KINDS else None
-        message = "Local inference is busy"
-        if self.owner:
-            message += f" ({self.owner})"
-        super().__init__(message + ".")
+        reason = _BUSY_REASONS.get(self.owner, "Parello is busy with another task.")
+        super().__init__(f"{reason} Try again when it is finished.")
 
 
 def _detach_transferred_fd(handle) -> int:

@@ -267,7 +267,7 @@ export function LivePanel({ live, speakerish, onStop, onPause, onResume, variant
         <div className="rec-live__foot">
           <span className="rec-live__source">{sources.map(([, label]) => label).join(" + ")}</span>
           <div className="rec-live__note" role="status">
-            {live.notice || (live.stopping ? null : catchingUp ?? (live.transcriptionReady ? null : "Starting live transcription…"))}
+            {live.notice || (live.stopping ? null : catchingUp ?? (live.transcriptionReady ? null : "Live text is getting ready…"))}
           </div>
           <div className="rec-live__btns">{buttons}</div>
         </div>
@@ -298,14 +298,12 @@ export function LivePanel({ live, speakerish, onStop, onPause, onResume, variant
         </button>
       </div>
       <div className="lp-notice">
-        When you stop, Parello re-transcribes this with the full model
         {speakerish
-          ? ". Speaker labels are added after recording as estimates; live speaker labels are not available yet."
-          : "."}
+          ? "When you stop, Parello writes the final transcript and adds speaker labels."
+          : "When you stop, Parello writes the final transcript."}
       </div>
-      {live.modelTag && <div className="lp-model">{live.modelTag}</div>}
       <div className="lp-status" role="status" aria-live="polite">
-        {live.notice || catchingUp || (live.transcriptionReady ? "Live transcription" : "Starting live transcription…")}
+        {live.notice || catchingUp || (live.transcriptionReady ? "Live text" : "Live text is getting ready…")}
       </div>
       <div className="lp-body" ref={bodyRef} onScroll={onTranscriptScroll} aria-label="Live transcript">
         {older}

@@ -84,7 +84,6 @@
   .lp-icon:hover { color: var(--ink); }
   .lp-notice { margin: 8px 24px 0; padding: 10px 12px; background: var(--inset); border-radius: var(--radius-md);
                font-size: 12.5px; color: var(--muted); line-height: 1.45; }
-  .lp-model { margin: 10px 24px 0; font-size: 11.5px; color: var(--muted-2); }
   .lp-status { min-height: 18px; margin: 8px 24px 0; color: var(--muted-2); font-size: 12px; }
   .lp-body { flex: 1; overflow-y: auto; padding: 18px 24px 8px; }
   .lp-older { display: block; min-height: 40px; margin: 0 auto 12px; padding: 8px 12px;

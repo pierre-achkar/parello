@@ -612,7 +612,7 @@ public final class DictationController {
             self.transport = transport
             Task { await connect(transport, sessionID: sessionID, isPractice: isPractice) }
         } catch {
-            Task { await failSession(error.localizedDescription, sessionID: sessionID) }
+            Task { await failSession(Self.plainMessage(error), sessionID: sessionID) }
         }
     }
 
@@ -626,7 +626,7 @@ public final class DictationController {
             }
             receiveTask = Task { await receiveEvents(from: transport, sessionID: sessionID) }
         } catch {
-            await failSession(error.localizedDescription, sessionID: sessionID)
+            await failSession(Self.plainMessage(error), sessionID: sessionID)
         }
     }
 
@@ -641,7 +641,7 @@ public final class DictationController {
         } catch is CancellationError {
             return
         } catch {
-            await failSession(error.localizedDescription, sessionID: sessionID)
+            await failSession(Self.plainMessage(error), sessionID: sessionID)
         }
     }
 
@@ -663,7 +663,7 @@ public final class DictationController {
                 await closeSession(sessionID: sessionID, finalState: .resting)
             }
         case .error:
-            let message = Self.eventMessage(event) ?? "Local dictation failed. Your text was not pasted."
+            let message = Self.eventMessage(event) ?? "That dictation did not work. Nothing was typed."
             await failSession(message, sessionID: sessionID)
         }
     }
@@ -737,7 +737,7 @@ public final class DictationController {
             do {
                 try await transport.stop()
             } catch {
-                await failSession(error.localizedDescription, sessionID: sessionID)
+                await failSession(Self.plainMessage(error), sessionID: sessionID)
             }
         }
     }
@@ -767,7 +767,7 @@ public final class DictationController {
 
     private func finishResult(_ event: EventEnvelope, sessionID: UUID) async {
         guard let text = FlowBarResultText.extract(event.payload) else {
-            await failSession("The local service returned no usable text. Nothing was pasted.", sessionID: sessionID)
+            await failSession("Parello could not turn this into text. Nothing was typed.", sessionID: sessionID)
             return
         }
         if activePracticeSession {
@@ -777,7 +777,7 @@ public final class DictationController {
         }
         lastText = text
         guard let target = activeTarget else {
-            await failSession("The local service returned no usable text. Nothing was pasted.", sessionID: sessionID)
+            await failSession("Parello could not turn this into text. Nothing was typed.", sessionID: sessionID)
             return
         }
         state = .inserting()
@@ -826,6 +826,13 @@ public final class DictationController {
                 accessibilityPermissionNeeded: needsAccessibility
             )
         }
+    }
+
+    /// Our own errors say what happened; a socket or URL error means nothing to a person.
+    nonisolated static func plainMessage(_ error: Error) -> String {
+        if let ours = (error as? LocalizedError)?.errorDescription { return ours }
+        NSLog("Parello: dictation failed: %@", String(describing: error))
+        return "That dictation did not work. Try again."
     }
 
     private func failSession(
@@ -939,7 +946,7 @@ public enum NativeWorkspaceActionError: Error, LocalizedError {
         switch self {
         case .unsupportedSection: "That System Settings section is not supported."
         case .unsupportedAudioDevice: "That microphone is not currently available. Refresh the device list and try again."
-        case .microphoneRequired: "Allow microphone access before starting the local practice."
+        case .microphoneRequired: "Allow microphone access before you practise."
         case .dictationInProgress: "Finish or cancel the current dictation before starting practice."
         case .practiceNotFocused: "Return to Parello and focus the practice field."
         case .shortcutUnavailable: "Set up your dictation shortcut before trying it."

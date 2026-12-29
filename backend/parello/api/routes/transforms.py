@@ -78,7 +78,7 @@ def delete_transform(
 ) -> dict:
     try:
         if not transforms.remove(transform_id, replacement_id):
-            raise HTTPException(404, "No such Transform.")
+            raise HTTPException(404, "This rewrite no longer exists.")
     except ValueError as exc:
         raise HTTPException(400, str(exc)) from exc
     except SelectedTransformError as exc:

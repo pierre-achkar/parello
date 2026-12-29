@@ -148,7 +148,7 @@ class TestCheck:
         fake.running = False
         r = check(client).json()
         assert (r["ollama"], r["fit"], r["can_download"]) == ("not_running", "unknown", False)
-        assert r["message"] == "Start Ollama, then check again."
+        assert r["message"] == "Local AI isn’t running right now. Try again in a moment."
 
     def test_registry_404(self, client, fake):
         fake.registry = LookupError()

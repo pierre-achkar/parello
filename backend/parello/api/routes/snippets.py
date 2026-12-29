@@ -44,7 +44,7 @@ def update_snippet(snippets: Snippets, snippet_id: str, body: SnippetRequest) ->
 def delete_snippet(snippets: Snippets, snippet_id: str) -> dict:
     try:
         if not snippets.remove(snippet_id):
-            raise HTTPException(404, "No such snippet.")
+            raise HTTPException(404, "This insert no longer exists.")
     except SnippetPersistenceError as exc:
         raise HTTPException(503, str(exc)) from exc
     return {"ok": True}

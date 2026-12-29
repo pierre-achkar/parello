@@ -319,7 +319,7 @@ export function Onboarding({
       </ul>
       <div className="on-actions">
         <button className="on-cta" type="button" onClick={() => go(2)}>Let's get started</button>
-        <span className="on-sub">Setup takes about 3 minutes.</span>
+        <span className="on-sub">Setup takes a few minutes.</span>
       </div>
     </>
   );
@@ -347,7 +347,7 @@ export function Onboarding({
       {!speech.ready && speech.error && <Alert tone="error" title={speech.statusError ? "Couldn’t check the speech model" : "Couldn’t download the speech model"}>{speech.error}</Alert>}
       {spaceWarning && <NotEnoughSpace model="the speech model">{spaceWarning}</NotEnoughSpace>}
       {speech.option?.runtime_available === false && (
-        <Alert tone="error" title="Speech runtime not installed">Reopen Parello. If the runtime is still missing, reinstall Parello.</Alert>
+        <Alert tone="error" title="Speech recognition isn’t available">Quit Parello and open it again. If that doesn't help, reinstall Parello.</Alert>
       )}
       <ul className="on-opt">
         {(speech.speakers || !speech.option) && (
@@ -374,7 +374,7 @@ export function Onboarding({
           : downloading ? <button className="on-cta" type="button" disabled>Downloading…</button>
             : cannotStart ? <button className="on-cta" type="button" onClick={() => setUpSpeech(speech.reload)}>Check again</button>
               : !speech.option ? <button className="on-cta" type="button" disabled>Checking…</button>
-                : <button className="on-cta" type="button" onClick={() => setUpSpeech(speech.download)}>{speech.retry ? "Retry" : size ? `Download speech model · ${size}` : "Download speech model"}</button>}
+                : <button className="on-cta" type="button" onClick={() => setUpSpeech(speech.download)}>{speech.retry ? "Retry download" : size ? `Download speech model · ${size}` : "Download speech model"}</button>}
         {!speech.ready && link(downloading ? "Continue in the background" : "Set up later", () => go(3))}
         {(downloading || speakersBusy || localAi.installing) && <p className="on-note">{KEEP_RUNNING}</p>}
       </div>
@@ -480,7 +480,7 @@ export function Onboarding({
         </Fragment>
         <button className="on-again" type="button" onClick={() => setJump((n) => n + 1)} aria-label="Make Parello jump again" />
       </div>
-      {title(shownName ? `You're all set, ${shownName}!` : "You're all set!")}
+      {title(`${speech.ready ? "You're all set" : "Almost ready"}${shownName ? `, ${shownName}` : ""}!`)}
       <p className="on-p">{dictationReady ? ""
         : speech.ready ? "When you want to dictate, finish the setup on the Dictation screen. "
           : downloading ? "My speech model is still downloading. Home shows you how far it is. "

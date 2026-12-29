@@ -34,6 +34,7 @@ from ..deps import Ctx, socket_context
 from ..files import reserve_path
 
 log = logging.getLogger(__name__)
+_CANNOT_CONTINUE = "This recording could not be continued."
 
 router = APIRouter(tags=["live"])
 
@@ -243,7 +244,7 @@ def recover_live_session(session_id: str, ctx: Ctx):
         if summary["status"] not in ("interrupted", "recording"):
             raise HTTPException(status_code=409, detail="This recording is already being recovered or is no longer available.")
         if ctx.live_active or _pending_job_exists(ctx.store):
-            raise HTTPException(status_code=409, detail="Wait for current transcription work to finish before recovery.")
+            raise HTTPException(status_code=409, detail="Wait until the current transcription is finished, then try again.")
         try:
             summary = ctx.recording_journal.begin_recovery(session_id)
         except RecoveryConflict as exc:
@@ -331,9 +332,9 @@ async def live_socket(ws: WebSocket) -> None:
     busy_message: Optional[str] = None
     with ctx.live_lock:
         if ctx.live_active:
-            busy_message = "A live recording is already in progress."
+            busy_message = "A recording is already running."
         elif ctx.pending_file_admissions:
-            busy_message = "A file upload is in progress. Wait for it to finish before recording."
+            busy_message = "A file is being added. Try again in a moment."
         else:
             # Capture and its journal must not wait for an inference lease.
             # The optional live-ASR consumer acquires it after queued work.
@@ -376,7 +377,7 @@ async def live_socket(ws: WebSocket) -> None:
             if draft_audio_late.is_set():
                 await ws.send_json({
                     "type": "error",
-                    "message": "Some delayed or overlapping audio could not be added to the live draft; the full recording is saved.",
+                    "message": "Some words may be missing in the live text. The full recording is saved.",
                     "capture_continues": True,
                 })
                 draft_audio_late.clear()
@@ -550,10 +551,12 @@ async def live_socket(ws: WebSocket) -> None:
             try:
                 summary = ctx.recording_journal.get_session(resume_session_id)
             except (JournalError, OSError, ValueError) as exc:
-                await ws.send_json({"type": "error", "message": "This meeting can no longer be resumed; recover its saved audio instead."})
+                log.warning("Cannot resume recording: %s", exc, exc_info=True)
+                await ws.send_json({"type": "error", "message": _CANNOT_CONTINUE})
                 return
             if summary["status"] not in ("interrupted", "recording"):
-                await ws.send_json({"type": "error", "message": "This meeting is already finalized or being recovered."})
+                log.warning("Cannot resume recording with status %s", summary["status"])
+                await ws.send_json({"type": "error", "message": _CANNOT_CONTINUE})
                 return
             saved_sources = sorted(
                 (item["id"], item["label"], item["sample_rate"])
@@ -564,7 +567,8 @@ async def live_socket(ws: WebSocket) -> None:
                 for item in source_specs
             )
             if requested_sources != saved_sources:
-                await ws.send_json({"type": "error", "message": "The selected audio sources no longer match this meeting; recover its saved audio instead."})
+                log.warning("Cannot resume recording: the audio sources changed.")
+                await ws.send_json({"type": "error", "message": _CANNOT_CONTINUE})
                 return
             failed_source_ids = sorted(
                 item["id"] for item in summary["sources"] if item.get("failed")
@@ -582,10 +586,7 @@ async def live_socket(ws: WebSocket) -> None:
                 source["committed_audio_end_s"] for source in summary["sources"]
             ), default=0.0)
         if not isinstance(language, str) or not catalog.supports_speech_language(language):
-            message = "Parakeet does not support this live transcription language."
-            if resumed:
-                message += " Recover the saved audio from the interrupted meeting instead."
-            await ws.send_json({"type": "error", "message": message})
+            await ws.send_json({"type": "error", "message": catalog.LANGUAGE_UNSUPPORTED})
             return
         asr_available = live.available()
         if asr_available:
@@ -603,7 +604,8 @@ async def live_socket(ws: WebSocket) -> None:
                 journal_session = ctx.recording_journal.open_session(resume_session_id)
                 ctx.recording_journal.mark_status(resume_session_id, "recording")
             except (JournalError, OSError, ValueError) as exc:
-                await ws.send_json({"type": "error", "message": "This meeting could not be reopened for capture."})
+                log.warning("Could not reopen recording: %s", exc, exc_info=True)
+                await ws.send_json({"type": "error", "message": _CANNOT_CONTINUE})
                 return
         else:
             recorded_at = time.time()
@@ -621,8 +623,8 @@ async def live_socket(ws: WebSocket) -> None:
         })
         if not asr_available:
             await ws.send_json({
-                "type": "error", "message": "Live transcription needs parakeet-mlx. "
-                "The local recording is still being saved; it can be transcribed after Stop.",
+                "type": "error", "message": "Live text isn’t available in this installation. "
+                "You get the transcript after you stop.",
                 "capture_continues": True,
             })
         else:
@@ -791,7 +793,7 @@ async def live_socket(ws: WebSocket) -> None:
             except asyncio.TimeoutError:
                 consumer.cancel()
                 await ws.send_json({
-                    "type": "error", "message": "Live transcription is behind; saved audio is preserved.",
+                    "type": "error", "message": "Live text could not keep up. The final transcript uses the whole recording.",
                     "capture_continues": False,
                 })
             except asyncio.CancelledError:
@@ -869,9 +871,10 @@ async def live_socket(ws: WebSocket) -> None:
             try:
                 diarization.resolve_token(None, env_files=diarization.default_env_files())
             except Exception as exc:
+                log.warning("Speaker labels are not available: %s", exc, exc_info=True)
                 await ws.send_json({"type": "error",
-                                    "message": f"Diarization unavailable ({exc}); "
-                                                "transcribing only."})
+                                    "message": "Speaker labels aren’t available, so this transcript "
+                                               "comes without them."})
                 mode = "transcribe"
 
         def _clamp(value: object, label: str, fallback: Optional[int]) -> Optional[int]:

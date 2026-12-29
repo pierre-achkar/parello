@@ -59,7 +59,7 @@ def _clean(raw: object, current: dict[str, Any] | None = None) -> dict[str, Any]
             raise ValueError("language must be non-empty text of at most 64 characters.")
         if not catalog.supports_speech_language(language):
             if current is not None:
-                raise ValueError("Parakeet does not support this dictation language.")
+                raise ValueError(catalog.LANGUAGE_UNSUPPORTED)
             language = "auto"
         data["language"] = language.strip()
     if "stt_profile" in raw:

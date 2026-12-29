@@ -46,54 +46,39 @@ export function jobDisplayTitle(job: Job): string {
 /** The time a row shows: when a recording started, as in its name; when an import or a later version was added. */
 export const shownAt = (job: Job): number => ((!job.retry_of && job.recorded_at) || job.created_at || 0) * 1000;
 
-function fmtCaptureTimestamp(seconds: number): string {
-  const milliseconds = Math.round(seconds * 1_000);
-  const hours = Math.floor(milliseconds / 3_600_000);
-  const minutes = Math.floor((milliseconds % 3_600_000) / 60_000);
-  const wholeSeconds = Math.floor((milliseconds % 60_000) / 1_000);
-  const fraction = String(milliseconds % 1_000).padStart(3, "0");
-  const pad = (n: number) => String(n).padStart(2, "0");
-  return hours
-    ? `${hours}:${pad(minutes)}:${pad(wholeSeconds)}.${fraction}`
-    : `${Math.floor(milliseconds / 60_000)}:${pad(wholeSeconds)}.${fraction}`;
-}
-
 export function formatCaptureGap(gap: CaptureGap, sourceLabel?: string): string {
   const knownLabels: Record<string, string> = { microphone: "Microphone", system: "System audio" };
   const source = sourceLabel || knownLabels[gap.source_id || ""]
     || gap.source_id?.replace(/[_-]+/g, " ") || "Recording";
   if (gap.reason === "timestamp_gap"
       && gap.from_timestamp_s !== undefined && gap.to_timestamp_s !== undefined) {
-    return `${source}: missing audio from ${fmtCaptureTimestamp(gap.from_timestamp_s)} to ${fmtCaptureTimestamp(gap.to_timestamp_s)}`;
+    return gap.to_timestamp_s - gap.from_timestamp_s < 1
+      ? `${source}: less than a second is missing at ${fmtDur(gap.from_timestamp_s)}`
+      : `${source}: nothing was recorded from ${fmtDur(gap.from_timestamp_s)} to ${fmtDur(gap.to_timestamp_s)}`;
   }
-  if (gap.reason === "timestamp_overlap"
-      && gap.from_timestamp_s !== undefined && gap.to_timestamp_s !== undefined) {
-    return `${source}: overlapping audio from ${fmtCaptureTimestamp(gap.from_timestamp_s)} to ${fmtCaptureTimestamp(gap.to_timestamp_s)}`;
+  if (gap.reason === "timestamp_overlap" && gap.from_timestamp_s !== undefined) {
+    return `${source}: part of the audio may be repeated at ${fmtDur(gap.from_timestamp_s)}`;
   }
   if (gap.reason === "source_failure") {
-    const detail = gap.message ? ` — ${gap.message}` : "";
+    const detail = gap.message ? `. ${gap.message}` : "";
     // Time 0: it never started.
     if (gap.timestamp_s === 0) return `${source}: not recorded${detail}`;
     return `${source}: stopped${gap.timestamp_s === undefined ? "" : ` at ${fmtDur(gap.timestamp_s)}`}${detail}`;
   }
   if (gap.reason === "storage_limit") {
-    const detail = gap.message || "Saved audio is preserved; the local recording limit was reached.";
-    return `${source}: ${detail}${gap.timestamp_s === undefined ? "" : ` at ${fmtDur(gap.timestamp_s)}`}`;
+    const when = gap.timestamp_s === undefined ? "" : ` at ${fmtDur(gap.timestamp_s)}`;
+    return `${source}: stopped${when}. The recording reached its longest possible length; everything until then is saved.`;
   }
   if (gap.message) {
-    return `${source}: ${gap.message}${gap.timestamp_s === undefined ? "" : ` at ${fmtDur(gap.timestamp_s)}`}`;
+    return `${source}${gap.timestamp_s === undefined ? "" : ` at ${fmtDur(gap.timestamp_s)}`}: ${gap.message}`;
   }
   if (gap.from_sequence !== undefined && gap.to_sequence !== undefined) {
-    const range = gap.from_sequence === gap.to_sequence
-      ? `chunk ${gap.from_sequence}`
-      : `chunks ${gap.from_sequence}–${gap.to_sequence}`;
-    const reason = gap.reason === "checksum_mismatch" ? " could not be verified"
-      : gap.reason === "unacknowledged" ? " was not confirmed as saved"
-      : " is missing";
-    return `${source}: ${range}${reason}`;
+    const what = gap.reason === "checksum_mismatch" ? "could not be checked"
+      : gap.reason === "unacknowledged" ? "may be missing"
+      : "is missing";
+    return `${source}: part of the audio ${what}`;
   }
-  if (gap.timestamp_s !== undefined) return `${source}: gap near ${fmtDur(gap.timestamp_s)}`;
-  return `${source}: recording gap`;
+  return `${source}: part of the audio may be missing${gap.timestamp_s === undefined ? "" : ` at ${fmtDur(gap.timestamp_s)}`}`;
 }
 
 /** A repo id is long and mostly boilerplate; the leaf is what identifies it. */
@@ -133,23 +118,26 @@ export function metaLine(job: Job): string {
 export const isActive = (job: Job): boolean =>
   job.status === "running" || job.status === "queued";
 
+export const SPEECH_UNAVAILABLE = "Speech recognition isn’t available in this installation. Reinstall Parello.";
+
 export function blockedReason(
   caps: Capabilities | null,
   settings: Settings | null,
 ): string | null {
   if (!caps || !settings) return null;
   if (!caps.asr_backend && settings.mode !== "diarize") {
-    return caps.asr_error?.split("\n")[0] || "No transcription backend installed.";
+    return caps.asr_error?.split("\n")[0] || SPEECH_UNAVAILABLE;
   }
   return null;
 }
 
 /** Why the Flow Bar cannot start a live recording, or null; mirrors the Record button's guards. */
 export function liveRecordingBlockReason(caps: Capabilities | null, settings: Settings | null): string | null {
-  if (!caps?.live.available) return "Live transcription is not available yet.";
+  if (!caps) return "Parello is still starting. Try again in a moment.";
   const blocked = blockedReason(caps, settings);
   if (blocked) return blocked;
-  if (caps.live.cached === false) return "The live transcription model needs to be prepared. Open Parello to prepare it.";
+  if (!caps.live.available) return SPEECH_UNAVAILABLE;
+  if (caps.live.cached === false) return "Parello needs its speech model first. Open Parello to download it.";
   return null;
 }
 
@@ -187,6 +175,11 @@ export function recency(time: number, now = new Date()): Recency {
   start.setDate(start.getDate() - 1);
   return time >= start.getTime() ? "yesterday" : "older";
 }
+
+/** A date with its time, for a timestamp in ms. */
+export const dateAndTime = (ms: number) => new Date(ms).toLocaleString(undefined, {
+  year: "numeric", month: "short", day: "numeric", hour: "numeric", minute: "2-digit",
+});
 
 /** The prototype's "18 Dec", with the year when it is another one. */
 export const olderDate = (time: number) => new Intl.DateTimeFormat("en-GB", {

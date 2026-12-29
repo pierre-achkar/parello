@@ -291,7 +291,7 @@ it("warns when the cleanup model is not installed and leads to Models", async ()
 
 it("does not call the model missing when only Ollama is not running", async () => {
   const { user, onOpenModels, onRetryCapabilities } = setup(cleanupIs({ runtime: "unreachable", model_status: "unknown", error: "Ollama is not reachable locally." }));
-  expect(await screen.findByText("Ollama isn’t running right now")).toBeTruthy();
+  expect(await screen.findByText("Local AI isn’t running right now")).toBeTruthy();
   expect(screen.getByText("Rewrites pause until it is back.")).toBeTruthy();
   expect(screen.queryByText("Local AI model not downloaded")).toBeNull();
   await user.click(screen.getByRole("button", { name: "Open Models" }));
@@ -304,7 +304,7 @@ it("does not call the model missing when only Ollama is not running", async () =
 
 it("gives the reason when an installed model cannot be used", async () => {
   setup(cleanupIs({ runtime: "reachable", model_status: "unknown", error: "Remote models are not used." }));
-  expect(await screen.findByText("Cleanup model can’t be used")).toBeTruthy();
+  expect(await screen.findByText("The local AI model can’t be used")).toBeTruthy();
   expect(screen.getByText("qwen3.5:4b. Remote models are not used.")).toBeTruthy();
 });
 
@@ -323,7 +323,7 @@ it("names the cleanup model when it is ready", async () => {
   const { user, onOpenModels } = setup({
     capabilities: { ...capabilities, cleanup: { ...capabilities.cleanup, status: "ready", error: null } },
   });
-  expect(await screen.findByText("qwen3.5:4b")).toBeTruthy();
+  expect((await screen.findByText("qwen3.5:4b")).parentElement?.textContent).toBe("Local AI model qwen3.5:4b");
   expect(screen.getByText("Ready")).toBeTruthy();
   await user.click(screen.getByRole("button", { name: "Change in Settings" }));
   expect(onOpenModels).toHaveBeenCalledOnce();
@@ -333,8 +333,8 @@ it("offers a retry when settings and model status cannot be loaded", async () =>
   const { user, onRetryPreferences, onRetryCapabilities } = setup({
     preferences: null, preferencesError: "No settings.", capabilities: null, capabilitiesError: "No status.",
   });
-  await user.click(await screen.findByRole("button", { name: "Retry settings" }));
-  await user.click(screen.getByRole("button", { name: "Retry model status" }));
+  await user.click((await screen.findAllByRole("button", { name: "Try again" }))[0]);
+  await user.click(screen.getAllByRole("button", { name: "Try again" })[1]);
   expect(screen.getByText("No settings.")).toBeTruthy();
   expect(screen.getByText("No status.")).toBeTruthy();
   expect(onRetryPreferences).toHaveBeenCalledOnce();
@@ -354,7 +354,7 @@ it("starts a new rewrite when the list could not be loaded", async () => {
 
 it("says rewrites need the model when every dictation is rewritten and it is missing", () => {
   setup({ capabilities: { ...capabilities, cleanup: { ...capabilities.cleanup, model_status: "missing" } } });
-  expect(screen.getByText("Rewrites need the local AI model. Until it is downloaded, dictation is inserted exactly as recognised.")).toBeTruthy();
+  expect(screen.getByText("Rewrites need the local AI model. Until it is downloaded, dictation is inserted exactly as recognized.")).toBeTruthy();
   expect(screen.queryByText("Each dictation is cleaned with the rewrite marked “In use”.")).toBeNull();
 });
 

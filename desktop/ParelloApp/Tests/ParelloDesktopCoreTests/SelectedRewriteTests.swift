@@ -109,6 +109,44 @@ final class SelectedRewriteTests: XCTestCase {
         SelectedRewriteURLProtocol.handler = nil
     }
 
+    func testTransportPassesOnWhyTheRewriteFailed() async {
+        let configuration = URLSessionConfiguration.ephemeral
+        configuration.protocolClasses = [SelectedRewriteURLProtocol.self]
+        let session = URLSession(configuration: configuration)
+        defer { session.invalidateAndCancel() }
+        SelectedRewriteURLProtocol.handler = { request in
+            (HTTPURLResponse(
+                url: request.url!, statusCode: 503, httpVersion: "HTTP/1.1", headerFields: nil
+            )!, Data(#"{"detail":"The rewrite took too long. Try again, or select less text."}"#.utf8))
+        }
+
+        let transport = SelectedRewriteTransport(endpoint: Self.readyEndpoint, session: session)
+        do {
+            _ = try await transport.preview(selectedText: "private source")
+            XCTFail("a non-success response must not produce a preview")
+        } catch {
+            XCTAssertEqual(error.localizedDescription, "The rewrite took too long. Try again, or select less text.")
+        }
+        SelectedRewriteURLProtocol.handler = nil
+    }
+
+    @MainActor
+    func testTheFlowBarShowsWhyTheRewriteFailed() async {
+        let shown = expectation(description: "error shown")
+        let coordinator = makeCoordinator(
+            targetProvider: { Self.target(selectedText: "private source") },
+            preview: { _, _ in throw SelectedRewriteTransportError.failed("The reason.") }
+        )
+        coordinator.onStateChange = { state in
+            if case .error = state { shown.fulfill() }
+        }
+
+        coordinator.beginPreview()
+
+        await fulfillment(of: [shown], timeout: 2)
+        XCTAssertEqual(coordinator.state, .error(message: "The reason.", accessibilityPermissionNeeded: false))
+    }
+
     @MainActor
     func testAccessibilityIsCheckedBeforeReadingSelection() {
         var targetReads = 0

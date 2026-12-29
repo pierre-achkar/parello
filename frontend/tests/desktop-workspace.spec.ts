@@ -153,6 +153,10 @@ async function installFixtures(page: Page, setupVersion = 1, options: {
       parakeet.ready = true;
       modelsOverview.roles[1].live_info.ready = true;
       modelsOverview.operation = { ...modelsOverview.operation, status: "ready", phase: "ready" };
+    } else if (speechReady === false && modelsOverview.operation.status === "ready") {
+      for (const row of modelsOverview.roles) row.ready = false;   // a model that was taken away again
+      parakeet.ready = false;
+      modelsOverview.operation = { ...modelsOverview.operation, status: "idle", phase: "idle" };
     }
     const values: Record<string, unknown> = {
       "/api/capabilities": {
@@ -353,10 +357,8 @@ test("permission denial keeps navigation and file transcription available", asyn
   await leaveOnboarding(page);
   await expect(page.getByRole("heading", { name: /Good (morning|afternoon|evening)/ })).toBeVisible();
   await expect(page.locator(".home-setup")).toHaveCount(1);
-  await expect(page.getByText("Speaker labels are optional.")).toBeVisible();
-  await page.getByRole("button", { name: "Speaker label setup" }).click();
+  await expect(page.getByText("Speaker labels show who said what in a meeting. Optional, 33 MB.")).toBeVisible();
   await expect(page.getByRole("button", { name: "Download speaker labels" })).toBeVisible();
-  await page.getByRole("button", { name: "Open Parello" }).click();
   await expect(page.getByText(/in any app to dictate/)).toHaveCount(0);
 
   const sidebar = page.locator(".sidebar");
@@ -464,7 +466,7 @@ test("Settings drops the folder and Accessibility errors once they are fixed els
   await expect(dialog.getByText("Not allowed")).toBeVisible();
   await page.evaluate(() => { Reflect.get(window, "testSnapshot").permissions.accessibility = "granted"; });
   await expect(dialog.getByText("Not allowed")).toHaveCount(0, { timeout: 8000 });
-  await expect(dialog.getByText("Allowed · used for guarded text insertion")).toBeVisible();
+  await expect(dialog.getByText("Allowed · Parello can type into other apps")).toBeVisible();
 });
 
 test("Rewrites opens Settings on Models, and the sidebar still opens General", async ({ page }) => {
@@ -588,7 +590,7 @@ test("first-run speech download stays visible through setup and finishes on Home
   await expect(page.getByRole("heading", { name: /^Good / })).toBeVisible();
   await expect(page).toHaveURL(/\?view=home$/);
   await expect(page.getByRole("button", { name: "View download" })).toBeVisible();
-  await expect(page.getByRole("progressbar", { name: "Downloading Parakeet" })).toHaveAttribute("value", "0.5");
+  await expect(page.getByRole("progressbar", { name: "Speech model download" })).toHaveAttribute("value", "0.5");
   await expect(page.locator(".home-setup")).toHaveCount(1);
   const refreshed = page.waitForResponse((response) => response.url().endsWith("/api/capabilities"));
   ready = true;
@@ -784,7 +786,8 @@ test("an onboarding step that is only a little taller than the window loses noth
 });
 
 test("setup that cannot be saved does not lock the user out", async ({ page }) => {
-  await installFixtures(page, 0, { speechReady: () => true, speakerPackMissing: true });
+  let ready = true;
+  await installFixtures(page, 0, { speechReady: () => ready, speakerPackMissing: true });
   await page.route("**/api/dictation-preferences", (route) => route.request().method() === "POST"
     ? route.fulfill({ status: 400, json: { detail: "Dictation preferences were saved by a newer Parello version." } }) : route.fallback());
   await page.goto("/");
@@ -795,13 +798,17 @@ test("setup that cannot be saved does not lock the user out", async ({ page }) =
   await page.getByRole("button", { name: "Skip", exact: true }).click();
   await page.getByRole("button", { name: "Open Parello" }).click();
   await expect(page.getByRole("alert")).toHaveText("Dictation preferences were saved by a newer Parello version.");
+  // Home offers the later setup screen only while the speech model is missing.
+  ready = false;
   await page.getByRole("button", { name: "Open Parello anyway" }).click();
   await expect(page.getByRole("heading", { name: /^Good / })).toBeVisible();
   await expect(page.locator(".on, .on-home")).toHaveCount(0);
   expect(await page.evaluate(() => sessionStorage.getItem("parello.onboarding"))).toBeNull();
   // The later setup screen saves the same file, so it must let the user out too.
-  await page.getByRole("button", { name: "Speaker label setup" }).click();
-  await page.getByRole("button", { name: "Open Parello" }).click();
+  await page.locator(".sidebar").getByRole("button", { name: "Dictation", exact: true }).click();
+  await page.locator(".sidebar").getByRole("button", { name: "Home", exact: true }).click();
+  await page.getByRole("button", { name: "Finish speech setup" }).click();
+  await page.getByRole("button", { name: "Set up later" }).click();
   await expect(page.getByRole("heading", { name: /^Good / })).toBeVisible();
   await expect(page.getByText("Dictation preferences were saved by a newer Parello version.")).toBeVisible();
   await page.locator(".sidebar").getByRole("button", { name: "Settings" }).click();
@@ -838,8 +845,8 @@ test("Finish speech setup fits a narrow window and downloads each model with its
   await page.emulateMedia({ colorScheme: "dark", reducedMotion: "reduce" });
   await page.goto("/");
   await page.getByRole("button", { name: "Finish speech setup" }).click();
-  await expect(page.getByRole("heading", { name: "Set up offline speech" })).toBeFocused();
-  const download = page.getByRole("button", { name: "Download Parakeet · 2.5 GB" });
+  await expect(page.getByRole("heading", { name: "Finish speech setup" })).toBeFocused();
+  const download = page.getByRole("button", { name: "Download speech model · 2.5 GB" });
   for (const scheme of ["dark", "light"] as const) {
     await page.emulateMedia({ colorScheme: scheme });
     await expect(page.locator("html")).toHaveAttribute("data-color-scheme", scheme);
@@ -849,11 +856,11 @@ test("Finish speech setup fits a narrow window and downloads each model with its
   await page.getByRole("button", { name: "Download speaker labels" }).click();
   await download.click();
   // The screen stays and follows the download.
-  await expect(page.getByRole("heading", { name: "Set up offline speech" })).toBeFocused();
-  await expect(page.getByRole("progressbar", { name: "Downloading Parakeet" })).toBeVisible();
+  await expect(page.getByRole("heading", { name: "Finish speech setup" })).toBeFocused();
+  await expect(page.getByRole("progressbar", { name: "Speech model download" })).toBeVisible();
   await page.getByRole("button", { name: "Continue in background" }).click();
   await expect(page.getByRole("heading", { name: /^Good / })).toBeVisible();
-  await expect(page.getByRole("progressbar", { name: "Downloading Parakeet" })).toBeVisible();
+  await expect(page.getByRole("progressbar", { name: "Speech model download" })).toBeVisible();
   expect(posts.filter((path) => path.startsWith("/api/models/")).sort()).toEqual(["/api/models/dictation/download", "/api/models/speakers/download"]);
 });
 
@@ -965,9 +972,9 @@ test("Home observes a download accepted after Settings closes", async ({ page })
   await page.getByRole("button", { name: "Download", exact: true }).click();
   await started;
   await page.getByRole("button", { name: "Done", exact: true }).click();
-  await expect(page.getByText("Offline speech isn’t set up yet.")).toBeVisible();
+  await expect(page.getByText("Parello needs its speech model before it can transcribe or dictate.")).toBeVisible();
   acceptDownload();
-  await expect(page.getByRole("progressbar", { name: "Downloading Parakeet" })).toHaveAttribute("value", "0.5");
+  await expect(page.getByRole("progressbar", { name: "Speech model download" })).toHaveAttribute("value", "0.5");
   ready = true;
   await expect(page.locator(".home-setup")).toHaveCount(0);
 });
@@ -981,7 +988,7 @@ test("native meeting setup exposes microphone and system audio as independent ch
   await expect(source).toHaveValue("microphone");
   await source.selectOption("system");
   await expect(source).toHaveValue("system");
-  await expect(page.getByText(/macOS may ask for audio-capture permission/i)).toBeVisible();
+  await expect(page.getByText(/macOS may ask you to allow it/i)).toBeVisible();
 });
 
 test("Transcribe offers to record both sides while a call runs", async ({ page }) => {
@@ -1002,7 +1009,7 @@ test("Transcribe offers to record both sides while a call runs", async ({ page }
 
   await page.goto("/?view=transcribe");
   const source = page.getByRole("combobox", { name: "Audio source" });
-  const card = page.getByRole("region", { name: "Live Recording" });
+  const card = page.getByRole("region", { name: "Live recording" });
   const offer = card.locator(".tnew__call");
   for (const size of [null, { width: 760, height: 700 }]) {
     if (size) await page.setViewportSize(size);
@@ -1092,7 +1099,7 @@ test("live transcript stays readable during catch-up and supports bounded scroll
   await page.getByRole("button", { name: "Start recording", exact: true }).click();
   await expect(page.locator(".rec-live")).toBeVisible();
   const liveStatus = page.locator(".rec-live__note");
-  await expect(liveStatus).toContainText("live transcription will catch up");
+  await expect(liveStatus).toContainText("Live text is getting ready…");
 
   const sidebar = page.locator(".sidebar");
   await sidebar.getByRole("button", { name: "Dictation", exact: true }).click();
@@ -1166,7 +1173,7 @@ test("queues a Meetings upload without speaker identification and explains the f
     name: "meeting.wav", mimeType: "audio/wav", buffer: Buffer.from("synthetic fixture"),
   });
 
-  await expect(page.locator(".meeting-actions__status")).toHaveText(/queued for transcription without speaker labels/i);
+  await expect(page.locator(".meeting-actions__status")).toHaveText("File added to Transcribe, without speaker labels. You can download them in Settings › Models.");
   await expect(page.getByRole("heading", { name: "Transcribe", exact: true })).toBeVisible();
   await expect.poll(() => uploadBody).toContain("meeting.wav");
   expect(uploadBody).not.toContain('name="mode"');
@@ -1191,7 +1198,7 @@ test("keeps a failed Meetings upload visible instead of navigating away", async 
     name: "meeting.wav", mimeType: "audio/wav", buffer: Buffer.from("synthetic fixture"),
   });
 
-  await expect(page.getByRole("alert")).toHaveText(/could not start meeting\.wav.*unavailable/i);
+  await expect(page.getByRole("alert")).toHaveText("meeting.wav could not be added: Local transcription service is unavailable.");
   await expect(page.getByRole("heading", { name: "Transcribe", exact: true })).toBeVisible();
 });
 
@@ -1199,7 +1206,8 @@ test("preparation gates leave each ready Meetings path available", async ({ page
   await installFixtures(page, 1, { liveAvailable: true, liveCached: true, asrCached: false });
   await page.goto("/?view=transcribe");
 
-  await expect(page.getByRole("alert")).toHaveText(/final transcript model is not ready.*prepare it in settings/i);
+  await expect(page.getByRole("status").filter({ hasText: "Parello needs its speech model first" })).toBeVisible();
+  await expect(page.getByRole("button", { name: "Finish speech setup" })).toBeVisible();
   await expect(page.locator('input[type="file"]')).toBeDisabled();
   await expect(page.getByRole("button", { name: "Start recording", exact: true })).toBeEnabled();
 });
@@ -1212,12 +1220,12 @@ test("Settings Models prepares and cancels one shared meeting-model transfer", a
   await page.getByRole("button", { name: "Models", exact: true }).click();
   await expect(page.getByText("Apple M4 Pro · 24 GB memory · 312 GB free disk space")).toBeVisible();
   await expect(page.getByText("Speech model · Parakeet TDT v3")).toBeVisible();
-  await expect(page.getByText("One download for dictation, live drafts, and final transcripts.")).toBeVisible();
+  await expect(page.getByText("Needed to write down meetings and type what you dictate.")).toBeVisible();
 
   await page.getByRole("button", { name: "Download", exact: true }).click();
   await expect(page.getByRole("button", { name: "Cancel download" })).toBeVisible();
   await page.getByRole("button", { name: "Cancel download" }).click();
-  await expect(page.getByRole("button", { name: "Retry download" }).first()).toBeVisible();
+  await expect(page.getByRole("button", { name: "Download", exact: true })).toBeVisible();
 });
 
 test("Settings shows the shared speech model in light and dark", async ({ page }) => {
@@ -1301,7 +1309,7 @@ test("failed meeting refinement keeps the draft readable and retries into a new 
   await page.goto("/?view=history");
   await page.locator(".trow").filter({ hasText: "team-sync.wav" }).click();
   await expect(page.getByText("The draft is still here.")).toBeVisible();
-  await expect(page.getByRole("status").filter({ hasText: "Showing the" })).toContainText("saved live draft");
+  await expect(page.getByText("The final transcript could not be written. Your live draft is still here.")).toBeVisible();
   await page.getByRole("button", { name: "Retry", exact: true }).click();
   await expect(page).toHaveURL(/view=reader&job=retry-meeting/);
   await expect(page.getByText(/Waiting.*0% complete\./)).toBeVisible();
@@ -1630,7 +1638,7 @@ test("reader shows loading and offline retry before confirming an empty transcri
   await expect(page.getByLabel("Loading transcript")).toBeVisible();
   releaseFirst();
   await expect(page.getByRole("alert")).toContainText("Could not load the transcript");
-  await page.getByRole("button", { name: "Retry loading transcript" }).click();
+  await page.getByRole("button", { name: "Try again" }).click();
   await expect(page.getByText("No saved transcript yet.")).toBeVisible();
   expect(attempt).toBe(2);
 });

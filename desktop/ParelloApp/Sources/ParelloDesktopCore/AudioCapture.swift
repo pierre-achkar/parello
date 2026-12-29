@@ -29,9 +29,9 @@ public enum AudioCaptureError: Error, Equatable, LocalizedError, Sendable {
                 "Microphone access is not available. Check Privacy & Security settings and try again."
             }
         case .backendNotReady:
-            "The local transcription service is not ready yet. Wait for it to finish loading, then try again."
+            "Parello is still starting. Wait a moment, then try again."
         case .alreadyCapturing:
-            "A dictation session is already using the microphone."
+            "A dictation is already running."
         case .noInputAvailable:
             "No microphone input is available. Connect or enable a microphone and try again."
         case .invalidDeviceIdentifier:
@@ -39,17 +39,17 @@ public enum AudioCaptureError: Error, Equatable, LocalizedError, Sendable {
         case let .deviceSelectionFailed(status):
             "The selected microphone could not be opened (audio device error \(status)). Choose another microphone and try again."
         case .inputDeviceChanged:
-            "The microphone changed during dictation. Reconnect or reselect it, then try again."
+            "The microphone was changed or disconnected."
         case .unsupportedInputFormat:
             "This microphone uses an unsupported audio format. Choose another input device and try again."
-        case let .queueFailure(_, message):
-            message
+        case .queueFailure:
+            "This Mac was too busy to take in the audio."
         case let .conversionFailed(message):
-            "Microphone audio could not be converted: \(message)"
+            "The microphone could not start. Choose another one, or try again. (\(message))"
         case let .audioFrameSendFailed(message):
-            "Audio could not be sent to the local transcription service: \(message)"
+            "Parello could not take in the audio. Try again. (\(message))"
         case let .audioEngineFailed(message):
-            "Microphone capture could not start: \(message)"
+            "The microphone could not start. Choose another one, or try again. (\(message))"
         }
     }
 }
@@ -190,9 +190,8 @@ public final class AudioCapture {
                 try input.setVoiceProcessingEnabled(true)
                 input.voiceProcessingOtherAudioDuckingConfiguration = Self.voiceProcessingDuckingConfiguration
             } catch {
-                throw AudioCaptureError.audioEngineFailed(
-                    "Microphone echo reduction could not start: \(error.localizedDescription)"
-                )
+                NSLog("Parello: microphone echo reduction could not start: %@", error.localizedDescription)
+                throw AudioCaptureError.audioEngineFailed(error.localizedDescription)
             }
         }
 
@@ -397,21 +396,16 @@ public final class AudioCapture {
             permissionService.audioInputDevices().contains(where: { $0.id == selectedID })
         } ?? true
         guard configurationRecovery.begin(selectedMicrophoneAvailable: selectedMicrophoneAvailable) else {
-            let error: AudioCaptureError = selectedMicrophoneAvailable
-                ? .audioEngineFailed("The microphone connection kept changing. Check the selected input and try again.")
-                : .inputDeviceChanged
-            await fail(error, sessionID: sessionID, failureBox: failureBox)
+            if selectedMicrophoneAvailable { NSLog("Parello: the microphone connection kept changing.") }
+            await fail(.inputDeviceChanged, sessionID: sessionID, failureBox: failureBox)
             return
         }
 
         let currentFormat = AudioCaptureInputFormat(engine.inputNode.outputFormat(forBus: 0))
         guard currentFormat.isSupported,
               currentFormat == captureInputFormat else {
-            await fail(
-                .audioEngineFailed("The microphone audio format changed while recording. Stop and start the recording again."),
-                sessionID: sessionID,
-                failureBox: failureBox
-            )
+            NSLog("Parello: the microphone audio format changed while recording.")
+            await fail(.inputDeviceChanged, sessionID: sessionID, failureBox: failureBox)
             return
         }
 
@@ -421,7 +415,7 @@ public final class AudioCapture {
             try engine.start()
         } catch {
             await fail(
-                .audioEngineFailed("Audio capture could not resume after the input changed: \(error.localizedDescription)"),
+                .audioEngineFailed(error.localizedDescription),
                 sessionID: sessionID,
                 failureBox: failureBox
             )
@@ -437,6 +431,7 @@ public final class AudioCapture {
     func reportFailure(_ error: AudioCaptureError, sessionID: UUID) async {
         guard reportedFailureSessionID != sessionID else { return }
         reportedFailureSessionID = sessionID
+        if case let .queueFailure(code, message) = error { NSLog("Parello: audio queue failed (%@): %@", code, message) }
         await errorHandler?(error)
     }
 

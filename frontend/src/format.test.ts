@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { fmtHours, formatCaptureGap, latestPerRecording, recency, sentence, shownAt } from "./format";
+import { blockedReason, dateAndTime, fmtHours, formatCaptureGap, liveRecordingBlockReason, latestPerRecording, recency, sentence, shownAt } from "./format";
 import type { Job } from "./types";
 
 const job = (id: string, created_at: number, status: Job["status"], retry_of: string | null = null) =>
@@ -42,10 +42,41 @@ it("groups by calendar day, not by 24 hours", () => {
 
 it("says that a source which never started was not recorded", () => {
   const gap = { source_id: "system", reason: "source_failure", message: "macOS hasn’t allowed it." };
-  expect(formatCaptureGap({ ...gap, timestamp_s: 0 })).toBe("System audio: not recorded — macOS hasn’t allowed it.");
-  expect(formatCaptureGap({ ...gap, timestamp_s: 75 })).toContain("System audio: stopped at ");
+  expect(formatCaptureGap({ ...gap, timestamp_s: 0 })).toBe("System audio: not recorded. macOS hasn’t allowed it.");
+  expect(formatCaptureGap({ ...gap, timestamp_s: 75 })).toBe("System audio: stopped at 1:15. macOS hasn’t allowed it.");
 });
 
 it("ends a message with one full stop, so that another sentence can follow", () => {
   expect(["Gone", "Gone.", "Gone? ", "Wait…"].map(sentence)).toEqual(["Gone.", "Gone.", "Gone?", "Wait…"]);
+});
+
+it("says where audio is missing in plain words", () => {
+  const at = { source_id: "microphone", from_timestamp_s: 723, to_timestamp_s: 725 };
+  expect(formatCaptureGap({ ...at, reason: "timestamp_gap" })).toBe("Microphone: nothing was recorded from 12:03 to 12:05");
+  expect(formatCaptureGap({ ...at, reason: "timestamp_gap", to_timestamp_s: 723.1 })).toBe("Microphone: less than a second is missing at 12:03");
+  expect(formatCaptureGap({ ...at, reason: "timestamp_overlap" })).toBe("Microphone: part of the audio may be repeated at 12:03");
+  const full = "The recording reached its longest possible length; everything until then is saved.";
+  expect(formatCaptureGap({ reason: "storage_limit", timestamp_s: 11520, message: "Disk limit." })).toBe(`Recording: stopped at 3:12:00. ${full}`);
+  expect(formatCaptureGap({ reason: "storage_limit" })).toBe(`Recording: stopped. ${full}`);
+  expect(formatCaptureGap({ reason: "other", timestamp_s: 192, message: "Gone." })).toBe("Recording at 3:12: Gone.");
+  expect(formatCaptureGap({ reason: "other", message: "Gone." })).toBe("Recording: Gone.");
+  expect(formatCaptureGap({ reason: "other", timestamp_s: 192 })).toBe("Recording: part of the audio may be missing at 3:12");
+  expect(formatCaptureGap({ reason: "other" })).toBe("Recording: part of the audio may be missing");
+  expect(["checksum_mismatch", "unacknowledged", "missing"].map((reason) => formatCaptureGap({ reason, from_sequence: 1, to_sequence: 2 })))
+    .toEqual(["could not be checked", "may be missing", "is missing"].map((end) => `Recording: part of the audio ${end}`));
+});
+
+it("writes a date with its time", () => {
+  expect(dateAndTime(new Date(2026, 11, 21, 14, 5).getTime())).toMatch(/2026.*05/);
+});
+
+it("says why a recording cannot start", () => {
+  const ok = { asr_backend: "parakeet", live: { available: true, cached: true } } as never;
+  const unavailable = "Speech recognition isn’t available in this installation. Reinstall Parello.";
+  expect(liveRecordingBlockReason(null, null)).toBe("Parello is still starting. Try again in a moment.");
+  expect(blockedReason({ asr_backend: null } as never, {} as never)).toBe(unavailable);
+  expect(liveRecordingBlockReason({ live: { available: false } } as never, {} as never)).toBe(unavailable);
+  expect(liveRecordingBlockReason({ asr_backend: "parakeet", live: { available: true, cached: false } } as never, {} as never))
+    .toBe("Parello needs its speech model first. Open Parello to download it.");
+  expect(liveRecordingBlockReason(ok, {} as never)).toBeNull();
 });

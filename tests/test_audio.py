@@ -17,7 +17,7 @@ class TestDecode:
         monkeypatch.setattr(audio.shutil, "which", lambda _name: None)
         monkeypatch.setattr(audio, "_SYSTEM_BINARY_DIRS", ())
 
-        with pytest.raises(RuntimeError, match="ffmpeg was not found.*brew install ffmpeg"):
+        with pytest.raises(RuntimeError, match="audio tools are missing. Reinstall Parello"):
             audio.require_ffmpeg()
 
     def test_decodes_to_normalised_mono_floats(self, tone_wav, has_ffmpeg):
@@ -33,7 +33,7 @@ class TestDecode:
         if not has_ffmpeg:
             pytest.skip("ffmpeg not installed")
         bad = tmp_path / "fake.wav"; bad.write_text("not audio")
-        with pytest.raises(RuntimeError, match="ffmpeg failed"):
+        with pytest.raises(RuntimeError, match="^This file could not be read"):
             audio.decode(bad)
 
     def test_probe_duration(self, tone_wav, has_ffmpeg):

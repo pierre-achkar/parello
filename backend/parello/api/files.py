@@ -42,7 +42,7 @@ def reserve_path(directory: Path, filename: str) -> Path:
 
 def output_file(job: Job, name: str) -> Path:
     if not job.out_dir:
-        raise HTTPException(404, "This job produced no files.")
+        raise HTTPException(404, "This recording has no files.")
     base = Path(job.out_dir).resolve()
     target = (base / name).resolve()
     # A run's output directory is flat, so requiring the *immediate* parent

@@ -7,7 +7,7 @@ const start = vi.fn();
 const idle = {
   active: false, ready: false, stopping: false, transcriptionReady: false, saved: false, finalized: "", draft: "",
   segments: [], segmentRevision: 0, lagSeconds: null,
-  level: 0, levels: {}, frameLevels: {}, sourceLabels: {}, startedAt: 0, pausedAt: null, modelTag: "", notice: null,
+  level: 0, levels: {}, frameLevels: {}, sourceLabels: {}, startedAt: 0, pausedAt: null, notice: null,
 };
 vi.mock("./hooks/useLiveSession", async (original) => ({
   ...await original<typeof import("./hooks/useLiveSession")>(),

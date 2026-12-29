@@ -258,10 +258,12 @@ export default function App() {
     ? download.localAi && download.percent !== null ? `${download.text} ${download.percent}%` : download.text
     : speechNeedsAttention
       ? speech.retry || speech.statusError || speech.option?.runtime_available === false
-        ? speech.status : "Offline speech isn’t set up yet."
+        ? `Speech model · ${speech.status}` : "Parello needs its speech model before it can transcribe or dictate."
       : !settings || settings.speaker_labels_hint === false ? undefined
         : speech.speakers?.status === "failed" ? "Speaker labels couldn’t download. Transcription still works."
-          : speech.ready && speech.speakers?.status === "missing" ? "Speaker labels are optional." : undefined;
+          : speech.ready && speech.speakers?.status === "missing" ? "Speaker labels show who said what in a meeting. Optional, 33 MB." : undefined;
+  // What is left on the card then is the offer of speaker labels.
+  const speakerOffer = !download && !speechNeedsAttention && Boolean(setupStatus);
   async function dismissSpeakerHint() {
     try {
       setSettings(await api.updateSettings({ speaker_labels_hint: false }));
@@ -384,10 +386,12 @@ export default function App() {
                 setupStatus={setupStatus}
                 setupNote={download?.keepRunning ? KEEP_RUNNING : undefined}
                 setupLabel={download ? "View download"
-                  : speech.ready ? "Speaker label setup" : "Finish speech setup"}
+                  : speakerOffer ? speech.speakers?.status === "failed" ? "Retry download" : "Download speaker labels"
+                    : "Finish speech setup"}
                 speechFraction={speech.fraction}
-                onDismissSetup={!download && !speechNeedsAttention && setupStatus ? () => void dismissSpeakerHint() : undefined}
-                onFinishSetup={download?.localAi ? () => openSettings("models") : openSpeechSetup}
+                onDismissSetup={speakerOffer ? () => void dismissSpeakerHint() : undefined}
+                onFinishSetup={download?.localAi ? () => openSettings("models")
+                  : speakerOffer ? () => void speech.downloadSpeakers() : openSpeechSetup}
                 onOpenJob={openJob}
                 onOpenDictation={() => setView("dictation")}
                 onRetryJobs={() => { void refresh(); }}
@@ -417,6 +421,7 @@ export default function App() {
                 onRetryJobs={refresh}
                 onRecord={recordMeeting}
                 onOpenSettings={() => openSettings("models")}
+                onFinishSetup={openSpeechSetup}
                 onOpenSystemSettings={() => { void nativeBridge.openSettings("microphone").catch(() => {}); }}
                 onSettingsChange={setSettings}
               />

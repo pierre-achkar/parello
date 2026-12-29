@@ -40,7 +40,7 @@ def list_history(
 @router.delete("/{record_id}", status_code=204)
 def delete_history(record_id: str, history: DictationHistoryStore) -> Response:
     if not history.delete(record_id):
-        raise HTTPException(404, "No such dictation history record.")
+        raise HTTPException(404, "This dictation no longer exists.")
     return Response(status_code=204)
 
 
@@ -54,7 +54,7 @@ def retry_cleanup(
     """Re-run local cleanup against saved raw text; this never pastes output."""
     record = history.get(record_id)
     if record is None:
-        raise HTTPException(404, "No such dictation history record.")
+        raise HTTPException(404, "This dictation no longer exists.")
 
     prefs = preferences.get()
     try:
@@ -91,7 +91,7 @@ def retry_cleanup(
     except ValueError as exc:
         raise HTTPException(400, str(exc)) from exc
     if updated is None:
-        raise HTTPException(404, "No such dictation history record.")
+        raise HTTPException(404, "This dictation no longer exists.")
     return updated
 
 
@@ -100,7 +100,7 @@ def use_original(record_id: str, history: DictationHistoryStore) -> dict:
     """Restore the raw transcript as the saved text; text already inserted elsewhere is untouched."""
     updated = history.use_original(record_id)
     if updated is None:
-        raise HTTPException(404, "No such dictation history record.")
+        raise HTTPException(404, "This dictation no longer exists.")
     return updated
 
 
@@ -109,7 +109,7 @@ def use_cleaned(record_id: str, history: DictationHistoryStore) -> dict:
     """Go back to the cleaned text after `use-original`."""
     updated = history.use_cleaned(record_id)
     if updated is None:
-        raise HTTPException(404, "No such dictation history record.")
+        raise HTTPException(404, "This dictation no longer exists.")
     return updated
 
 

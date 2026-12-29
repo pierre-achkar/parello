@@ -196,7 +196,7 @@ def download_model(role: str, ctx: Ctx, model: str | None = None) -> dict:
     if model is not None and model != catalog.PARAKEET_ID:
         raise HTTPException(400, "Parello beta uses Parakeet TDT v3 for speech.")
     if not asr.module_available(_RUNTIME_MODULE["parakeet"]):
-        raise HTTPException(409, "The parakeet speech runtime is not installed.")
+        raise HTTPException(409, catalog.SPEECH_UNAVAILABLE)
     try:
         return ctx.dictation_model_setup.start("parakeet", role=role, model=catalog.PARAKEET_ID)
     except ValueError as exc:

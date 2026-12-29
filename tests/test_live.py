@@ -361,6 +361,33 @@ class TestChildContract:
         assert kind == "error"
         assert "prepare" in message.lower()
 
+    @pytest.mark.parametrize(("breaks", "message"), [
+        ("load", "Live text could not start."), ("stream", "Live text stopped."),
+    ])
+    def test_a_model_that_breaks_is_said_in_plain_words(self, monkeypatch, breaks, message):
+        import queue
+        import sys
+        import types
+
+        def load(_model):
+            if breaks == "load":
+                raise RuntimeError("[metal::malloc] technical detail")
+            return object()
+
+        def broken_stream(*_args, **_kwargs):
+            raise RuntimeError("[metal::malloc] technical detail")
+
+        monkeypatch.setattr("parello.core.models.resolve_inference_model", lambda *_args: "/cached/parakeet")
+        pk = types.ModuleType("parakeet_mlx")
+        pk.from_pretrained = load
+        monkeypatch.setitem(sys.modules, "parakeet_mlx", pk)
+        monkeypatch.setattr(live, "open_stream", broken_stream)
+        audio_q, out_q = queue.Queue(), queue.Queue()
+
+        live._run_child({"model": "mlx-community/parakeet-tdt-0.6b-v3"}, audio_q, out_q)
+
+        assert list(out_q.queue)[-1] == ("error", message)
+
 
 class TestOutputQueue:
     def test_bounded_output_queue_replaces_stale_partials_and_keeps_control_messages(self):
@@ -517,7 +544,7 @@ class TestLiveSession:
         import helpers
 
         session = FakeSession(helpers.fake_live_child_crashes)
-        with pytest.raises(RuntimeError, match="exited before starting"):
+        with pytest.raises(RuntimeError, match="Live text could not start"):
             session.start(timeout=10.0)
 
     def test_cancel_does_not_hang_on_a_session_that_never_started(self):

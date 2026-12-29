@@ -29,7 +29,7 @@ export type PreparationDisplay = {
 const PHASE_LABELS: Partial<Record<NonNullable<ModelPreparation["phase"]>, string>> = {
   connecting: "Connecting…",
   downloading: "Downloading…",
-  checking: "Verifying model files…",
+  checking: "Checking the download…",
   cancelling: "Cancelling…",
 };
 
@@ -50,12 +50,12 @@ export function projectPreparation(value: ModelPreparation): PreparationDisplay 
     ? Math.max(0, (total - downloaded) / rate)
     : null;
 
-  let label = value.phase ? PHASE_LABELS[value.phase] ?? "Not prepared" : "Not prepared";
+  let label = value.phase ? PHASE_LABELS[value.phase] ?? "Not downloaded" : "Not downloaded";
   if (value.status === "ready" || value.phase === "ready") label = "Ready";
-  else if (value.status === "failed" || value.phase === "failed") label = "Preparation failed";
+  else if (value.status === "failed" || value.phase === "failed") label = "Download failed";
   else if (value.phase === "cancelled") label = "Cancelled";
-  else if (busy && !value.phase) label = "Preparing model…";
-  else if (value.status === "downloading" && (!value.phase || !PHASE_LABELS[value.phase])) label = "Preparing model…";
+  else if (busy && !value.phase) label = "Getting the model ready…";
+  else if (value.status === "downloading" && (!value.phase || !PHASE_LABELS[value.phase])) label = "Getting the model ready…";
 
   return {
     label,

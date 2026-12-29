@@ -181,7 +181,7 @@ it("says why dictation is not ready instead of showing Ready", async () => {
   prepareApp();
   vi.mocked(api.dictationCapabilities).mockResolvedValue({
     ...readyCapabilities(),
-    stt: { ...readyCapabilities().stt, status: "unavailable", error: "No compatible speech model is installed." },
+    stt: { ...readyCapabilities().stt, status: "unavailable", backend: null, error: "No compatible speech model is installed." },
   });
   render(<App />);
 
@@ -488,4 +488,17 @@ it("keeps loaded pages through the refresh and a waiting delete", async () => {
   vi.mocked(api.listDictationHistory).mockResolvedValue({ items: [newest], next_cursor: null, total: 1 });
   await act(async () => { await vi.advanceTimersByTimeAsync(5100); });
   expect(remove).toHaveBeenCalledWith("page-2");
+});
+
+it("asks for the speech model in the same words as everywhere", async () => {
+  prepareApp();
+  vi.mocked(api.dictationCapabilities).mockResolvedValue({
+    ...readyCapabilities(),
+    stt: { ...readyCapabilities().stt, status: "unavailable", backend: "parakeet" },
+  });
+  render(<App />);
+
+  expect(await screen.findByText("Parello needs its speech model first")).toBeTruthy();
+  expect(screen.getByText("Without it Parello can’t type what you dictate.")).toBeTruthy();
+  expect(screen.getByRole("button", { name: "Finish speech setup" })).toBeTruthy();
 });

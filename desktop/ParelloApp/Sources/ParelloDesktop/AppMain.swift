@@ -62,8 +62,9 @@ private final class DesktopApplicationDelegate: NSObject, NSApplicationDelegate 
         dictationController.onOpenWorkspace = { [weak self] in self?.showWorkspaceWindow() }
         dictationController.startCallDetection()
         backend.onUnexpectedTermination = { [weak self] in
-            self?.dictationController.backendDidFail("The local backend stopped unexpectedly.")
-            self?.workspaceWindow?.showFailure("The local backend stopped unexpectedly.")
+            self?.dictationController.backendDidFail("Parello stopped unexpectedly. Open Parello to start it again.")
+            self?.workspaceWindow?.showFailure("Everything recorded until then is saved. Choose Retry to start Parello again.",
+                                               title: "Parello stopped unexpectedly")
         }
 
         let window = workspaceWindow ?? WorkspaceWindow(controller: dictationController) { [weak self] in

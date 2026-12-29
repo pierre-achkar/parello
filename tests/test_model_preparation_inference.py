@@ -46,7 +46,7 @@ def test_incomplete_local_model_path_requires_explicit_preparation(tmp_path):
     (model_path / "config.json").write_text("{}", encoding="utf-8")
     (model_path / "model.safetensors").write_bytes(b"")
 
-    with pytest.raises(RuntimeError, match="[Pp]repar"):
+    with pytest.raises(RuntimeError, match="speech model"):
         models.resolve_inference_model(BACKEND, str(model_path))
 
 
@@ -83,13 +83,13 @@ def test_unknown_remote_model_is_rejected_without_hub_lookup(monkeypatch):
 
     monkeypatch.setattr(huggingface_hub, "snapshot_download", forbidden)
 
-    with pytest.raises(RuntimeError, match="[Pp]repar"):
+    with pytest.raises(RuntimeError, match="speech model"):
         models.resolve_inference_model(BACKEND, "unregistered/model")
 
 
 def test_whisper_backends_are_no_longer_registered():
     for backend in ("mlx", "faster"):
-        with pytest.raises(RuntimeError, match="[Pp]repar|supported"):
+        with pytest.raises(RuntimeError, match="needs its speech model"):
             models.resolve_inference_model(backend, "any/model")
 
 

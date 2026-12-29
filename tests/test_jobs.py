@@ -691,7 +691,7 @@ class TestCancellation:
         while job.status in ("queued", "running") and time.time() < deadline:
             time.sleep(0.05)
         assert job.status == "error"
-        assert "exited unexpectedly" in (job.error or "")
+        assert "stopped unexpectedly" in (job.error or "")
         assert store._worker.is_alive(), "the worker thread must survive a crashed job"
 
     def test_speaker_worker_crash_keeps_completed_transcription(self, tmp_path):

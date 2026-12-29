@@ -292,7 +292,7 @@ export function SettingsModal({
     <p className="list-caption is-error" role="alert">{message} <button type="button" className="list-btn is-plain" onClick={() => void retry()}>{retryLabel}</button></p>
   );
   const prefsPlaceholder = preferencesError
-    ? reloadError(preferencesError, onRetryPreferences, "Retry settings")
+    ? reloadError(preferencesError, onRetryPreferences, "Try again")
     : <p className="list-caption" role="status">Loading dictation settings…</p>;
   const accessibilityOff = permissions?.accessibility === "denied";
   const sectionTitle = SECTIONS.find(([key]) => key === section)?.[1] ?? "";
@@ -314,7 +314,7 @@ export function SettingsModal({
           <div className="sheet-main">
           {section === "general" && (
             <>
-              {capabilitiesError && reloadError(capabilitiesError, onRetryCapabilities, "Retry model status")}
+              {capabilitiesError && reloadError(capabilitiesError, onRetryCapabilities, "Try again")}
               {settings.output_folder_missing && (
                 <Alert tone="error" title="Output folder not found" actions={
                   <button className="fb-btn is-primary" type="button" disabled={savingOutputFolder} onClick={() => void saveOutputFolder()}>Choose folder…</button>
@@ -422,13 +422,13 @@ export function SettingsModal({
                 <div className="list-row">
                   <div className="list-grow"><div className="list-title">Microphone</div><div className="list-sub">{permissionWord(permissions?.microphone)}</div></div>
                   {permissions?.microphone === "not_determined"
-                    ? <button type="button" className="list-btn" onClick={() => void requestMicrophone()}>Request access</button>
+                    ? <button type="button" className="list-btn" aria-label="Allow Microphone" onClick={() => void requestMicrophone()}>Allow</button>
                     : <button type="button" className="list-btn" onClick={() => void openSystemSettings("microphone")}>Open System Settings</button>}
                 </div>
                 <div className="list-row">
                   <div className="list-grow"><div className="list-title">Accessibility</div><div className="list-sub">{accessibilityOff
                     ? "Needed to type dictated text into other apps."
-                    : `${permissionWord(permissions?.accessibility)} · used for guarded text insertion`}</div></div>
+                    : `${permissionWord(permissions?.accessibility)}${permissions ? " · Parello can type into other apps" : ""}`}</div></div>
                   {accessibilityOff && <span className="pill pill--error">{permissionWord("denied")}</span>}
                   <button type="button" className={accessibilityOff ? "fb-btn" : "list-btn"} style={accessibilityOff ? { color: "var(--flow-accent-text)" } : undefined}
                     onClick={() => void openSystemSettings("accessibility")}>Open System Settings</button>
@@ -440,7 +440,7 @@ export function SettingsModal({
                   {permissions?.input_monitoring === "granted" && <span className="pill pill--ok">Allowed</span>}
                   {permissions?.input_monitoring === "granted"
                     ? <button type="button" className="list-btn" onClick={() => void openSystemSettings("input_monitoring")}>Open System Settings</button>
-                    : <button type="button" className="list-btn" onClick={() => void requestInputMonitoring()}>Request access</button>}
+                    : <button type="button" className="list-btn" aria-label="Allow Input Monitoring" onClick={() => void requestInputMonitoring()}>Allow</button>}
                 </div>
                 <div className="list-row">
                   <div className="list-grow"><div className="list-title">Dictation key</div><div className="list-sub">{nativeSnapshot ? (nativeSnapshot.shortcuts.running ? "Active" : "Not active") : "Unavailable"}{keyChecked ? " · checked just now" : ""}{nativeSnapshot?.shortcuts.error ? ` · ${nativeSnapshot.shortcuts.error}` : ""}</div></div>
@@ -466,7 +466,7 @@ export function SettingsModal({
               <div className="list-group">
                 {preferences && (
                   <div className="list-row">
-                    <div className="list-grow"><div className="list-title">Save dictation history</div><div className="list-sub">Keep transcripts available in the Dictation view.</div></div>
+                    <div className="list-grow"><div className="list-title">Save dictation history</div><div className="list-sub">Keep your dictations in the list on the Dictation page.</div></div>
                     <Switch label="Save dictation history" checked={preferences.history_enabled} disabled={savingPreferences}
                       onChange={(history_enabled) => void savePreferences({ history_enabled })} />
                   </div>
@@ -489,7 +489,7 @@ export function SettingsModal({
                   </select>
                 </div>
                 <div className="list-row">
-                  <div className="list-grow"><div className="list-title">Speech processing</div><div className="list-sub">Speech and cleanup inference run locally. Model downloads happen only when you request them.</div></div>
+                  <div className="list-grow"><div className="list-title">Speech processing</div><div className="list-sub">Speech recognition and cleanup run on this Mac. Models download only when you ask.</div></div>
                   <span className="list-sub">On this Mac</span>
                 </div>
               </div>

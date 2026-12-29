@@ -44,7 +44,7 @@ def _transcript_text(script: dict) -> str:
     need."""
     lines = script["lines"]
     if not lines:
-        raise HTTPException(409, "This job has no transcript to brief.")
+        raise HTTPException(409, "This recording has no finished transcript yet.")
     return "\n".join(
         f"{line['speaker']}: {line['text']}" if line.get("speaker") else (line.get("text") or "")
         for line in lines
@@ -96,7 +96,7 @@ def create_brief(ctx: Ctx, store: Store, settings: Settings, job_id: str,
     if body and body.language is not None and body.language not in BRIEF_LANGUAGES:
         raise HTTPException(400, "Unsupported brief language.")
     if job.status != "done" or not job.out_dir:
-        raise HTTPException(409, "This job has no finished transcript to brief.")
+        raise HTTPException(409, "This recording has no finished transcript yet.")
     if job.no_speech:
         raise HTTPException(409, "No speech was detected in this recording, so there is nothing to summarize.")
     # `Job` instances are shared, not copied, by `JobStore.get`/`list` (see
@@ -105,7 +105,7 @@ def create_brief(ctx: Ctx, store: Store, settings: Settings, job_id: str,
     # back -- for as long as this handler is running, with no extra plumbing.
     with store.output_changes:
         if job.brief_generating:
-            raise HTTPException(409, "A brief is already being generated for this job.")
+            raise HTTPException(409, "Parello is already writing a brief for this recording.")
         stem = job.stem
         script = read_transcript(Path(job.out_dir), stem, include_speakers=not job.speaker_labels_failed)
         job.brief_generating = True
@@ -172,10 +172,10 @@ def create_brief(ctx: Ctx, store: Store, settings: Settings, job_id: str,
 def get_brief(store: Store, job_id: str) -> dict:
     job = job_or_404(store, job_id)
     if not job.out_dir:
-        raise HTTPException(404, "No brief for this job.")
+        raise HTTPException(404, "There is no brief for this recording yet.")
     data = read_result_json(Path(job.out_dir) / f"{job.stem}.brief.json")
     if data is None:
-        raise HTTPException(404, "No brief for this job yet.")
+        raise HTTPException(404, "There is no brief for this recording yet.")
     response = dict(data)
     source = response.get("transcript_source")
     status = "unknown"
@@ -199,7 +199,7 @@ def tick_task(store: Store, job_id: str, body: TaskTick) -> dict:
         path = Path(job.out_dir or "") / f"{job.stem}.brief.json"
         record = read_result_json(path) if job.out_dir else None
         if record is None:
-            raise HTTPException(404, "No brief for this job yet.")
+            raise HTTPException(404, "There is no brief for this recording yet.")
         if job.brief_generating or record.get("generated_at") != body.generated_at:
             raise HTTPException(409, "This brief was rewritten. Reload it to tick tasks.")
         keys = {f"actions:{i}" for i in range(len(record.get("actions") or []))} | {

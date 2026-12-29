@@ -112,7 +112,7 @@ export function Home({
         <div className="home-setup">
           <div role="status">
             {setupStatus}
-            {speechFraction != null && <progress className="ob-bar" aria-label="Downloading Parakeet" max={1} value={speechFraction} />}
+            {speechFraction != null && <progress className="ob-bar" aria-label="Speech model download" max={1} value={speechFraction} />}
             {setupNote && <div className="list-sub">{setupNote}</div>}
           </div>
           <div className="home-setup__actions">

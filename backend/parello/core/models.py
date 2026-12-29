@@ -143,10 +143,12 @@ def resolve_inference_model(backend: str, model_id_or_path: Optional[str]) -> Pa
     from .asr import DEFAULT_MODELS
 
     if backend not in MODEL_IDS:
-        raise RuntimeError("Choose a supported speech model and prepare it in Settings before transcription.")
+        log.warning("Unsupported speech backend: %s", backend)
+        raise RuntimeError(catalog.SPEECH_MODEL_NEEDED)
     requested = str(model_id_or_path or "").strip()
     if not requested:
-        raise RuntimeError("Prepare a supported speech model in Settings before transcription.")
+        log.warning("No speech model was requested.")
+        raise RuntimeError(catalog.SPEECH_MODEL_NEEDED)
 
     candidate = Path(requested).expanduser()
     if candidate.exists():
@@ -159,16 +161,14 @@ def resolve_inference_model(backend: str, model_id_or_path: Optional[str]) -> Pa
         elif requested in aliases:
             lookup = registered
         else:
-            raise RuntimeError(
-                "This speech model is not available locally. Prepare a supported model in Settings › Models before transcription."
-            )
+            log.warning("Speech model is not available locally: %s", requested)
+            raise RuntimeError(catalog.SPEECH_MODEL_NEEDED)
 
     required = _required_files(backend)
     path = resolve_cached_path(lookup, required_files=required)
     if path is None or not _has_complete_weights(path, backend):
-        raise RuntimeError(
-            "The speech model is missing, incomplete, or unreadable. Prepare it in Settings before transcription; Parello will not download models during inference."
-        )
+        log.warning("Speech model %s is missing, incomplete or unreadable.", lookup)
+        raise RuntimeError("The speech model is incomplete or damaged. Download it again in Settings › Models.")
 
     # Preparation records immutable Hub metadata separately. Inference checks
     # that the local structure is loadable without hashing multi-gigabyte model

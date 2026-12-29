@@ -13,7 +13,9 @@ import { ConfirmModal } from "../components/ui/ConfirmModal";
 import { toast } from "../components/ui/Toast";
 import { CheckIcon, ChevLeft } from "../icons";
 import { nativeBridge } from "../dictation/nativeBridge";
-import { fmtDur, formatCaptureGap, isActive, jobDisplayTitle, provenanceLine } from "../format";
+import {
+  dateAndTime, fmtDur, formatCaptureGap, isActive, jobDisplayTitle, provenanceLine, sentence,
+} from "../format";
 import type { CaptureGap, Job, Transcript, TranscriptLine } from "../types";
 import { BriefTab, type MissingModel } from "./reader/BriefTab";
 import { LineSpeaker } from "./reader/LineSpeaker";
@@ -111,7 +113,7 @@ function transcriptState(job: Job, script: Transcript | null): string {
   if (job.status === "interrupted" || job.stage === "interrupted") return "Interrupted";
   if (isActive(job)) {
     if (job.origin !== "live") return job.stage_label;
-    return job.stage === "diarizing" ? "Identifying speakers…" : "Refining the transcript…";
+    return job.stage === "diarizing" ? "Identifying speakers…" : "Writing the final transcript…";
   }
   if (script?.kind === "draft" || script?.kind === "live") return "Draft";
   if (job.status === "done" && script && script.kind !== "none") return "Final";
@@ -158,16 +160,10 @@ const systemNeverStarted = (gap: CaptureGap) =>
 
 function versionStatus(job: Job): string {
   if (job.status === "interrupted" || job.stage === "interrupted") return "Interrupted";
-  if (isActive(job)) return "Refining";
+  if (isActive(job)) return "In progress";
   if (job.status === "done") return "Final";
   if (job.status === "cancelled") return "Cancelled";
   return "Failed";
-}
-
-function versionDate(job: Job): string {
-  return new Date((job.created_at || 0) * 1000).toLocaleString(undefined, {
-    year: "numeric", month: "short", day: "numeric", hour: "numeric", minute: "2-digit",
-  });
 }
 
 function Highlighted({ text, needle }: { text: string; needle: string }) {
@@ -612,9 +608,9 @@ export function Reader({ jobId, jobs, briefTemplate, onBriefTemplate, openBrief,
       <div className="col wide">
         {jobError ? (
           <div className="note err" role="alert">
-            <p>Could not load this meeting: {jobError}</p>
+            <p>This recording could not be opened: {jobError}</p>
             <button className="btn ghost sm" type="button" onClick={() => setJobLoadRetry((n) => n + 1)}>
-              Retry loading meeting
+              Try again
             </button>
             <button className="btn ghost sm" type="button" onClick={onBack}>Back to history</button>
           </div>
@@ -705,7 +701,7 @@ export function Reader({ jobId, jobs, briefTemplate, onBriefTemplate, openBrief,
           >
             {versions.map((version, index) => (
               <option key={version.id} value={version.id}>
-                Version {index + 1} · {versionStatus(version)} · {versionDate(version)} · #{version.id.slice(-6)}
+                Version {index + 1} · {versionStatus(version)} · {dateAndTime((version.created_at || 0) * 1000)}
               </option>
             ))}
           </select>
@@ -714,9 +710,9 @@ export function Reader({ jobId, jobs, briefTemplate, onBriefTemplate, openBrief,
 
       {jobLoadFailure?.jobId === jobId && (
         <div className="note err" role="alert">
-          Could not refresh this meeting: {jobLoadFailure.message}{" "}
+          This recording could not be updated: {jobLoadFailure.message}{" "}
           <button className="btn ghost sm" type="button" onClick={() => setJobLoadRetry((n) => n + 1)}>
-            Retry loading meeting
+            Try again
           </button>
         </div>
       )}
@@ -724,9 +720,7 @@ export function Reader({ jobId, jobs, briefTemplate, onBriefTemplate, openBrief,
       <div className="reader-state" role={active && transcriptVisible ? "status" : undefined}
            aria-label="Transcript state">
         <strong>{shownVersion === "polished" ? "Polished" : hasPolished && shownVersion === "final" ? "Original" : transcriptState(job, activeScript)}</strong>
-        {activeScript?.kind === "draft" && job.status === "error" && <span>Saved draft · final refinement failed</span>}
-        {activeScript?.kind === "draft" && job.status === "cancelled" && <span>Saved draft · refinement cancelled</span>}
-        {active && transcriptVisible && <span>Live draft remains available while refinement runs.</span>}
+        {active && transcriptVisible && <span>This is the live draft. The final transcript is being written.</span>}
         {tab === "transcript" && hasTranscriptVersions && (
           <div className="tabs" aria-label="Transcript version">
             <button type="button" aria-pressed={shownVersion === "final"}
@@ -737,7 +731,7 @@ export function Reader({ jobId, jobs, briefTemplate, onBriefTemplate, openBrief,
             )}
             {hasDraftVersion && (
               <button type="button" aria-pressed={shownVersion === "draft"}
-                      onClick={() => setTranscriptVersion("draft")}>Live Draft</button>
+                      onClick={() => setTranscriptVersion("draft")}>Live draft</button>
             )}
           </div>
         )}
@@ -768,8 +762,8 @@ export function Reader({ jobId, jobs, briefTemplate, onBriefTemplate, openBrief,
       )}
 
       {!gaps.every(systemNeverStarted) && (
-        <div className="note err" role="alert" aria-label="Recording gaps">
-          <strong>Some recording audio may be missing or overlapping:</strong>
+        <div className="note warn" role="alert" aria-label="Recording gaps">
+          <strong>Part of the audio may be missing:</strong>
           <ul>
             {gaps.filter((gap) => !systemNeverStarted(gap)).map((gap, index) => (
               <li key={`${gap.source_id || "source"}-${index}`}>{formatCaptureGap(gap)}</li>
@@ -787,21 +781,23 @@ export function Reader({ jobId, jobs, briefTemplate, onBriefTemplate, openBrief,
       {job.status === "error" && (
         <div className="note err">
           {job.origin === "live" && transcriptVisible
-            ? "The transcript could not be improved. Your live transcript is still here."
-            : job.error || "This job failed."}
+            ? "The final transcript could not be written. Your live draft is still here."
+            : job.error || "The transcription failed."}
         </div>
       )}
       {job.status === "cancelled" && (
-        <div className="note info">This job was cancelled.</div>
+        <div className="note info">
+          This transcription was cancelled.{job.origin === "live" && transcriptVisible && " Your live draft is still here."}
+        </div>
       )}
       {retryError && <div className="note err" role="alert">{retryError}</div>}
       {transcriptError && (
         <div className="note err" role="alert">
-          {script ? `Could not refresh the transcript: ${transcriptError}. The last saved text is still shown.`
-            : `Could not load the transcript: ${transcriptError}.`}{" "}
+          {script ? `Could not refresh the transcript: ${sentence(transcriptError)} The last saved text is still shown.`
+            : `Could not load the transcript: ${sentence(transcriptError)}`}{" "}
           <button className="btn ghost sm" type="button"
                   onClick={() => setTranscriptLoadRetry((n) => n + 1)}>
-            Retry loading transcript
+            Try again
           </button>
         </div>
       )}
@@ -813,8 +809,10 @@ export function Reader({ jobId, jobs, briefTemplate, onBriefTemplate, openBrief,
       {activeScript?.kind === "none" && !active && !transcriptError && (
         <div className="empty">No saved transcript yet.</div>
       )}
-      {activeScript?.kind === "draft" && (
-        <div className="note info" role="status">Showing the saved live draft. The final transcript is not available for this version.</div>
+      {/* Not beside the notes above that name the draft, and not where Final is one click away. */}
+      {activeScript?.kind === "draft" && shownVersion !== "draft" && !active
+        && job.status !== "error" && job.status !== "cancelled" && (
+        <div className="note info" role="status">This is the live draft. There is no final transcript for this version.</div>
       )}
 
       {job.audio_deleted_at && <div className="note info" role="status">Audio deleted by your retention setting.</div>}

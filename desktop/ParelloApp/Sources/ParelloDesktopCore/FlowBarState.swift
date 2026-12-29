@@ -159,7 +159,7 @@ public struct FlowBarState: Equatable, Sendable {
             return .resting
         case .error:
             return .failed(
-                event.payload["message"]?.stringValue ?? "Local dictation failed.",
+                event.payload["message"]?.stringValue ?? "That dictation did not work.",
                 recoverableTextAvailable: current.recoverableTextAvailable
             )
         }

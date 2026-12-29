@@ -25,7 +25,9 @@ it("shows unreadable local journals as a warning without a recovery action", asy
 
   render(<InterruptedRecordings refreshToken={0} onRecovered={vi.fn()} />);
 
-  expect((await screen.findByRole("alert")).textContent).toMatch(/audio has been left in place/i);
+  expect((await screen.findByRole("alert")).textContent).toBe("This recording could not be read. Its audio is still on this Mac.");
+  expect(screen.getByText("A recording needs attention")).toBeTruthy();
+  expect(screen.queryByText("Everything recorded until then is saved on this Mac.")).toBeNull();
   expect(screen.queryByRole("button", { name: /recover recording/i })).toBeNull();
 });
 
@@ -41,7 +43,11 @@ it("shows the timestamp location of recovered recording gaps", async () => {
 
   render(<InterruptedRecordings refreshToken={0} onRecovered={vi.fn()} />);
 
-  expect(await screen.findByText(/Microphone: missing audio from 1:01\.000 to 1:02\.000/i)).toBeTruthy();
+  expect(await screen.findByText("Microphone: nothing was recorded from 1:01 to 1:02")).toBeTruthy();
+  expect(screen.getByText("A recording was interrupted")).toBeTruthy();
+  expect(screen.getByText("Everything recorded until then is saved on this Mac.")).toBeTruthy();
+  expect(screen.getByText("part of the audio may be missing")).toBeTruthy();
+  expect(screen.getByText("Show what is missing")).toBeTruthy();
 });
 
 it("discards an empty interrupted attempt without an extra confirmation", async () => {
@@ -56,7 +62,8 @@ it("discards an empty interrupted attempt without an extra confirmation", async 
 
   render(<InterruptedRecordings refreshToken={0} onRecovered={vi.fn()} />);
 
-  await userEvent.click(await screen.findByRole("button", { name: "Discard" }));
+  expect(await screen.findByText("nothing was recorded")).toBeTruthy();
+  await userEvent.click(screen.getByRole("button", { name: "Discard" }));
 
   await waitFor(() => expect(api.discardLiveRecovery).toHaveBeenCalledWith("empty-attempt"));
   expect(screen.queryByRole("button", { name: "Recover recording" })).toBeNull();
@@ -91,7 +98,7 @@ it("requires confirmation before discarding an interrupted attempt with audio", 
   render(<InterruptedRecordings refreshToken={0} onRecovered={vi.fn()} />);
 
   await userEvent.click(await screen.findByRole("button", { name: "Discard" }));
-  expect(screen.getByText(/permanently delete this recording and its saved audio/i)).toBeTruthy();
+  expect(screen.getByText("This deletes the recording and its audio for good.")).toBeTruthy();
   expect(api.discardLiveRecovery).not.toHaveBeenCalled();
 
   await userEvent.click(screen.getByRole("button", { name: "Confirm discard" }));
@@ -113,7 +120,7 @@ it("requires confirmation before discarding an unreadable recording", async () =
   render(<InterruptedRecordings refreshToken={0} onRecovered={vi.fn()} />);
 
   await userEvent.click(await screen.findByRole("button", { name: "Discard" }));
-  expect(screen.getByText(/saved audio cannot be checked/i)).toBeTruthy();
+  expect(screen.getByText("Discarding deletes this recording and its audio for good.")).toBeTruthy();
   expect(api.discardLiveRecovery).not.toHaveBeenCalled();
   await userEvent.click(screen.getByRole("button", { name: "Confirm discard" }));
 
@@ -147,4 +154,16 @@ it("takes back the request to wait once the other work is done", async () => {
   rerender(<InterruptedRecordings {...props} busy />);
   rerender(<InterruptedRecordings {...props} busy={false} />);
   expect(screen.getByRole("alert")).toBeTruthy();
+});
+
+it("names several interrupted recordings together", async () => {
+  vi.mocked(api.listLiveRecoveries).mockResolvedValue([interrupted, { ...interrupted, id: "n" }]);
+  render(<InterruptedRecordings refreshToken={0} onRecovered={vi.fn()} />);
+  expect(await screen.findByText("Some recordings were interrupted")).toBeTruthy();
+});
+
+it("says that it could not look for interrupted recordings", async () => {
+  vi.mocked(api.listLiveRecoveries).mockRejectedValue("nope");
+  render(<InterruptedRecordings refreshToken={0} onRecovered={vi.fn()} />);
+  expect((await screen.findByRole("alert")).textContent).toBe("Parello could not look for interrupted recordings.");
 });

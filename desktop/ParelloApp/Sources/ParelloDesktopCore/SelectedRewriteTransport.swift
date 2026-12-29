@@ -43,10 +43,15 @@ public struct SelectedRewritePreview: Decodable, Equatable, Sendable {
 }
 
 public enum SelectedRewriteTransportError: Error, Equatable, LocalizedError, Sendable {
-    case previewUnavailable
+    /// The reason is a sentence for the person who asked for the rewrite.
+    case failed(String)
+
+    public static let unknownReason = "The rewrite did not finish. Try again."
 
     public var errorDescription: String? {
-        "The local rewrite preview is unavailable."
+        switch self {
+        case let .failed(reason): reason
+        }
     }
 }
 
@@ -65,9 +70,10 @@ public final class SelectedRewriteTransport {
         request.setValue("application/json", forHTTPHeaderField: "Content-Type")
         request.httpBody = try JSONEncoder().encode(SelectedRewriteRequest(selectedText: selectedText))
         let (data, response) = try await session.data(for: request)
-        guard let http = response as? HTTPURLResponse,
-              (200..<300).contains(http.statusCode) else {
-            throw SelectedRewriteTransportError.previewUnavailable
+        let status = (response as? HTTPURLResponse)?.statusCode ?? 0
+        guard (200..<300).contains(status) else {
+            let reason = status == 503 ? try? JSONDecoder().decode([String: String].self, from: data)["detail"] : nil
+            throw SelectedRewriteTransportError.failed(reason ?? SelectedRewriteTransportError.unknownReason)
         }
         return try JSONDecoder().decode(SelectedRewritePreview.self, from: data)
     }

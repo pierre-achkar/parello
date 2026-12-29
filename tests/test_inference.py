@@ -76,7 +76,7 @@ def test_competing_in_process_owners_get_the_current_owner_kind(tmp_path):
             second.try_acquire("file")
 
         assert caught.value.owner == "live"
-        assert str(caught.value) == "Local inference is busy (live)."
+        assert str(caught.value) == "A recording is running. Try again when it is finished."
         assert lock_path.read_text(encoding="ascii") == "live"
     finally:
         lease.release()

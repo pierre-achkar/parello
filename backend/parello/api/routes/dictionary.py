@@ -46,7 +46,7 @@ def update_entry(
 def delete_entry(dictionary: Dictionary, entry_id: str) -> dict:
     try:
         if not dictionary.remove(entry_id):
-            raise HTTPException(404, "No such dictionary entry.")
+            raise HTTPException(404, "This term no longer exists.")
     except DictionaryPersistenceError as exc:
         raise HTTPException(503, str(exc)) from exc
     return {"ok": True}

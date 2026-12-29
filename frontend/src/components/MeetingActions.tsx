@@ -2,7 +2,7 @@ import { useEffect, useRef, useState, type DragEvent, type ReactNode } from "rea
 
 import { api } from "../api";
 import { hasNativeBridge, nativeBridge } from "../dictation/nativeBridge";
-import { blockedReason, isActive } from "../format";
+import { blockedReason, isActive, SPEECH_UNAVAILABLE } from "../format";
 import { useRecheck } from "../hooks/useRecheck";
 import { LanguageSelect } from "./LanguageSelect";
 import { Alert } from "./ui/Alert";
@@ -21,6 +21,8 @@ interface Props {
   onUploaded: () => void;
   /** Opens Settings where the models are. */
   onOpenSettings: () => void;
+  /** Opens the page that downloads the speech model. */
+  onFinishSetup: () => void;
   onOpenSystemSettings: () => void;
   onSettingsChange?: (settings: Settings) => void;
 }
@@ -37,7 +39,7 @@ const sourceKey = (sources?: MeetingAudioSource[]) =>
 
 export function MeetingActions({
   caps, settings, jobs, recording, liveCard, microphoneDenied = false, notice,
-  onRecord, onUploaded, onOpenSettings, onOpenSystemSettings,
+  onRecord, onUploaded, onOpenSettings, onFinishSetup, onOpenSystemSettings,
   onSettingsChange,
 }: Props) {
   const picker = useRef<HTMLInputElement>(null);
@@ -129,7 +131,7 @@ export function MeetingActions({
       try {
         ids.push((await api.upload(file)).id);
       } catch (reason) {
-        errors.push(`Could not start ${file.name}: ${(reason as Error).message}`);
+        errors.push(`${file.name} could not be added: ${(reason as Error).message}`);
       }
     }
     setUploading(false);
@@ -139,9 +141,8 @@ export function MeetingActions({
     if (errors.length) {
       setUploadNotice({ message: errors.join(" "), error: true });
     } else if (transcriptionOnly) {
-      const label = uploaded === 1 ? "file is" : "files are";
       setUploadNotice({
-        message: `${uploaded} ${label} queued for transcription without speaker labels because speaker identification is not set up.`,
+        message: `${uploaded === 1 ? "File" : "Files"} added to Transcribe, without speaker labels. You can download them in Settings › Models.`,
         error: false, ids,
       });
     } else if (uploaded) {
@@ -160,7 +161,7 @@ export function MeetingActions({
       void submitFiles(event.dataTransfer.files);
     },
   };
-  const settingsButton = <button className="fb-btn is-primary" type="button" onClick={onOpenSettings}>Open Settings</button>;
+  const settingsButton = <button className="fb-btn is-primary" type="button" onClick={onOpenSettings}>Open Models</button>;
 
   return (
     <section aria-label="New transcript" className="meeting-actions">
@@ -177,7 +178,7 @@ export function MeetingActions({
       {recording ? liveCard : <div className="tnew__cards">
         <section className="tnew__card" aria-labelledby="tnew-record">
           <div>
-            <h3 id="tnew-record">Live Recording</h3>
+            <h3 id="tnew-record">Live recording</h3>
             <p>Live text, then a final transcript.</p>
           </div>
           {micBlocked && !micAlertClosed ? (
@@ -252,27 +253,23 @@ export function MeetingActions({
       />
 
       {!recording && source !== "microphone" && (
-        <p className="meeting-actions__source-note">System audio excludes Parello itself. macOS may ask for audio-capture permission.</p>
+        <p className="meeting-actions__source-note">System audio is everything your Mac plays, such as the other side of a call. macOS may ask you to allow it.</p>
       )}
       {blocked && <Alert tone="error" title="Transcription isn’t available" actions={settingsButton}>{blocked}</Alert>}
-      {!blocked && liveNeedsPreparation && (
-        <Alert tone="error" title="The live transcript model is not ready on this Mac." actions={settingsButton}>
-          Prepare it in Settings before recording.
-        </Alert>
-      )}
-      {!blocked && finalNeedsPreparation && (
-        <Alert tone="error" title="The final transcript model is not ready on this Mac." actions={settingsButton}>
-          Prepare it in Settings before importing audio.
+      {!blocked && (liveNeedsPreparation || finalNeedsPreparation) && (
+        <Alert tone="warn" title="Parello needs its speech model first"
+               actions={<button className="fb-btn is-primary" type="button" onClick={onFinishSetup}>Finish speech setup</button>}>
+          Without it Parello can’t write down your meetings.
         </Alert>
       )}
       {!recording && notice && <div className="note err" role="alert">{notice}</div>}
       {uploading && <p className="meeting-actions__status" role="status">Adding audio to Transcribe…</p>}
       {uploadNotice && <p className={`meeting-actions__status${uploadNotice.error ? " is-error" : ""}`}
         role={uploadNotice.error ? "alert" : "status"}>{uploadNotice.message}</p>}
-      {!caps && <p className="meeting-actions__status" role="status">Checking live recording availability…</p>}
+      {!caps && <p className="meeting-actions__status" role="status">Getting ready…</p>}
       {!blocked && caps && !liveAvailable && (
         <div className={`note${caps.live.error ? " err" : ""}`} role={caps.live.error ? "alert" : "status"}>
-          {caps.live.error || "Live recording is unavailable in this setup."}
+          {caps.live.error || SPEECH_UNAVAILABLE}
         </div>
       )}
     </section>

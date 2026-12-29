@@ -191,13 +191,18 @@ def run_diarization(source: Path, out_dir: Path, opts: DiarizeOptions,
         raise RuntimeError("No speech detected -- the diarization is empty.")
 
     exclusive_turns = diarization.to_turns(exclusive) if exclusive is not None else []
-    # One mapping over both tracks, built from the main track first so the
-    # display order still follows it. Sharing it means a label that appears only
-    # in the exclusive track cannot leak a raw "SPEAKER_03" into the merged
-    # transcript beside the friendly names.
-    mapping = diarization.label_speakers(turns + exclusive_turns, opts.speaker_names)
-    for turn in turns:
-        turn["speaker"] = mapping[turn["speaker"]]
+    # The exclusive track removes overlapped speech, which makes word-to-speaker
+    # assignment unambiguous; the regular track is what gets reported and saved.
+    utterances = merge_mod.merge(
+        transcript, exclusive_turns or turns,
+        max_gap=opts.max_gap, split_gap=opts.split_gap, smoothing=opts.smoothing,
+    ) if transcript is not None else []
+    # Names follow the text: a cough before the first word must not take
+    # "Speaker 1", or the name somebody gave to the first person who speaks.
+    # Voices without a word come after it.
+    mapping = diarization.label_speakers(utterances + turns, opts.speaker_names)
+    for row in utterances + turns:
+        row["speaker"] = mapping[row["speaker"]]
     diarization.summarise(turns, duration)
 
     written = [
@@ -214,19 +219,7 @@ def run_diarization(source: Path, out_dir: Path, opts: DiarizeOptions,
         }),
     ]
 
-    utterances: list[dict] = []
     if transcript is not None:
-        # The exclusive track removes overlapped speech, which makes
-        # word-to-speaker assignment unambiguous; the regular track is what
-        # gets reported and saved above.
-        merge_turns = turns
-        if exclusive_turns:
-            merge_turns = [{**t, "speaker": mapping[t["speaker"]]} for t in exclusive_turns]
-
-        utterances = merge_mod.merge(
-            transcript, merge_turns,
-            max_gap=opts.max_gap, split_gap=opts.split_gap, smoothing=opts.smoothing,
-        )
         stem = source.stem
         written.append(formats.write_speaker_text(
             out_dir / f"{stem}.diarized.txt", utterances, opts.timestamps))

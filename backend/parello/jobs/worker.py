@@ -108,7 +108,7 @@ class _StageOnDownload:
 
 
 def _do_work(spec: dict, q) -> dict:
-    from ..core import audio, catalog, diarization, formats, merge, models, pipeline
+    from ..core import audio, catalog, diarization, formats, merge, models, pipeline, relabel
 
     source = Path(spec["source"])
     out_dir = Path(spec["out_dir"])
@@ -239,7 +239,7 @@ def _do_work(spec: dict, q) -> dict:
                 if can_keep_plain:
                     for path in result.written:
                         path.replace(out_dir / path.name)
-                speakers = sorted({t["speaker"] for t in result.turns})
+                speakers = relabel.current_speakers(out_dir, source.stem)
                 duration = result.duration
                 dia_device = result.device
                 elapsed["diarize"] = round(result.elapsed, 1)

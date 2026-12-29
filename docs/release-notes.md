@@ -61,7 +61,7 @@ Your recordings, transcripts, dictations and settings stay as they are.
 - **Record from** on Transcribe keeps your choice. Parello remembers whether you record the microphone, system audio or both, also after you quit it, and the Flow Bar's record button uses the same choice.
 - Parello no longer says “Load failed” now and then when nothing is wrong.
 - Messages use plain words, the same names everywhere, and say what to do next. When the speech model is missing, every page says so in the same way, with a button that takes you to the download.
-- Names stay with the right person when you press **Transcribe again**. Before, a cough at the start could mix them up, or make a transcript begin with “Speaker 2”.
+- Names stay with the right person when you press **Transcribe again**, also after you corrected a line or merged two speakers. Before, names could be swapped, and a cough at the start could make a transcript begin with “Speaker 2”.
 - A recording goes on when you put headphones on, when they run empty or when you unplug a monitor. Before, that could end your microphone or the other side for the rest of the meeting. If a source cannot be started again, the page keeps saying so.
 - Parello notices when you are on a call. **Transcribe** then offers **Record both**, and **Record** on the Flow Bar's “Record this meeting?” records both sides too. It only asks; nothing is recorded without your click.
 - If macOS has not allowed Parello to record system audio, a recording of both sides goes on with your microphone and says so. Before, it did not start at all.

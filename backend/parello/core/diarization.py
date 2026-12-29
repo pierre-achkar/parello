@@ -18,6 +18,7 @@ import contextlib
 import os
 import threading
 import time
+from itertools import count
 from pathlib import Path
 from typing import Any, Optional
 
@@ -237,14 +238,19 @@ def to_turns(annotation) -> list[dict]:
     return turns
 
 
-def label_speakers(turns: list[dict], names: list[str]) -> dict[str, str]:
-    """Map raw pyannote labels to Speaker 1..N in order of first appearance."""
-    mapping: dict[str, str] = {}
+def label_speakers(turns: list[dict], names: list[str], kept: Optional[dict[str, str]] = None) -> dict[str, str]:
+    """Map raw pyannote labels to the names they `kept`; without any, to `names` and
+    Speaker 1..N in order of first appearance."""
+    mapping = dict(kept or {})
     for turn in turns:
-        raw = turn["speaker"]
-        if raw not in mapping:
-            index = len(mapping)
-            mapping[raw] = names[index] if index < len(names) else f"Speaker {index + 1}"
+        raw, index = turn["speaker"], len(mapping)
+        if raw in mapping:
+            continue
+        if not kept and index < len(names):
+            mapping[raw] = names[index]
+        else:
+            numbered = (f"Speaker {n}" for n in count(index + 1))
+            mapping[raw] = next(name for name in numbered if name not in mapping.values())
     return mapping
 
 

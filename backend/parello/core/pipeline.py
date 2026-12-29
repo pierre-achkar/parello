@@ -49,6 +49,8 @@ class DiarizeOptions:
     min_speakers: Optional[int] = None
     max_speakers: Optional[int] = None
     speaker_names: list[str] = field(default_factory=list)
+    # Who speaks when in the transcript this one replaces, with the names people gave.
+    earlier: list[dict] = field(default_factory=list)
     timestamps: bool = False
     max_gap: float = 2.0
     split_gap: float = 1.5
@@ -199,8 +201,11 @@ def run_diarization(source: Path, out_dir: Path, opts: DiarizeOptions,
     ) if transcript is not None else []
     # Names follow the text: a cough before the first word must not take
     # "Speaker 1", or the name somebody gave to the first person who speaks.
-    # Voices without a word come after it.
-    mapping = diarization.label_speakers(utterances + turns, opts.speaker_names)
+    # Voices without a word come after it. In a second transcript of a recording, a
+    # voice keeps the name it had for the longest time: after a correction or a merge,
+    # the order of the names no longer says whose they are.
+    kept = merge_mod.names_by_time(utterances or turns, opts.earlier)
+    mapping = diarization.label_speakers(utterances + turns, opts.speaker_names, kept)
     for row in utterances + turns:
         row["speaker"] = mapping[row["speaker"]]
     diarization.summarise(turns, duration)

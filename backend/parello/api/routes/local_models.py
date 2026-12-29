@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+import contextlib
 import functools
 import http.client
 import json
@@ -21,6 +22,7 @@ from fastapi import APIRouter, HTTPException
 
 from ...core import catalog
 from ...core.inference import BusyError
+from ...core.model_preparation import DOWNLOAD_STOPPED, plain_download_error
 from ...dictation.cleanup import LocalOllamaClient
 from ...llm.ollama import DICTATION_BASE_URL
 from ..deps import Ctx
@@ -35,7 +37,7 @@ _PIECE = re.compile(r"sha256-([0-9a-f]{64})(?:[.-].+)?")  # finished, or still b
 _DIGEST = re.compile(rb"sha256:([0-9a-f]{64})")
 _MANIFEST_MAX = 16 * 2**20
 _SETTLE_SECONDS = 1.0  # Ollama stops writing within a second of the closed connection (measured, 0.40.21)
-_STOPPED = "The download stopped. Check your internet connection, then try again."
+_NOT_LOADED = "The model is downloaded, but it could not start. Close other apps to free memory, then try again."
 
 
 def _opener() -> urllib.request.OpenerDirector:
@@ -236,11 +238,11 @@ def _set(ctx, **fields) -> None:
 # ponytail: keyword match on Ollama's error text; use its error codes if it ever exposes them.
 def _plain_pull_error(text: str) -> str:
     offline = ("no such host", "dial tcp", "connection refused", "connection reset", "network is unreachable",
-               "timeout", "deadline exceeded", "max retries exceeded", "unexpected eof")
+               "timeout", "deadline exceeded", "max retries exceeded", "unexpected eof", "no space left")
     if not any(word in text.lower() for word in offline):
         return text
     log.info("Model download failed: %s", text)
-    return _STOPPED
+    return plain_download_error(text)
 
 
 def _install(ctx, model: str) -> None:
@@ -273,7 +275,7 @@ def _install(ctx, model: str) -> None:
         except TimeoutError:
             # A stalled download: Ollama sends no line and no error (measured: silent for 80 s).
             if not cancel.is_set():
-                raise RuntimeError(_STOPPED) from None
+                raise RuntimeError(DOWNLOAD_STOPPED) from None
         except Exception:
             if not cancel.is_set():  # Cancel ends a waiting read by closing the connection
                 raise
@@ -284,24 +286,24 @@ def _install(ctx, model: str) -> None:
             _remove_unfinished(pieces)
             return _set(ctx, state="cancelled", message="Download cancelled.")
         _set(ctx, state="loading", message="")
-        try:
-            lease = ctx.inference.try_acquire("model-load")
-        except BusyError:
-            raise RuntimeError("Local AI is busy; try again in a moment.") from None
-        try:
-            _ollama_json("api/generate", {"model": model, "prompt": "", "keep_alive": "5m", "stream": False}, 300)
-        finally:
-            lease.release()
+        # A recording or brief may be running: skip the test load, the model loads when it is first needed.
+        with contextlib.suppress(BusyError):
+            with ctx.inference.try_acquire("model-load"):
+                try:
+                    _ollama_json("api/generate",
+                                 {"model": model, "prompt": "", "keep_alive": "5m", "stream": False}, 300)
+                except (OSError, ValueError) as exc:
+                    raise RuntimeError(_NOT_LOADED) from exc
         if cancel.is_set():
             return _set(ctx, state="cancelled", message="Download cancelled.")
         if LocalOllamaClient(model).inspect()["status"] != "ready":
-            raise RuntimeError("Ollama could not load this model.")
+            raise RuntimeError(_NOT_LOADED)
         ctx.dictation_prefs.update({"local_model": model})
         _set(ctx, state="ready", message="")
     except Exception as exc:
         log.info("Local model install failed.", exc_info=True)
         _set(ctx, state="failed",
-             message=str(exc) if isinstance(exc, RuntimeError) else "The model could not be downloaded or loaded.")
+             message=str(exc) if isinstance(exc, RuntimeError) else "The model could not be downloaded. Try again.")
 
 
 @router.post("/api/models/local_ai/install", status_code=202)

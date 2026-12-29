@@ -39,3 +39,29 @@ def test_install_validates_archive_and_keeps_attribution(monkeypatch, tmp_path):
     pack.wait()
     assert pack.status()["status"] == "ready"
     assert (pack.directory / "config.yaml").read_bytes() == b"config"
+
+
+def test_download_gives_up_on_standstill_not_after_a_fixed_time(monkeypatch):
+    from parello.core import speaker_pack
+
+    seen = []
+
+    class Curl:
+        def __init__(self, args, **_):
+            seen.extend(args)
+            self.stdout = io.BytesIO(b"pack")
+
+        def __enter__(self):
+            return self
+
+        def __exit__(self, *_):
+            return False
+
+        def wait(self):
+            return 0
+
+    monkeypatch.setattr(speaker_pack.subprocess, "Popen", Curl)
+
+    assert speaker_pack._download_archive() == b"pack"
+    assert seen[seen.index("--speed-time") + 1] == "60"
+    assert int(seen[seen.index("--max-time") + 1]) >= 1800

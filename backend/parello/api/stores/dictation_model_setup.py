@@ -15,12 +15,14 @@ from typing import Callable
 
 from ...core import catalog, models
 from ...core.model_preparation import (
+    DOWNLOAD_STOPPED,
     PreparationSpec,
     PreparationWorker,
     ProcessPreparationWorker,
     _snapshot_for_revision,
     load_manifest,
     manifest_path,
+    plain_download_error,
     setup_model,
 )
 from ...dictation.stt import MODEL_IDS, _has_complete_weights, profile_capabilities
@@ -31,12 +33,17 @@ _ROLES = {"dictation", "live", "final"}
 _ACTIVE_PHASES = {"connecting", "downloading", "checking", "cancelling"}
 _VALID_PHASES = _ACTIVE_PHASES | {"idle", "cancelled", "ready", "failed"}
 _NO_PROGRESS_SECONDS = 60.0
-_METADATA_TIMEOUT_SECONDS = 10.0
-_OPERATION_TIMEOUT_SECONDS = 3600.0
+# Also covers the first import of the download library, which is slow right after Parello was installed.
+_METADATA_TIMEOUT_SECONDS = 30.0
+# 2.5 GB take hours on a slow line; a download that stands still is caught by _NO_PROGRESS_SECONDS.
+_OPERATION_TIMEOUT_SECONDS = 12 * 3600.0
 _MONITOR_INTERVAL_SECONDS = 0.25
 _STOP_BUDGET_SECONDS = 3.0
 _SHORT_JOIN_SECONDS = 0.25
 _REVISION = re.compile(r"^[0-9a-fA-F]{40,64}$")
+_NOT_USABLE = "The speech model was downloaded, but Parello can’t use it. Quit Parello, open it again, then try again."
+_INTERRUPTED = "The download was interrupted because Parello was closed. Try again: it continues where it stopped."
+_STILL_STOPPING = "The last download is still stopping. Try again in a moment."
 
 
 class DifferentSpeechModelDownloadInProgress(RuntimeError):
@@ -90,7 +97,7 @@ class DictationModelSetup:
             self._state.update(
                 status="failed",
                 phase="failed",
-                error="The previous model preparation was interrupted. Retry to continue.",
+                error=_INTERRUPTED,
                 downloaded_bytes=None,
                 total_bytes=None,
                 bytes_per_sec=None,
@@ -114,18 +121,14 @@ class DictationModelSetup:
             if self._worker is not None and self._worker.is_alive():
                 phase = self._state["phase"]
                 if phase == "cancelling":
-                    raise PreparationWorkerStopFailed(
-                        "The current model preparation is still stopping. Retry shortly."
-                    )
+                    raise PreparationWorkerStopFailed(_STILL_STOPPING)
                 if phase in _ACTIVE_PHASES:
                     if self._state["model"] != model.repo_id:
                         raise DifferentSpeechModelDownloadInProgress(
                             "A different speech model is already downloading. Wait for it to finish before requesting another model."
                         )
                     return dict(self._state)
-                raise PreparationWorkerStopFailed(
-                    "The previous model preparation worker has not exited yet. Retry shortly."
-                )
+                raise PreparationWorkerStopFailed(_STILL_STOPPING)
             if self._worker is not None:
                 self._worker.join(0)
             self._worker = None
@@ -159,9 +162,8 @@ class DictationModelSetup:
                 self._worker.start()
             except Exception as exc:
                 self._worker = None
-                self._set_failed_locked(
-                    self._safe_error(f"Could not start model preparation: {exc}")
-                )
+                log.warning("Could not start model preparation: %s", self._safe_error(str(exc)))
+                self._set_failed_locked("The download could not start. Try again.")
                 self._persist_locked()
                 return dict(self._state)
             self._start_monitor_locked(request_id)
@@ -200,9 +202,7 @@ class DictationModelSetup:
                     bytes_per_sec=None,
                 )
             else:
-                self._set_failed_locked(
-                    "Parello could not stop the model preparation worker safely. Restart Parello and retry."
-                )
+                self._set_failed_locked("The download could not be stopped. Quit Parello and open it again.")
             self._persist_locked()
             result = dict(self._state)
         if not stopped:
@@ -232,9 +232,7 @@ class DictationModelSetup:
             if active and self._state.get("request_id") == request_id:
                 if stopped:
                     self._worker = None
-                self._set_failed_locked(
-                    "Model preparation was interrupted because Parello shut down. Retry when Parello is open."
-                )
+                self._set_failed_locked(_INTERRUPTED)
                 self._persist_locked()
             elif stopped:
                 self._worker = None
@@ -295,13 +293,13 @@ class DictationModelSetup:
                         event = {
                             **event,
                             "phase": "failed",
-                            "error": "The model files are verified, but this speech runtime is unavailable.",
+                            "error": _NOT_USABLE,
                         }
                 except Exception:
                     event = {
                         **event,
                         "phase": "failed",
-                        "error": "The verified model is not available to the selected local runtime.",
+                        "error": _NOT_USABLE,
                     }
 
         timeout_error: str | None = None
@@ -318,9 +316,7 @@ class DictationModelSetup:
                 return
             if not alive:
                 self._worker = None
-                self._set_failed_locked(
-                    "The model preparation worker exited before it reported a verified result. Retry."
-                )
+                self._set_failed_locked("The download stopped unexpectedly. Try again.")
                 self._persist_locked()
                 return
             timeout_error = self._timeout_error_locked(now)
@@ -336,7 +332,8 @@ class DictationModelSetup:
                     return
                 if stopped:
                     self._worker = None
-                self._set_failed_locked(timeout_error)
+                log.warning("The speech model download failed: %s", timeout_error)
+                self._set_failed_locked(DOWNLOAD_STOPPED)
                 self._persist_locked()
 
     def _apply_event_locked(self, event: dict, now: float) -> None:
@@ -401,7 +398,11 @@ class DictationModelSetup:
                 downloaded_bytes=None, total_bytes=None, bytes_per_sec=None,
             )
         else:
-            self._set_failed_locked(self._safe_error(event.get("error")))
+            reason = event.get("error")
+            if reason != _NOT_USABLE:
+                log.warning("The speech model download failed: %s", self._safe_error(reason))
+                reason = plain_download_error(reason)
+            self._set_failed_locked(reason)
         self._persist_locked()
 
     def _timeout_error_locked(self, now: float) -> str | None:
@@ -410,10 +411,10 @@ class DictationModelSetup:
         if started is None or phase_started is None:
             return None
         if now - started >= _OPERATION_TIMEOUT_SECONDS:
-            return "Model preparation exceeded its one-hour limit. Retry when ready."
+            return "Model preparation exceeded its 12-hour limit."
         phase = self._state["phase"]
         if phase == "connecting" and now - phase_started >= _METADATA_TIMEOUT_SECONDS:
-            return "Model metadata did not respond within 10 seconds. Check your connection and retry."
+            return "Model metadata did not respond within 30 seconds."
         if (
             phase == "downloading"
             and self._state["downloaded_bytes"] is not None

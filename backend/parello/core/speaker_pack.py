@@ -55,12 +55,13 @@ def installed(directory: Path) -> bool:
 
 
 def _download_archive() -> bytes:
-    # System curl enforces a deadline across connection, redirects and transfer.
+    # System curl gives up when nothing moves for a minute, not after a short fixed time: 33 MB take long
+    # on a slow line, above all while the speech model downloads next to it.
     # Disable ~/.curlrc; this request is public and deliberately anonymous.
     args = [
         "/usr/bin/curl", "--disable", "--fail", "--silent", "--location",
         "--proto", "=https", "--proto-redir", "=https", "--max-redirs", "3",
-        "--connect-timeout", "15", "--max-time", "180",
+        "--connect-timeout", "15", "--speed-limit", "1000", "--speed-time", "60", "--max-time", "3600",
         "--max-filesize", str(ARCHIVE_SIZE), ARCHIVE_URL,
     ]
     with subprocess.Popen(args, stdout=subprocess.PIPE, stderr=subprocess.DEVNULL) as process:

@@ -13,6 +13,7 @@ from fastapi.testclient import TestClient
 from parello.api import create_app
 from parello.api.routes import local_models as lm
 from parello.core import catalog
+from parello.core.model_preparation import DISK_FULL, DOWNLOAD_STOPPED
 
 GIB = 2**30
 REAL_PULL = lm._ollama_pull  # before the fixtures fake it
@@ -287,30 +288,39 @@ class TestInstall:
         self.start(client)
         s = wait_done(client)
         assert s["state"] == "failed"
-        assert s["message"] == "The download stopped. Check your internet connection, then try again."
+        assert s["message"] == DOWNLOAD_STOPPED
         assert "registry.ollama.ai" not in s["message"] and "dial tcp" not in s["message"]
+
+    def test_pull_on_a_full_disk_says_so(self, client, fake):
+        fake.pull_lines = [{"error": "write /x: no space left on device"}]
+        self.start(client)
+        s = wait_done(client)
+        assert (s["state"], s["message"]) == ("failed", DISK_FULL)
 
     def test_load_failure(self, client, fake):
         fake.generate_error = True
         self.start(client)
-        assert wait_done(client)["state"] == "failed"
+        s = wait_done(client)
+        assert (s["state"], s["message"]) == ("failed", lm._NOT_LOADED)
         assert local_model(client) != "llama3:8b"
 
     def test_inspect_not_ready(self, client, fake):
         fake.ready = False
         self.start(client)
-        assert wait_done(client)["state"] == "failed"
+        s = wait_done(client)
+        assert (s["state"], s["message"]) == ("failed", lm._NOT_LOADED)
         assert local_model(client) != "llama3:8b"
 
-    def test_busy_inference_fails_load(self, client, fake):
-        lease = client.ctx.inference.try_acquire("polish")
+    def test_download_that_ends_during_a_recording_is_ready_without_a_test_load(self, client, fake):
+        lease = client.ctx.inference.try_acquire("live")
         try:
             self.start(client)
             s = wait_done(client)
         finally:
             lease.release()
-        assert s["state"] == "failed" and "busy" in s["message"]
-        assert local_model(client) != "llama3:8b"
+        assert s["state"] == "ready"
+        assert local_model(client) == "llama3:8b"
+        assert "api/generate" not in fake.calls
 
     def test_cancel(self, client, fake):
         fake.gate = threading.Event()
@@ -426,7 +436,7 @@ class TestInstall:
         fake.pull_lines = [TimeoutError("timed out")]
         self.start(client)
         s = wait_done(client)
-        assert (s["state"], s["message"]) == ("failed", lm._STOPPED)
+        assert (s["state"], s["message"]) == ("failed", DOWNLOAD_STOPPED)
         assert {p.name for p in blobs.iterdir()} == before
 
     def test_error_after_cancel_is_a_cancel(self, client, fake, tmp_path, monkeypatch):

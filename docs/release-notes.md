@@ -33,6 +33,7 @@ Your recordings, transcripts, dictations and settings stay as they are.
 - Transcribe has one list with all recordings, and one language for recording and importing.
 - Speaker labels are not ticked in advance any more. They have their own **Download** button, also in **Settings › Models**, and **Not now** on Home takes the offer away.
 - Cancelling the download of the speech model deletes the unfinished part, as for the AI model. The next download starts fresh.
+- Downloads stop less often, and say why. On a slow internet connection, the speech model and the speaker labels no longer give up after a fixed time, and the AI model also finishes while you record. If a download does stop, Parello says what to do instead of showing an error code.
 - While you record, the live text uses the full width of Transcribe. Import comes back when the recording stops.
 - Live text keeps the space before an amount: “is $12”, not “is$12”.
 - **Templates** shows all eight parts a Meeting protocol can have, not only the first three. A copy of it starts with all of them.

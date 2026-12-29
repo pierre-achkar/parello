@@ -26,6 +26,13 @@ _GIT_BLOB_SHA1 = re.compile(r"^[0-9a-fA-F]{40}$")
 _MAX_EVENT_BYTES = 16 * 1024
 _METADATA_TIMEOUT_SECONDS = 10
 _MAX_DOWNLOAD_WORKERS = 1
+DOWNLOAD_STOPPED = "The download stopped. Check your internet connection, then try again."
+DISK_FULL = "There is not enough free disk space. Free some space, then try again."
+
+
+def plain_download_error(reason: object) -> str:
+    """What a person reads when a model download fails. The reason itself belongs in the log."""
+    return DISK_FULL if "no space left" in str(reason).lower() else DOWNLOAD_STOPPED
 
 
 @dataclass(frozen=True)

@@ -11,6 +11,7 @@ from parello.api.stores.dictation_model_setup import (
     PreparationWorkerStopFailed,
     StaleModelPreparationRequest,
 )
+from parello.core.model_preparation import DISK_FULL, DOWNLOAD_STOPPED
 
 
 PARAKEET = "mlx-community/parakeet-tdt-0.6b-v3"
@@ -327,8 +328,55 @@ def test_no_progress_timeout_uses_injected_monotonic_clock(tmp_path):
 
     assert failed["status"] == "failed"
     assert failed["phase"] == "failed"
-    assert "progress" in failed["error"].lower()
+    assert failed["error"] == DOWNLOAD_STOPPED
     assert workers[0].terminated
+    setup.close()
+
+
+@pytest.mark.parametrize(("reason", "sentence"), [
+    ("ConnectionError: (MaxRetryError('HTTPSConnectionPool(host=…huggingface.co…", DOWNLOAD_STOPPED),
+    ("OSError: [Errno 28] No space left on device", DISK_FULL),
+])
+def test_a_failed_download_says_it_plainly_and_logs_the_reason(tmp_path, caplog, reason, sentence):
+    setup, workers = make_setup(tmp_path)
+    request = setup.start("parakeet")
+    workers[0].events.append({"request_id": request["request_id"], "phase": "failed", "error": reason})
+
+    failed = wait_for_phase(setup, "failed")
+
+    assert failed["error"] == sentence
+    assert reason in caplog.text
+    setup.close()
+
+
+def test_a_slow_download_is_not_broken_off(tmp_path):
+    now = [10.0]
+    setup, workers = make_setup(tmp_path, clock=lambda: now[0])
+    request = setup.start("parakeet")
+
+    for received in range(1, 81):  # 80 steps of 50 s: more than an hour
+        workers[0].events.append({
+            "request_id": request["request_id"], "phase": "downloading",
+            "bytes_downloaded": received, "bytes_total": 100,
+        })
+        assert setup.get()["phase"] == "downloading"
+        now[0] += 50
+
+    assert setup.get()["phase"] == "downloading"
+    setup.close()
+
+
+def test_connecting_has_thirty_seconds(tmp_path):
+    now = [10.0]
+    setup, _workers = make_setup(tmp_path, clock=lambda: now[0])
+    setup.start("parakeet")
+
+    now[0] += 25
+    assert setup.get()["phase"] == "connecting"
+    now[0] += 6
+    failed = setup.get()
+
+    assert (failed["phase"], failed["error"]) == ("failed", DOWNLOAD_STOPPED)
     setup.close()
 
 

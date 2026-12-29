@@ -156,6 +156,7 @@ export function DictationKeyRecorder({ value, onSave, onClose, onOpenKeyboard, c
             </div>
           </div>
         </div>
+        <p className="ed-hint" style={{ margin: 0 }}>Using another dictation app? Turn off its shortcut, or both will type.</p>
         {value === "fn" && (
           <p className="ed-hint" style={{ margin: 0 }}>
             {FN_NOTE}{" "}

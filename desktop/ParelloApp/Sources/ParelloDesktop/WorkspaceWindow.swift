@@ -74,8 +74,6 @@ private final class WorkspaceViewController: NSViewController {
     private let onRetry: () -> Void
     private var webView: WKWebView?
     private var bridge: WorkspaceBridge?
-    private var guidanceBanner: NSVisualEffectView?
-    private var webViewTopConstraint: NSLayoutConstraint?
 
     init(controller: DictationController, onRetry: @escaping () -> Void) {
         self.controller = controller
@@ -151,24 +149,13 @@ private final class WorkspaceViewController: NSViewController {
         self.webView = webView
         self.bridge = bridge
 
-        let banner = makeDictationGuidanceBanner()
-        let webViewTop = webView.topAnchor.constraint(equalTo: banner.bottomAnchor)
-        guidanceBanner = banner
-        webViewTopConstraint = webViewTop
-        view.addSubview(banner)
         view.addSubview(webView)
         NSLayoutConstraint.activate([
-            banner.leadingAnchor.constraint(equalTo: view.leadingAnchor),
-            banner.trailingAnchor.constraint(equalTo: view.trailingAnchor),
-            banner.topAnchor.constraint(equalTo: view.topAnchor),
-            banner.heightAnchor.constraint(equalToConstant: 48),
             webView.leadingAnchor.constraint(equalTo: view.leadingAnchor),
             webView.trailingAnchor.constraint(equalTo: view.trailingAnchor),
-            webViewTop,
+            webView.topAnchor.constraint(equalTo: view.topAnchor),
             webView.bottomAnchor.constraint(equalTo: view.bottomAnchor),
         ])
-        // Dismissed once, stays dismissed across launches.
-        if UserDefaults.standard.bool(forKey: Self.guidanceDismissedKey) { dismissDictationGuidance() }
 
         configuration.websiteDataStore.httpCookieStore.setCookie(cookie) { [weak self, weak webView] in
             DispatchQueue.main.async {
@@ -194,54 +181,6 @@ private final class WorkspaceViewController: NSViewController {
         onRetry()
     }
 
-    private static let guidanceDismissedKey = "dictationGuidanceDismissed"
-
-    @objc private func dismissDictationGuidance() {
-        UserDefaults.standard.set(true, forKey: Self.guidanceDismissedKey)
-        guidanceBanner?.removeFromSuperview()
-        guidanceBanner = nil
-        webViewTopConstraint?.isActive = false
-        if let webView {
-            webViewTopConstraint = webView.topAnchor.constraint(equalTo: view.topAnchor)
-            webViewTopConstraint?.isActive = true
-        }
-    }
-
-    private func makeDictationGuidanceBanner() -> NSVisualEffectView {
-        let banner = NSVisualEffectView()
-        banner.material = .sidebar
-        banner.blendingMode = .withinWindow
-        banner.state = .active
-        banner.translatesAutoresizingMaskIntoConstraints = false
-
-        let message = NSTextField(wrappingLabelWithString: PermissionService.otherDictationAppsGuidance)
-        message.font = .systemFont(ofSize: 12)
-        message.textColor = .secondaryLabelColor
-        message.maximumNumberOfLines = 2
-        message.setAccessibilityLabel("Dictation privacy guidance")
-        message.translatesAutoresizingMaskIntoConstraints = false
-
-        let dismiss = NSButton(title: "Dismiss", target: self, action: #selector(dismissDictationGuidance))
-        dismiss.bezelStyle = .roundRect
-        dismiss.controlSize = .small
-        dismiss.setAccessibilityLabel("Dismiss dictation privacy guidance")
-        dismiss.translatesAutoresizingMaskIntoConstraints = false
-        // The wrapping label hugs weakly, so without this the button absorbs a wide window's slack.
-        dismiss.setContentHuggingPriority(.required, for: .horizontal)
-        dismiss.setContentCompressionResistancePriority(.required, for: .horizontal)
-
-        banner.addSubview(message)
-        banner.addSubview(dismiss)
-        NSLayoutConstraint.activate([
-            message.leadingAnchor.constraint(equalTo: banner.leadingAnchor, constant: 16),
-            message.trailingAnchor.constraint(equalTo: dismiss.leadingAnchor, constant: -12),
-            message.centerYAnchor.constraint(equalTo: banner.centerYAnchor),
-            dismiss.trailingAnchor.constraint(equalTo: banner.trailingAnchor, constant: -12),
-            dismiss.centerYAnchor.constraint(equalTo: banner.centerYAnchor),
-        ])
-        return banner
-    }
-
     private func removeCurrentContent() {
         bridge?.leavePracticePage()
         webView?.stopLoading()
@@ -249,8 +188,6 @@ private final class WorkspaceViewController: NSViewController {
         webView?.uiDelegate = nil
         webView = nil
         bridge = nil
-        guidanceBanner = nil
-        webViewTopConstraint = nil
         view.subviews.forEach { $0.removeFromSuperview() }
     }
 

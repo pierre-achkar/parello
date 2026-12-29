@@ -43,6 +43,14 @@ it("opens idle, so a stray key is not taken as an attempt", () => {
   expect(screen.queryByRole("alert")).toBeNull();
 });
 
+it("says what to do about another dictation app, whatever the shortcut is", () => {
+  for (const value of ["fn", "alt+space", null]) {
+    open(value);
+    expect(screen.getByText("Using another dictation app? Turn off its shortcut, or both will type.")).toBeTruthy();
+    cleanup();
+  }
+});
+
 it("applies a preset at once, stays open and can go back", async () => {
   const { onSave, onClose, user } = open();
   expect(screen.queryByRole("button", { name: /^Back to/ })).toBeNull();

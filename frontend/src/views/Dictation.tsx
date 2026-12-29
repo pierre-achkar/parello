@@ -46,8 +46,12 @@ export function Dictation({
   let problem = "";
   let reason = "";
   let needsPermission = false;
+  // A backend without a ready model: the speech model is what is missing.
+  const needsModel = capabilities?.stt.status === "unavailable" && Boolean(capabilities.stt.backend);
   if (capabilitiesError) {
     [problem, reason] = ["Dictation isn’t ready", capabilitiesError];
+  } else if (needsModel) {
+    [problem, reason] = ["Parello needs its speech model first", "Without it Parello can’t type what you dictate."];
   } else if (capabilities?.stt.status === "unavailable") {
     [problem, reason] = ["Dictation isn’t ready", capabilities.stt.error || "Speech recognition isn’t set up on this Mac."];
   } else if (capabilities && setupNeedsAttention) {
@@ -86,7 +90,7 @@ export function Dictation({
       {problem && (
         <Alert tone="warn" title={problem} actions={needsPermission ? (
           <button type="button" className="list-btn" onClick={onSetupPermissions ?? onFinishSetup}>Set up dictation</button>
-        ) : setupNeedsAttention && (
+        ) : (setupNeedsAttention || needsModel) && (
           <button type="button" className="list-btn" onClick={onFinishSetup}>Finish speech setup</button>
         )}>{reason}</Alert>
       )}

@@ -11,6 +11,7 @@ import uuid
 from dataclasses import dataclass, field
 from typing import Any, Callable, Optional
 
+from ..core import catalog
 from ..core.inference import BusyError, InferenceCoordinator, Lease
 from . import cleanup as cleanup_module
 from . import protocol
@@ -18,6 +19,7 @@ from .expansions import expand_exact_utterance
 from .stt import ResidentSTT
 
 log = logging.getLogger(__name__)
+SPEECH_NOT_LOADED = "The speech model could not be loaded. Try again. If it keeps happening, quit Parello and open it again."
 
 _STOP = object()
 _INTERRUPTED_WARNING = "Cleanup was interrupted; retry from history."
@@ -175,13 +177,12 @@ class DictationService:
 
         try:
             lease = self.coordinator.try_acquire("dictation")
-        except BusyError:
-            return self._preparation_failed(
-                session, "inference_busy", "Local inference is busy. Try dictation again shortly."
-            )
+        except BusyError as exc:
+            return self._preparation_failed(session, "inference_busy", str(exc))
         except Exception:
+            log.warning("Could not reserve local inference", exc_info=True)
             return self._preparation_failed(
-                session, "inference_unavailable", "Local inference could not be reserved."
+                session, "inference_unavailable", "Dictation could not start. Try again in a moment."
             )
 
         with self._lock:
@@ -200,6 +201,7 @@ class DictationService:
                 try:
                     session.worker.start()
                 except Exception:
+                    log.warning("Could not start the dictation worker", exc_info=True)
                     session.worker = None
                     session.preparing = False
                     cancelled = False
@@ -214,7 +216,7 @@ class DictationService:
             return {"status": "cancelled"}
         if start_failed:
             return self._preparation_failed(
-                session, "start_failed", "The local dictation session could not start."
+                session, "start_failed", "Dictation could not start. Try again."
             )
         session.worker_ready.wait()
         return session.preparation_result or {"status": "failed"}
@@ -527,14 +529,15 @@ class DictationService:
                 try:
                     protocol.encode_event(event)
                 except protocol.DictationProtocolError:
-                    self._fail_locked(session, "result_too_large", "The local transcript is too large to return safely.")
+                    self._fail_locked(session, "result_too_large", "This dictation is too long. Try a shorter one.")
                     return
                 self._send(event)
                 session.state = "inserting"
                 session.result_emitted = True
                 background = job
         except Exception:
-            self._fail(session, "dictation_failed", "Local dictation could not be completed.")
+            log.warning("Dictation could not be completed", exc_info=True)
+            self._fail(session, "dictation_failed", "That dictation did not work. Try again.")
         finally:
             self._release(session)
         if background is not None:
@@ -614,8 +617,9 @@ class DictationService:
                     stt_profile["initial_prompt"] = hint
             prepared = self.stt.prepare(stt_profile)
         except Exception:
+            log.warning("Could not load the speech model", exc_info=True)
             self._preparation_failed(
-                session, "model_failed", "The local speech model could not be prepared."
+                session, "model_failed", SPEECH_NOT_LOADED
             )
             return
 
@@ -623,10 +627,11 @@ class DictationService:
         if status != "ready":
             status = status if status in {"missing", "unsupported", "failed"} else "failed"
             messages = {
-                "missing": "The selected local speech model is not installed and cached.",
-                "unsupported": "The selected local speech profile is unsupported.",
-                "failed": "The selected local speech model could not be prepared.",
+                "missing": catalog.SPEECH_MODEL_NEEDED,
+                "unsupported": f"{catalog.LANGUAGE_UNSUPPORTED} Choose another one on the Dictation page.",
+                "failed": SPEECH_NOT_LOADED,
             }
+            log.warning("Speech model is %s: %s", status, prepared.get("error") if isinstance(prepared, dict) else None)
             self._preparation_failed(session, f"model_{status}", messages[status], status=status)
             return
 
@@ -641,8 +646,9 @@ class DictationService:
         try:
             self.stt.begin(session.session_id)
         except Exception:
+            log.warning("Could not load the speech model", exc_info=True)
             self._preparation_failed(
-                session, "model_failed", "The local speech model could not be prepared."
+                session, "model_failed", SPEECH_NOT_LOADED
             )
             return
 
@@ -683,7 +689,7 @@ class DictationService:
             return
         if preparation_failed:
             self._preparation_failed(
-                session, "start_failed", "The local dictation session could not start."
+                session, "start_failed", "Dictation could not start. Try again."
             )
             return
 
@@ -707,7 +713,8 @@ class DictationService:
                     if isinstance(partial, dict) and not session.cancel_event.is_set():
                         self._partial(session, partial)
             except Exception:
-                self._fail(session, "stt_failed", "Local speech recognition failed.")
+                log.warning("Speech recognition failed", exc_info=True)
+                self._fail(session, "stt_failed", "Parello could not turn this into text. Try again.")
                 return
             finally:
                 with self._lock:

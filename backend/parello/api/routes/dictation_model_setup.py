@@ -4,7 +4,7 @@ from __future__ import annotations
 
 from fastapi import APIRouter, HTTPException, Request
 
-from ...core import live
+from ...core import catalog, live
 from ...dictation.stt import MODEL_IDS, profile_capabilities as dictation_stt_profiles
 from ..capabilities import dictation_capabilities
 from ..deps import Ctx
@@ -77,7 +77,7 @@ async def start_meeting_model_download(ctx: Ctx, request: Request) -> dict:
     profiles = {item["backend"]: item for item in dictation_stt_profiles()}
     backend = _role_backend(role, profiles)
     if backend is None:
-        raise HTTPException(409, f"No compatible local speech runtime is available for the {role} role.")
+        raise HTTPException(409, catalog.SPEECH_UNAVAILABLE)
     try:
         return ctx.dictation_model_setup.start(backend, role=role)
     except ValueError as exc:

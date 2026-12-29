@@ -31,8 +31,8 @@ final class WorkspaceWindow: NSWindowController, NSWindowDelegate {
         workspace.showStarting()
     }
 
-    func showFailure(_ message: String) {
-        workspace.showFailure(message)
+    func showFailure(_ message: String, title: String = "Parello could not start") {
+        workspace.showFailure(message, title: title)
     }
 
     func showWorkspace(_ endpoint: BackendEndpoint) {
@@ -96,22 +96,22 @@ private final class WorkspaceViewController: NSViewController {
         indicator.style = .spinning
         indicator.controlSize = .regular
         indicator.startAnimation(nil)
-        indicator.setAccessibilityLabel("Starting the local Parello backend")
-        let label = NSTextField(wrappingLabelWithString: "Starting your local workspace…")
+        indicator.setAccessibilityLabel("Starting Parello")
+        let label = NSTextField(wrappingLabelWithString: "Starting Parello…")
         label.alignment = .center
         showCentered(NSStackView(views: [indicator, label]))
     }
 
-    func showFailure(_ message: String) {
+    func showFailure(_ message: String, title: String = "Parello could not start") {
         removeCurrentContent()
-        let title = NSTextField(labelWithString: "Parello could not start")
+        let title = NSTextField(labelWithString: title)
         title.font = .systemFont(ofSize: 16, weight: .semibold)
         let detail = NSTextField(wrappingLabelWithString: message)
         detail.alignment = .center
         detail.maximumNumberOfLines = 3
         let retry = NSButton(title: "Retry", target: self, action: #selector(retryStartup))
         retry.bezelStyle = .rounded
-        retry.setAccessibilityLabel("Retry local backend startup")
+        retry.setAccessibilityLabel("Start Parello again")
         let stack = NSStackView(views: [title, detail, retry])
         stack.orientation = .vertical
         stack.alignment = .centerX
@@ -122,7 +122,7 @@ private final class WorkspaceViewController: NSViewController {
     func loadWorkspace(_ endpoint: BackendEndpoint) {
         removeCurrentContent()
         guard let cookie = DesktopWorkspaceCookie.make(for: endpoint) else {
-            showFailure("Parello could not prepare its private workspace session.")
+            showFailure("Choose Retry. If that does not help, restart your Mac.")
             return
         }
 

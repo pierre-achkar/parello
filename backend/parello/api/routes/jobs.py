@@ -48,7 +48,7 @@ def _count(raw: Optional[str], label: str, fallback: Optional[int]) -> Optional[
 def job_or_404(store, job_id: str) -> jobs_mod.Job:
     job = store.get(job_id)
     if job is None:
-        raise HTTPException(404, "No such job.")
+        raise HTTPException(404, "This recording no longer exists.")
     return job
 
 
@@ -86,17 +86,17 @@ def retry_job(
     if add_speakers and original.no_speech:
         raise HTTPException(409, "No speech was detected in this recording, so there are no speakers to label.")
     if add_speakers and (ctx.speaker_pack is None or original.mode != "transcribe" or original.status != "done"):
-        raise HTTPException(400, "Speaker labels can be added to a completed plain transcript in the Mac app.")
+        raise HTTPException(400, "Speaker labels can only be added to a finished transcript without them.")
     if ((add_speakers or original.speaker_labels_failed) and ctx.speaker_pack is not None
             and ctx.speaker_pack.status()["status"] != "ready"):
-        raise HTTPException(409, "Open Home and download speaker labels before retrying.")
+        raise HTTPException(409, catalog.SPEAKER_LABELS_NEEDED)
     if body and body.model:
         if body.model != catalog.PARAKEET_ID or original.mode == "diarize":
             raise HTTPException(400, "Unknown transcription model.")
     if original.audio_deleted_at:
         raise HTTPException(410, "The audio for this recording was deleted by your retention setting.")
     if original.mode != "diarize" and not catalog.supports_speech_language(original.language):
-        raise HTTPException(400, "Parakeet does not support this recording’s saved language.")
+        raise HTTPException(400, "The speech model does not support the language of this recording.")
     source = Path(original.source).resolve()
     if (not original.retryable or source.parent != store.input_root or not source.is_file()):
         raise HTTPException(409, "The saved audio is unavailable for another transcription.")
@@ -106,7 +106,7 @@ def retry_job(
 
     backend, model = (None, None) if original.mode == "diarize" else ("parakeet", catalog.PARAKEET_ID)
     if backend and not (asr.module_available(_RUNTIME_MODULE[backend]) and catalog.is_ready(backend, model)):
-        raise HTTPException(409, "Prepare Parakeet in Settings › Models before transcribing again.")
+        raise HTTPException(409, catalog.SPEECH_MODEL_NEEDED)
 
     retry = jobs_mod.new_job(
         source=source, filename=original.filename, title=original.title, mode="both" if add_speakers else original.mode,
@@ -197,7 +197,7 @@ async def create_job(
         pack_status = ctx.speaker_pack.status()["status"]
         if pack_status != "ready":
             if mode == "diarize" and explicit_mode:
-                raise HTTPException(409, "Download speaker labels in speech setup.")
+                raise HTTPException(409, catalog.SPEAKER_LABELS_NEEDED)
             speaker_labels_pending = explicit_mode or pack_status in ("downloading", "failed")
             mode = "transcribe"
     elif mode in ("diarize", "both"):
@@ -209,7 +209,7 @@ async def create_job(
     if language is None:
         language = opts["language"]
     if mode != "diarize" and not catalog.supports_speech_language(language):
-        raise HTTPException(400, "Parakeet does not support this transcription language.")
+        raise HTTPException(400, catalog.LANGUAGE_UNSUPPORTED)
     if speaker_names is None:
         speaker_names = opts["speaker_names"]
     if initial_prompt is None:
@@ -225,7 +225,7 @@ async def create_job(
     with ctx.live_lock:
         if ctx.live_active:
             raise HTTPException(
-                409, "A live recording is in progress. Stop it before starting a file job."
+                409, "A recording is running. Stop it before you import a file."
             )
         ctx.pending_file_admissions += 1
 
@@ -245,7 +245,8 @@ async def create_job(
         duration = audio.probe_duration(target)
         if duration is None or duration <= 0:
             target.unlink(missing_ok=True)
-            raise HTTPException(400, f"{filename!r} has no readable audio stream or measurable duration. Try playing it or exporting it again as WAV or AAC.")
+            log.warning("%r has no readable audio stream or measurable duration.", filename)
+            raise HTTPException(400, "Parello found no audio in this file. Try playing it, or export it again as WAV or AAC.")
 
         job = jobs_mod.new_job(
             source=target, filename=filename, mode=mode, language=language or "auto",
@@ -270,7 +271,7 @@ async def create_job(
 def cancel_job(store: Store, job_id: str) -> dict:
     job_or_404(store, job_id)
     if not store.cancel(job_id):
-        raise HTTPException(409, "This job has already finished.")
+        raise HTTPException(409, "This transcription is already finished.")
     return {"ok": True}
 
 
@@ -278,5 +279,5 @@ def cancel_job(store: Store, job_id: str) -> dict:
 def delete_job(store: Store, job_id: str, files: bool = False) -> dict:
     job_or_404(store, job_id)
     if not store.delete(job_id, remove_files=files):
-        raise HTTPException(409, "A running job cannot be removed. Cancel it first.")
+        raise HTTPException(409, "This recording is still being transcribed. Cancel that first, then remove it.")
     return {"ok": True}

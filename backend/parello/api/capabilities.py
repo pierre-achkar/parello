@@ -48,7 +48,7 @@ def _llm_capabilities(settings: dict) -> dict:
             "model": local_model,
             "context_length": local_ctx,
             "error": None if local_ok else
-                     "Ollama isn’t running, or the local AI model isn’t downloaded yet.",
+                     "Local AI isn’t running, or its model isn’t downloaded yet.",
         },
     }
 
@@ -68,14 +68,14 @@ def capabilities(settings: Optional[dict] = None, *, speaker_pack=None) -> dict:
     settings = settings or SETTINGS_DEFAULTS
     speech_available = live.available()
     backend = "parakeet" if speech_available else None
-    asr_error = None if backend else "The Parakeet speech runtime is not installed."
+    asr_error = None if backend else catalog.SPEECH_UNAVAILABLE
     speech_model = catalog.PARAKEET_ID
     speech_cached = _model_is_ready(backend, speech_model)
 
     if speaker_pack is not None:
         speaker_ready = speaker_pack.status()["status"] == "ready"
         speaker_available = speaker_ready
-        speaker_error = None if speaker_ready else "Download speaker labels in speech setup."
+        speaker_error = None if speaker_ready else catalog.SPEAKER_LABELS_NEEDED
     else:
         speaker_ready = models.is_cached(diarization.DEFAULT_MODEL)
         try:
@@ -99,7 +99,7 @@ def capabilities(settings: Optional[dict] = None, *, speaker_pack=None) -> dict:
         "live": {
             "available": speech_available,
             "error": None if speech_available else
-                     "parakeet-mlx is not installed. pip install -e \".[parakeet]\"",
+                     catalog.SPEECH_UNAVAILABLE,
             "backend": backend,
             "model": speech_model,
             "cached": speech_cached,
@@ -131,8 +131,7 @@ def dictation_capabilities(preferences: dict) -> dict:
         "language_compatible": bool(selected) and catalog.supports_speech_language(language),
         "partials": bool(selected and selected["partials"]),
         "error": None if selected and selected["cached"] else (
-            "No compatible local speech model is installed and cached."
-            if selected is None else "The selected speech model is missing. Download it in Settings › Models."
+            catalog.SPEECH_UNAVAILABLE if selected is None else catalog.SPEECH_MODEL_NEEDED
         ),
     }
 

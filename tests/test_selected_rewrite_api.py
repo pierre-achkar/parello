@@ -200,3 +200,16 @@ def test_service_failures_are_generic_and_do_not_echo_text_or_log_it(desktop_cli
     assert response.status_code == 503
     assert SOURCE not in response.text
     assert SOURCE not in caplog.text
+
+
+def test_a_failed_rewrite_says_why(desktop_client, monkeypatch):
+    route_module = _require_route(desktop_client)
+    message = "The rewrite took too long. Try again, or select less text."
+
+    def failed_rewrite(*_args, **_kwargs):
+        raise SelectedRewriteError(message)
+
+    monkeypatch.setattr(route_module, "rewrite_selected_text", failed_rewrite)
+    response = desktop_client.post(PATH, json={"selected_text": SOURCE}, headers=_headers())
+
+    assert (response.status_code, response.json()["detail"]) == (503, message)

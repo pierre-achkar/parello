@@ -132,7 +132,7 @@ it("keeps Privacy available when dictation preferences fail to load", async () =
   await user.click(screen.getByRole("button", { name: "Privacy" }));
   expect(screen.getByText("Dictation settings could not be loaded.")).toBeTruthy();
   expect(screen.getByRole("combobox", { name: "Recording audio" })).toBeTruthy();
-  await user.click(screen.getByRole("button", { name: "Retry settings" }));
+  await user.click(screen.getByRole("button", { name: "Try again" }));
   expect(onRetryPreferences).toHaveBeenCalledOnce();
 });
 
@@ -235,10 +235,10 @@ it("shows permission status only from the native snapshot, in plain words", asyn
 
   const row = (name: string) => screen.getByText(name).closest(".list-row") as HTMLElement;
   expect(row("Microphone").textContent).toContain("Not requested yet");
-  expect(within(row("Microphone")).getByRole("button", { name: "Request access" })).toBeTruthy();
+  expect(within(row("Microphone")).getByRole("button", { name: "Allow Microphone" })).toBeTruthy();
   expect(row("Accessibility").textContent).toContain("Not allowed");
   expect(row("Input Monitoring").textContent).toContain("Restricted by macOS");
-  expect(within(row("Input Monitoring")).getByRole("button", { name: "Request access" })).toBeTruthy();
+  expect(within(row("Input Monitoring")).getByRole("button", { name: "Allow Input Monitoring" })).toBeTruthy();
   expect(row("Dictation key").textContent).toContain("Active");
   expect(screen.getByText("Status comes directly from macOS.")).toBeTruthy();
 });
@@ -488,7 +488,13 @@ it("marks Accessibility as an error only while it is not allowed", async () => {
   renderSheet({ initialSection: "permissions", nativeSnapshot: {
     ...emptyNativeSnapshot, permissions: { ...emptyNativeSnapshot.permissions, accessibility: "granted" } } });
   expect(row().querySelector(".pill--error")).toBeNull();
-  expect(row().textContent).toContain("Allowed · used for guarded text insertion");
+  expect(row().textContent).toContain("Allowed · Parello can type into other apps");
+  cleanup();
+  renderSheet({ initialSection: "permissions", nativeSnapshot: null });
+  expect(row().textContent).not.toContain("Parello can type");
+  cleanup();
+  renderSheet({ initialSection: "permissions", nativeSnapshot: {
+    ...emptyNativeSnapshot, permissions: { ...emptyNativeSnapshot.permissions, accessibility: "granted" } } });
   expect(within(row()).getByRole("button", { name: "Open System Settings" })).toBeTruthy();
 });
 
@@ -503,7 +509,7 @@ it("warns in Models when the speech model may not know the dictation language", 
   expect(await screen.findByText(warning)).toBeTruthy();
   cleanup();
   renderSheet({ initialSection: "models", dictationCapabilities: { stt: { ...stt, language_compatible: true }, cleanup: cleanupModel } });
-  await screen.findByText(/One download for dictation/);
+  await screen.findByText(/Needed to write down meetings/);
   expect(screen.queryByText(warning)).toBeNull();
 });
 

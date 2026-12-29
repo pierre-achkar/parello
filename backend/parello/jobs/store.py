@@ -415,7 +415,7 @@ class JobStore:
                 if job.status in ("running", "queued") and not self._recover_speech(job):
                     job.status = "error"
                     job.stage = "interrupted"
-                    job.error = "The server stopped while this job was in progress."
+                    job.error = "Parello was closed before this transcription was finished. Try again."
                     job.finished_at = job.finished_at or time.time()
 
                 self._jobs[job.id] = job
@@ -726,9 +726,10 @@ class JobStore:
             # No result and the process is gone: a crash inside a native library.
             code = proc.exitcode
             job.status, job.stage = "error", "failed"
-            job.error = (f"The worker exited unexpectedly (code {code}). "
-                         "This usually means the model crashed; the log may say more.")
-            job.add_log(job.error)
+            job.error = ("The transcription stopped unexpectedly. Try again. "
+                         "If it keeps happening, close other apps to free memory.")
+            job.add_log(f"{job.error} (code {code})")
+            log.warning("The worker exited unexpectedly (code %s).", code)
 
         job.finished_at = time.time()
         with self.output_changes:

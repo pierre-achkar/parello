@@ -302,9 +302,9 @@ export function BriefTab({ job, onRefresh, speakerSlots, model, missingModel, de
   return (
     <>
       <div className="reader-section-head rt-head">
-        <h3>Meeting Brief</h3>
+        <h3>Meeting brief</h3>
         {brief && (
-          <div className="rt-tools" role="toolbar" aria-label="Meeting Brief tools">
+          <div className="rt-tools" role="toolbar" aria-label="Meeting brief tools">
             <FindTool label="Find in brief" query={query} onQuery={setQuery} />
             <span className="rt-sep" aria-hidden="true" />
             <CopyTool label="Copy brief" copied={copied} onCopy={copy} />

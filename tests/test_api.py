@@ -110,13 +110,13 @@ class TestUploadValidation:
 
     def test_rejects_a_file_ffmpeg_cannot_open(self, client):
         r = self.post(client, "fake.wav", b"definitely not audio")
-        assert r.status_code == 400 and "no readable audio stream" in r.json()["detail"]
+        assert r.status_code == 400 and r.json()["detail"].startswith("Parello found no audio in this file.")
 
     def test_missing_ffprobe_reports_setup_failure(self, client, monkeypatch, tmp_path):
         monkeypatch.setattr("parello.api.routes.jobs.audio._find_binary", lambda _name: None)
         response = self.post(client, "recording.m4a", b"audio")
         assert response.status_code == 503
-        assert "ffprobe was not found" in response.json()["detail"]
+        assert "audio tools are missing" in response.json()["detail"]
         assert list((tmp_path / "in").glob("*.m4a")) == []
 
     def test_a_rejected_upload_leaves_no_file_behind(self, client, tmp_path):
@@ -1267,7 +1267,7 @@ class TestLiveSocket:
             ws.send_json({"type": "start", "protocol": 2, "sample_rate": 16_000, "sources": sources,
                           "language": "en", "resume_session_id": session_id})
             message = ws.receive_json()
-            assert message["type"] == "error" and "Recover the saved audio" in message["message"]
+            assert message == {"type": "error", "message": "The speech model does not support this language."}
 
         assert journal.get_session(session_id)["status"] == "interrupted"
         recovered = client.post(f"/api/live/recoveries/{session_id}")
@@ -1340,7 +1340,7 @@ class TestLiveSocket:
             ws.send_json({"type": "start", "sample_rate": 16_000})
             assert ws.receive_json()["type"] == "capture_ready"
             msg = ws.receive_json()
-        assert msg["type"] == "error" and "parakeet-mlx" in msg["message"]
+        assert msg["type"] == "error" and "Live text isn’t available" in msg["message"]
         assert msg["capture_continues"] is True
 
     def test_happy_path_produces_a_live_origin_job(self, client, live_ready):
@@ -1820,7 +1820,7 @@ class TestLiveSocket:
                     ws.send_json({"type": "start", "sample_rate": 16_000})
                     message = ws.receive_json()
 
-                assert message["type"] == "busy"
+                assert message == {"type": "busy", "message": "A file is being added. Try again in a moment."}
         finally:
             resume_upload.set()
 

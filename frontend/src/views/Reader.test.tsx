@@ -152,16 +152,16 @@ it("keeps recovered audio gap locations visible in the transcript reader", async
 
   render(<Reader jobId={job.id} jobs={[job]} onBack={vi.fn()} onRefresh={vi.fn()} />);
 
-  expect((await screen.findByRole("alert", { name: /recording gaps/i })).textContent)
-    .toMatch(/Microphone: missing audio from 1:01\.000 to 1:02\.000/i);
-  expect(screen.getByRole("alert", { name: /recording gaps/i }).textContent)
-    .toMatch(/Microphone: missing audio from 0:00\.000 to 0:00\.138/i);
-  expect(screen.getByRole("alert", { name: /recording gaps/i }).textContent)
-    .toMatch(/Microphone: missing audio from 0:03\.081 to 0:03\.152/i);
-  expect(screen.getByRole("alert", { name: /recording gaps/i }).textContent)
-    .toMatch(/Microphone: missing audio from 0:06\.095 to 0:06\.159/i);
-  expect(screen.getByRole("alert", { name: /recording gaps/i }).textContent)
-    .toMatch(/local recording limit was reached; saved audio is preserved/i);
+  const box = await screen.findByRole("alert", { name: /recording gaps/i });
+  expect(box.className).toBe("note warn");
+  expect(box.querySelector("strong")?.textContent).toBe("Part of the audio may be missing:");
+  expect(within(box).getAllByRole("listitem").map((item) => item.textContent)).toEqual([
+    "Microphone: less than a second is missing at 0:00",
+    "Microphone: less than a second is missing at 0:03",
+    "Microphone: less than a second is missing at 0:06",
+    "Microphone: nothing was recorded from 1:01 to 1:02",
+    "Microphone: stopped at 1:02. The recording reached its longest possible length; everything until then is saved.",
+  ]);
 });
 
 it("keeps a live draft visible until the refined transcript replaces it", async () => {
@@ -217,7 +217,7 @@ it("keeps a live draft visible until the refined transcript replaces it", async 
     onBack={vi.fn()} onRefresh={vi.fn()} />);
 
   expect(await screen.findByText("Live draft stays here.")).toBeTruthy();
-  expect(view.container.querySelector(".reader-state strong")?.textContent).toBe("Refining the transcript…");
+  expect(view.container.querySelector(".reader-state strong")?.textContent).toBe("Writing the final transcript…");
   expect(view.container.querySelector(".col.wide > .provenance")).toBeNull();
   expect(view.container.querySelector(".log-details")?.hasAttribute("open")).toBe(false);
   expect(view.container.querySelector(".log-details .provenance")?.textContent).toContain(job.id);
@@ -282,7 +282,7 @@ it("shows speaker-identification progress while keeping the live draft visible",
   expect(await screen.findByText("Draft stays available.")).toBeTruthy();
   expect(view.container.querySelector(".reader-state strong")?.textContent).toBe("Identifying speakers…");
   expect(view.container.querySelector(".reader-state")?.textContent)
-    .toMatch(/Live draft remains available while refinement runs/i);
+    .toMatch(/This is the live draft\. The final transcript is being written\./);
 });
 
 it("refreshes active progress from the polled job list", async () => {
@@ -379,7 +379,8 @@ it("shows a saved live draft after finalization fails and opens a new retry vers
 
   expect(await screen.findByText("Draft words survived.")).toBeTruthy();
   expect(document.querySelector(".reader-state strong")?.textContent).toBe("Draft");
-  expect(screen.getByRole("status").textContent).toMatch(/saved live draft/i);
+  expect(screen.getByText("The final transcript could not be written. Your live draft is still here.")).toBeTruthy();
+  expect(screen.queryByText(/There is no final transcript/)).toBeNull();
   fireEvent.click(screen.getByRole("button", { name: "Retry" }));
 
   await waitFor(() => expect(api.retryJob).toHaveBeenCalledWith(job.id));
@@ -449,6 +450,8 @@ it("ignores a late final transcript after the live job is cancelled", async () =
 
   await waitFor(() => expect(screen.queryByText("Late final result must stay hidden.")).toBeNull());
   expect(screen.getByText("Saved draft after cancellation.")).toBeTruthy();
+  expect(screen.getByText("This transcription was cancelled. Your live draft is still here.")).toBeTruthy();
+  expect(screen.queryByText(/There is no final transcript/)).toBeNull();
 });
 
 it("shows a transcript fetch failure and retries without leaving the reader", async () => {
@@ -464,8 +467,9 @@ it("shows a transcript fetch failure and retries without leaving the reader", as
   render(<Reader jobId={job.id} jobs={[job]} onBack={onBack}
     onRefresh={vi.fn()} />);
 
-  expect((await screen.findByRole("alert")).textContent).toMatch(/could not load.*backend is offline/i);
-  fireEvent.click(screen.getByRole("button", { name: /retry loading transcript/i }));
+  expect((await screen.findByRole("alert")).textContent).toContain("Could not load the transcript: Backend is offline. ");
+  expect(screen.getByRole("alert").textContent).not.toContain("..");
+  fireEvent.click(screen.getByRole("button", { name: "Try again" }));
 
   expect(await screen.findByText("Back online.")).toBeTruthy();
   expect(api.transcript).toHaveBeenCalledTimes(2);
@@ -485,8 +489,8 @@ it("shows a job fetch failure and retries instead of navigating away", async () 
   render(<Reader jobId={job.id} jobs={[job]} onBack={onBack}
     onRefresh={vi.fn()} />);
 
-  expect((await screen.findByRole("alert")).textContent).toMatch(/could not load this meeting.*backend is offline/i);
-  fireEvent.click(screen.getByRole("button", { name: /retry loading meeting/i }));
+  expect((await screen.findByRole("alert")).textContent).toMatch(/this recording could not be opened.*backend is offline/i);
+  fireEvent.click(screen.getByRole("button", { name: "Try again" }));
 
   expect(await screen.findByText("Loaded meeting.")).toBeTruthy();
   expect(api.getJob).toHaveBeenCalledTimes(2);
@@ -647,7 +651,7 @@ it("switches to a saved live draft and seeks through the speaker ribbon on long 
   const view = render(<Reader jobId={job.id} jobs={[job]}
     onBack={vi.fn()} onRefresh={vi.fn()} />);
 
-  fireEvent.click(await screen.findByRole("button", { name: "Live Draft" }));
+  fireEvent.click(await screen.findByRole("button", { name: "Live draft" }));
   expect(await screen.findByText("Live opening.")).toBeTruthy();
   fireEvent.click(screen.getByRole("button", { name: "Final" }));
   expect(await screen.findByText("Final middle.")).toBeTruthy();
@@ -684,7 +688,7 @@ it("opens the same transcription folder for the live draft and final transcript"
   render(<Reader jobId={job.id} jobs={[job]}
     onBack={vi.fn()} onRefresh={vi.fn()} />);
 
-  fireEvent.click(await screen.findByRole("button", { name: "Live Draft" }));
+  fireEvent.click(await screen.findByRole("button", { name: "Live draft" }));
   expect(await screen.findByText("Live draft.")).toBeTruthy();
   fireEvent.click(screen.getByRole("button", { name: "Open in Finder" }));
 
@@ -739,7 +743,7 @@ it("keeps Open in Finder in the toolbar and keeps audio and search across tabs",
   const briefTab = screen.getByRole("button", { name: "Brief" });
   briefTab.focus();
   fireEvent.click(briefTab);
-  expect(screen.getByRole("heading", { name: "Meeting Brief" })).toBeTruthy();
+  expect(screen.getByRole("heading", { name: "Meeting brief" })).toBeTruthy();
   expect(view.container.querySelector("audio")).toBe(audio);
   expect(document.activeElement).toBe(briefTab);
   expect(screen.queryByRole("searchbox", { name: "Find in transcript" })).toBeNull();
@@ -2240,6 +2244,6 @@ it("says calmly that only the microphone was recorded, apart from real gaps", as
 
   open([neverStarted, missing]);
   const gaps = await screen.findByRole("alert", { name: "Recording gaps" });
-  expect(within(gaps).getAllByRole("listitem").map((item) => item.textContent)).toEqual([expect.stringContaining("Microphone: missing audio")]);
+  expect(within(gaps).getAllByRole("listitem").map((item) => item.textContent)).toEqual(["Microphone: nothing was recorded from 1:01 to 1:02"]);
   expect(screen.getByText(/^Only your microphone was recorded\./)).toBeTruthy();
 });

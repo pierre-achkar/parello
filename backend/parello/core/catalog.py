@@ -23,6 +23,12 @@ POLISHING_SMALL = "qwen3.5:2b"
 POLISHING_LARGE = "gemma4:e4b"
 PARAKEET_ID = "mlx-community/parakeet-tdt-0.6b-v3"
 
+# Sentences that people read in more than one place.
+SPEECH_MODEL_NEEDED = "Parello needs its speech model first. Download it in Settings › Models."
+SPEECH_UNAVAILABLE = "Speech recognition isn’t available in this installation. Reinstall Parello."
+SPEAKER_LABELS_NEEDED = "Download speaker labels in Settings › Models first, then try again."
+LANGUAGE_UNSUPPORTED = "The speech model does not support this language."
+
 ENTRIES: tuple[dict[str, Any], ...] = (
     {"id": PARAKEET_ID, "family": "parakeet", "label": "Parakeet TDT v3",
      "roles": SPEECH_ROLES, "languages": "25 European languages, including English and German",

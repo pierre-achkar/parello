@@ -24,7 +24,7 @@ from ...core import catalog
 from ...core.inference import BusyError
 from ...core.model_preparation import DOWNLOAD_STOPPED, plain_download_error
 from ...dictation.cleanup import LocalOllamaClient
-from ...llm.ollama import DICTATION_BASE_URL
+from ...llm.ollama import DICTATION_BASE_URL, NOT_RUNNING
 from ..deps import Ctx
 
 router = APIRouter(tags=["models"])
@@ -199,7 +199,7 @@ def check_model(model: str) -> dict[str, Any]:
     try:
         records = _ollama_json("api/tags", None, 2).get("models") or []
     except Exception:
-        return {**out, "ollama": "not_running", "message": "Start Ollama, then check again."}
+        return {**out, "ollama": "not_running", "message": NOT_RUNNING}
     record = next((r for r in records if isinstance(r, dict) and model in {r.get("name"), r.get("model")}), None)
     size = record.get("size") if record else None
     out["installed"] = record is not None

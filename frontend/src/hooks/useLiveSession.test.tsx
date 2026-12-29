@@ -95,7 +95,7 @@ function sendNativeFrame(sequence: number, timestamp_s: number) {
   }));
 }
 
-it("keeps an early recording connection failure visible with its close code", async () => {
+it("says in plain words that the connection closed before recording started", async () => {
   FakeWebSocket.instances = [];
   vi.stubGlobal("WebSocket", FakeWebSocket);
   const { result } = renderHook(() => useLiveSession(vi.fn()));
@@ -115,8 +115,7 @@ it("keeps an early recording connection failure visible with its close code", as
 
   expect(result.current.live.active).toBe(false);
   expect(result.current.live.notice).toBeTruthy();
-  expect(String(result.current.live.notice)).toMatch(/connection closed before capture was ready/i);
-  expect(String(result.current.live.notice)).toContain("1006");
+  expect(result.current.live.notice).toBe("The recording could not start. Try again. If it keeps happening, quit Parello and open it again.");
 });
 
 it("keeps a backend busy response visible after cleaning up the socket", async () => {
@@ -134,10 +133,10 @@ it("keeps a backend busy response visible after cleaning up the socket", async (
   });
 
   act(() => FakeWebSocket.instances[0].open());
-  act(() => FakeWebSocket.instances[0].message({ type: "busy", message: "A transcription job is running." }));
+  act(() => FakeWebSocket.instances[0].message({ type: "busy", message: "Parello is writing a brief. Try again when it is finished." }));
 
   expect(result.current.live.active).toBe(false);
-  expect(result.current.live.notice).toBe("A transcription job is running.");
+  expect(result.current.live.notice).toBe("Parello is writing a brief. Try again when it is finished.");
 });
 
 it("keeps capture active and explains that live transcription is catching up", async () => {
@@ -160,34 +159,11 @@ it("keeps capture active and explains that live transcription is catching up", a
   expect(result.current.live.active).toBe(true);
   expect(result.current.live.ready).toBe(true);
   expect(result.current.live.transcriptionReady).toBe(false);
-  expect(result.current.live.notice).toMatch(/saving audio locally/i);
-  expect(result.current.live.notice).toMatch(/catch up/i);
+  expect(result.current.live.notice).toBe("Live text is getting ready…");
 
   await act(async () => socket.message({ type: "ready", backend: "parakeet", model: "fake-model" }));
   expect(result.current.live.transcriptionReady).toBe(true);
   await act(async () => socket.message({ type: "job", id: "job-1" }));
-});
-
-it("explains when another live recording owns the local model", async () => {
-  FakeWebSocket.instances = [];
-  vi.stubGlobal("WebSocket", FakeWebSocket);
-  const { result } = renderHook(() => useLiveSession(vi.fn()));
-
-  await act(async () => {
-    await result.current.start({
-      sources: ["microphone"],
-      deviceID: null,
-      language: "auto",
-    });
-  });
-
-  act(() => FakeWebSocket.instances[0].open());
-  act(() => FakeWebSocket.instances[0].message({
-    type: "busy", message: "Local inference is busy (live).",
-  }));
-
-  expect(result.current.live.active).toBe(false);
-  expect(result.current.live.notice).toMatch(/Stop it in the other Parello window/i);
 });
 
 it("keeps a backend startup error visible after cleaning up the socket", async () => {
@@ -230,7 +206,7 @@ it("keeps a native microphone startup failure visible after cleaning up the sock
   await act(async () => { await Promise.resolve(); });
 
   expect(result.current.live.active).toBe(false);
-  expect(result.current.live.notice).toMatch(/Could not start meeting audio capture: microphone unavailable/i);
+  expect(result.current.live.notice).toBe("The recording could not start. microphone unavailable.");
 });
 
 it("does not restart a source already marked failed in the resumed journal", async () => {
@@ -381,7 +357,7 @@ it("stops after every selected meeting audio source fails, even after reporting 
 
   expect(stopCapture).toHaveBeenCalledTimes(1);
   expect(socket.sent.map((message) => JSON.parse(message).type).filter((type) => type === "stop")).toHaveLength(1);
-  expect(result.current.live.notice).toMatch(/no selected audio sources remain/i);
+  expect(result.current.live.notice).toBe("System audio stopped: System audio stopped. The recording ends here; everything until now is saved.");
   expect(result.current.live.ready).toBe(false);
 });
 
@@ -748,7 +724,7 @@ it("reports a microphone unplugged or a Mac woken from sleep during a pause at t
   meetingEvent({ type: "source_error", source_id: "microphone", message: "Capture stopped when the Mac woke from sleep.", timestamp_s: 60 });
   await act(async () => { await Promise.resolve(); });
   expect(sentOf(socket, "source_failure")[0].timestamp_s).toBeCloseTo(1.5, 3);
-  expect(result.current.live.notice).toMatch(/woke from sleep.*stopping recording/i);
+  expect(result.current.live.notice).toBe("Microphone stopped: Capture stopped when the Mac woke from sleep. The recording ends here; everything until now is saved.");
   await act(async () => socket.receive({ type: "source_failure_ack", source_id: "microphone", capture_epoch: "test-epoch" }));
   expect(sentOf(socket, "stop")[0].last_sequences).toEqual({ microphone: 2 });
 });
@@ -758,7 +734,7 @@ it("stays paused through a short connection loss and continues the numbering", a
   frame(0); await ack(socket);
   act(() => result.current.pause());
   await act(async () => { socket.drop(); await vi.advanceTimersByTimeAsync(500); });
-  expect(result.current.live.notice).toMatch(/connection lost/i);
+  expect(result.current.live.notice).toBe("Reconnecting. Your recording continues…");
   const resumed = FakeWebSocket.instances[1];
   await act(async () => resumed.open());
   await act(async () => resumed.receive({ ...captureReady(), source_ids: ["microphone"], resumed: true, next_sequences: { microphone: 1 } }));
@@ -783,7 +759,7 @@ it("survives a second short connection loss in the same pause", async () => {
   const second = await reconnect("epoch-2");
   expect(result.current.live.notice).toBeNull();
   await act(async () => second.receive({ type: "error", message: "The live model stopped." }));
-  expect(result.current.live).toMatchObject({ active: true, notice: "The live model stopped. Saved audio is preserved." });
+  expect(result.current.live).toMatchObject({ active: true, notice: "The live model stopped. What was recorded is saved." });
 
   for (let sequence = 1; sequence <= 60; sequence++) frame(sequence);
   const third = await reconnect("epoch-3");
@@ -818,7 +794,7 @@ it("shows today's error when the connection stays lost during a pause", async ()
       if (next.readyState === FakeWebSocket.CONNECTING) next.drop();
     }
   });
-  expect(result.current.live).toMatchObject({ active: false, pausedAt: null, notice: expect.stringMatching(/saved audio is available to recover/i) });
+  expect(result.current.live).toMatchObject({ active: false, pausedAt: null, notice: expect.stringMatching(/recording was interrupted\. What was recorded until then is saved\./) });
   expect(onInterrupted).toHaveBeenCalledOnce();
 });
 

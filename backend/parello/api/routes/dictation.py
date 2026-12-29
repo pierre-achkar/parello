@@ -116,7 +116,7 @@ async def dictation_socket(ws: WebSocket) -> None:
         try:
             await asyncio.to_thread(service.prepare, owner)
         except Exception:
-            service.fail(owner, "start_failed", "The local dictation session could not start.")
+            service.fail(owner, "start_failed", "Dictation could not start. Try again.")
 
     async def wait_terminal() -> None:
         with contextlib.suppress(asyncio.TimeoutError):

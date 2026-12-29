@@ -11,6 +11,7 @@ parent over a `multiprocessing.Queue`; it never touches `Job` or `JobStore`.
 from __future__ import annotations
 
 import contextlib
+import errno
 import json
 import logging
 import os
@@ -63,8 +64,14 @@ def _child_main(spec: dict, q, inference_lock=None) -> None:
     try:
         q.put(("done", _do_work(spec, q)))
     except Exception as exc:
-        logging.getLogger(__name__).debug("Job failed", exc_info=True)
-        q.put(("error", str(exc) or exc.__class__.__name__))
+        if isinstance(exc, OSError) and exc.errno == errno.ENOSPC:
+            from ..core.model_preparation import DISK_FULL
+
+            log.warning("Job failed: the disk is full.", exc_info=True)
+            q.put(("error", DISK_FULL))
+        else:
+            logging.getLogger(__name__).debug("Job failed", exc_info=True)
+            q.put(("error", str(exc) or exc.__class__.__name__))
     finally:
         if lock_fd is not None:
             os.close(lock_fd)
@@ -116,7 +123,7 @@ def _do_work(spec: dict, q) -> dict:
     if not source.is_file():
         raise FileNotFoundError(f"The uploaded file is gone: {source.name}")
     if mode != "diarize" and not catalog.supports_speech_language(spec["language"]):
-        raise ValueError("Parakeet does not support the saved language. The recording is still available.")
+        raise ValueError("The speech model does not support the language of this recording.")
 
     asr_opts = None if mode == "diarize" else pipeline.TranscribeOptions(
         backend="parakeet",
@@ -212,7 +219,7 @@ def _do_work(spec: dict, q) -> dict:
                     from ..core.speaker_pack import installed
 
                     if not installed(pack_dir):
-                        raise RuntimeError("Download speaker labels in speech setup.")
+                        raise RuntimeError(catalog.SPEAKER_LABELS_NEEDED)
                     token = ""
                 with _StageOnDownload(q, diarization.DEFAULT_MODEL, "diarizing") if dia_pending \
                         else contextlib.nullcontext():

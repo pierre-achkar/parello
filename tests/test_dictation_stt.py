@@ -74,7 +74,7 @@ class TestSelectBackend:
             stt.select_backend(language, {"parakeet"}, "fast")
 
     def test_missing_parakeet_is_an_explicit_error(self):
-        with pytest.raises(RuntimeError, match="parakeet-mlx"):
+        with pytest.raises(RuntimeError, match="Reinstall Parello"):
             stt.select_backend("en", set(), "fast")
 
     def test_prepare_reports_an_unsupported_language_without_loading_anything(self, monkeypatch):
@@ -210,7 +210,7 @@ class TestResidentParakeetFailures:
         assert status["status"] == "missing"
         assert "prepare" in status["error"].lower() or "download" in status["error"].lower()
         assert loads == []
-        with pytest.raises(RuntimeError, match="[Pp]repare"):
+        with pytest.raises(RuntimeError, match="needs its speech model"):
             worker.begin("unprepared")
 
     def test_failed_decode_clears_the_session_and_next_recording_recovers(self, monkeypatch):

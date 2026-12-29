@@ -1,7 +1,7 @@
 /** Every call to the backend, in one place.
  *
  *  `request` reproduces the error handling the old UI had inline: FastAPI puts
- *  its message in `detail`, and anything else falls back to the status line, so
+ *  its message in `detail`, and anything else becomes a plain sentence, so
  *  a caller can always show `err.message` and get something a person can read.
  */
 
@@ -15,11 +15,15 @@ import type {
 
 export const LOCAL_AI_INSTALL_STARTED = "local-ai-install-started";
 
-async function request<T>(path: string, init?: RequestInit): Promise<T> {
-  const res = await fetch(path, init);
+async function request<T>(path: string, init?: RequestInit, missingIsNull = false): Promise<T> {
+  // WebKit says only "Load failed".
+  const res = await fetch(path, init).catch((reason: unknown) => {
+    throw reason instanceof TypeError ? new Error("Parello didn’t answer. Try again in a moment.") : reason;
+  });
+  if (missingIsNull && res.status === 404) return null as T;
   if (!res.ok) {
-    const body = await res.json().catch(() => ({} as { detail?: string }));
-    throw new Error(body.detail || `${res.status} ${res.statusText}`);
+    const body = await res.json().catch(() => ({} as { detail?: unknown }));
+    throw new Error((typeof body.detail === "string" && body.detail) || `That didn’t work (error ${res.status}). Try again.`);
   }
   return res.status === 204 ? (null as T) : ((await res.json()) as T);
 }
@@ -187,13 +191,5 @@ export const api = {
     request<BriefTemplate>(`/api/brief-templates/${encodeURIComponent(id)}`, asJson({ name, prompt }, "PUT")),
   deleteBriefTemplate: (id: string) =>
     request<{ ok: boolean }>(`/api/brief-templates/${encodeURIComponent(id)}`, { method: "DELETE" }),
-  getBrief: async (id: string): Promise<Brief | null> => {
-    const res = await fetch(`/api/jobs/${id}/brief`);
-    if (res.status === 404) return null;
-    if (!res.ok) {
-      const body = await res.json().catch(() => ({} as { detail?: string }));
-      throw new Error(body.detail || `${res.status} ${res.statusText}`);
-    }
-    return (await res.json()) as Brief;
-  },
+  getBrief: (id: string) => request<Brief | null>(`/api/jobs/${id}/brief`, undefined, true),
 };

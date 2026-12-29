@@ -63,7 +63,7 @@ export function useLocalAiSetup(row: ModelRow | undefined, active: boolean) {
   const progress = downloading ? `Downloading…${percent === null ? "" : ` ${percent}%`}` : installProgress(install);
 
   let status = "Checking…";
-  if (installed) status = "Installed";
+  if (installed) status = "Ready on this Mac";
   else if (installing) status = install!.model === model ? progress : `${install!.model} · ${progress}`;
   else if (install?.state === "failed" || failed) status = install?.message || FAILED;
   else if (check?.ollama === "not_running") {

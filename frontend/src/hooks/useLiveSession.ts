@@ -39,7 +39,6 @@ export interface LiveState {
   startedAt: number;
   /** When the current pause began, or null while recording. */
   pausedAt: number | null;
-  modelTag: string;
   notice: string | null;
   /** Both sides were asked for, but macOS did not let system audio start. */
   microphoneOnly?: boolean;
@@ -50,29 +49,12 @@ export interface LiveState {
 const IDLE: LiveState = {
   active: false, ready: false, stopping: false, transcriptionReady: false, saved: false, finalized: "", draft: "",
   segments: [], segmentRevision: 0, lagSeconds: null,
-  level: 0, levels: {}, frameLevels: {}, sourceLabels: {}, startedAt: 0, pausedAt: null, modelTag: "", notice: null,
+  level: 0, levels: {}, frameLevels: {}, sourceLabels: {}, startedAt: 0, pausedAt: null, notice: null,
 };
 
 /** Recorded seconds; the time spent paused does not count. */
 export const elapsedSeconds = (live: LiveState, now: number) =>
   live.startedAt ? Math.max(0, Math.floor(((live.pausedAt ?? now) - live.startedAt) / 1000)) : 0;
-
-function explainBusyMessage(message: string): string {
-  const owner = message.match(/^Local inference is busy \((live|file|transcribe|dictation|brief|diarize)\)\.?$/i)?.[1]?.toLowerCase();
-  if (owner === "live") {
-    return "Another Parello live recording is using the local model. Stop it in the other Parello window, then try again.";
-  }
-  if (owner === "file" || owner === "transcribe" || owner === "diarize") {
-    return "A local transcription is using the model. Wait for it to finish, then try again.";
-  }
-  if (owner === "dictation") {
-    return "Dictation is using the local model. Finish it, then try again.";
-  }
-  if (owner === "brief") {
-    return "A meeting brief is using the local model. Wait for it to finish, then try again.";
-  }
-  return message;
-}
 
 export interface LiveStartOptions {
   sources: MeetingAudioSource[];
@@ -250,9 +232,9 @@ export function useLiveSession(onJob: (job: Job) => void, onInterrupted?: () => 
         ...current,
         sourceLabels: { ...current.sourceLabels, [source]: `${sourceLabel} (stopped)` },
         ...(!remainingSources.length
-          ? { notice: `${sourceLabel} stopped: ${message}. No selected audio sources remain; stopping recording.` }
+          ? { notice: `${sourceLabel} stopped: ${sentence(message)} The recording ends here; everything until now is saved.` }
           : stopping
-            ? { notice: `${sourceLabel} stopped during shutdown: ${message}. The saved recording will report the gap.` }
+            ? { notice: `${sourceLabel} stopped: ${sentence(message)} Everything until then is saved.` }
             : { sourceStopped: { title: `${sourceLabel} stopped`, text: `${sentence(message)} The recording goes on without it.` } }),
       }));
       flush();
@@ -265,7 +247,7 @@ export function useLiveSession(onJob: (job: Job) => void, onInterrupted?: () => 
       pending[source].push(frame);
       pendingSamples[source] += frame.samples.length;
       if (pendingTotal() + inFlightSamplesTotal() > maxPendingSamples) {
-        setState((current) => ({ ...current, notice: "Audio saving fell behind. Stopping capture; any missing audio will be marked as a gap." }));
+        setState((current) => ({ ...current, notice: "This Mac could not save the audio fast enough, so the recording was stopped. Everything until now is saved." }));
         void requestStop();
         return;
       }
@@ -282,8 +264,8 @@ export function useLiveSession(onJob: (job: Job) => void, onInterrupted?: () => 
           await nativeBridge.stopMeetingCapture();
           nativeCaptureActive.current = false;
         }
-      } catch (error) {
-        setState((current) => ({ ...current, notice: `Native audio capture could not stop cleanly: ${(error as Error).message}. Saved audio is preserved.` }));
+      } catch {
+        setState((current) => ({ ...current, notice: "The recording did not stop properly. Its audio is saved." }));
         nativeCaptureActive.current = false;
         void nativeBridge.cancelMeetingCapture().catch(() => {});
         onInterrupted?.();
@@ -316,8 +298,8 @@ export function useLiveSession(onJob: (job: Job) => void, onInterrupted?: () => 
           const kept = gate.frame(detail.source_id, detail.sequence, detail.timestamp_s, samples, Date.now());
           if (typeof detail.level === "number") setSourceLevel(detail.source_id, gate.paused ? 0 : detail.level, !gate.paused);
           if (kept) enqueue(detail.source_id, kept);
-        } catch (error) {
-          setState((current) => ({ ...current, notice: `Native audio frame was invalid: ${(error as Error).message}` }));
+        } catch {
+          setState((current) => ({ ...current, notice: "Part of the audio could not be read, so the recording was stopped. Everything until now is saved." }));
           void requestStop();
         }
       }
@@ -350,14 +332,14 @@ export function useLiveSession(onJob: (job: Job) => void, onInterrupted?: () => 
       if (!reconnectStartedAt) reconnectStartedAt = Date.now();
       const elapsed = Date.now() - reconnectStartedAt;
       if (elapsed >= maxReconnectMs) {
-        abandonToRecovery("The connection could not be restored. Previously saved audio is available to recover.");
+        abandonToRecovery("The recording was interrupted. What was recorded until then is saved.");
         return;
       }
       const delays = [500, 1_000, 2_000, 4_000, 5_000];
       const delay = Math.min(delays[Math.min(reconnectAttempts, delays.length - 1)], maxReconnectMs - elapsed);
       reconnectAttempts++;
       reconnecting = true;
-      setState((current) => ({ ...current, notice: "Connection lost. Reconnecting to the saved meeting…" }));
+      setState((current) => ({ ...current, notice: "Reconnecting. Your recording continues…" }));
       reconnectTimer.current = window.setTimeout(() => {
         reconnectTimer.current = null;
         if (sessionId.current) connectSocket(sessionId.current);
@@ -396,12 +378,11 @@ export function useLiveSession(onJob: (job: Job) => void, onInterrupted?: () => 
         if (ws.current !== nextSocket) return;
         let msg: LiveMessage;
         try { msg = JSON.parse(ev.data) as LiveMessage; }
-        catch { setState((current) => ({ ...current, notice: "The local transcription service returned an invalid message." })); return; }
+        catch { setState((current) => ({ ...current, notice: "Live text has a problem. Your recording continues." })); return; }
         if (msg.type === "downloading") {
           setState((s) => ({
             ...s,
-            modelTag: (msg.model || "").split("/").pop() || "",
-            notice: `Downloading the live model${msg.size ? ` (${msg.size})` : ""}… this happens once.`,
+            notice: `Downloading the speech model${msg.size ? ` (${msg.size})` : ""}… This happens only once.`,
           }));
         } else if (msg.type === "capture_ready") {
           if (connectTimeout.current !== null) window.clearTimeout(connectTimeout.current);
@@ -441,8 +422,8 @@ export function useLiveSession(onJob: (job: Job) => void, onInterrupted?: () => 
           captureStartedAt ||= Date.now();
           // Read now: `reconnecting` can change before React runs the update.
           const notice = reconnecting ? RECONNECTED
-            : failedSources.size ? "Continuing without previously failed audio sources."
-              : "Saving audio locally; live transcription will catch up when local processing is available…";
+            : failedSources.size ? "Continuing without the audio that stopped."
+              : "Live text is getting ready…";
           setState((s) => ({
             ...s, ready: canCapture, saved: true, startedAt: s.startedAt || Date.now(),
             sourceLabels: Object.fromEntries(selectedSources.map((source) => [
@@ -473,7 +454,7 @@ export function useLiveSession(onJob: (job: Job) => void, onInterrupted?: () => 
               }
               flush();
             }).catch((error: unknown) => {
-              const message = `Could not start meeting audio capture: ${(error as Error).message}. Check the selected microphone and macOS microphone permission, then try again.`;
+              const message = `The recording could not start. ${sentence((error as Error).message)}`;
               teardown();
               setState({ ...IDLE, notice: message });
               onInterrupted?.();
@@ -483,7 +464,6 @@ export function useLiveSession(onJob: (job: Job) => void, onInterrupted?: () => 
           setState((s) => ({
             ...s, transcriptionReady: true,
             notice: reconnecting ? RECONNECTED : null,
-            modelTag: `${msg.backend} · ${(msg.model || "").split("/").pop()}`,
           }));
         } else if (msg.type === "partial") {
           const segments = applyLiveSegmentDelta(
@@ -513,27 +493,26 @@ export function useLiveSession(onJob: (job: Job) => void, onInterrupted?: () => 
           flush();
           finishStop();
         } else if (msg.type === "busy") {
-          const notice = explainBusyMessage(msg.message);
           if (reconnecting && sessionId.current) {
-            setState((current) => ({ ...current, notice: "The saved meeting is still closing on the service. Retrying the connection…" }));
+            setState((current) => ({ ...current, notice: "Reconnecting. Your recording continues…" }));
             nextSocket.onclose = null;
             ws.current = null;
             nextSocket.close();
             scheduleReconnect();
-          } else if (sessionId.current) abandonToRecovery(`${notice} Previously saved audio is available to recover.`);
+          } else if (sessionId.current) abandonToRecovery(`${sentence(msg.message)} What was recorded until then is saved.`);
           else {
             teardown();
-            setState({ ...IDLE, notice });
+            setState({ ...IDLE, notice: msg.message });
           }
         } else if (msg.type === "capture_error") {
-          abandonToRecovery(`${msg.message} Previously saved audio is available to recover.`);
+          abandonToRecovery(`${sentence(msg.message)} What was recorded until then is saved.`);
         } else if (msg.type === "error") {
           if (msg.capture_continues) {
-            setState((s) => ({ ...s, notice: `${msg.message} Audio is being saved locally.` }));
+            setState((s) => ({ ...s, notice: `${sentence(msg.message)} Your recording continues.` }));
           } else if (reconnecting && sessionId.current) {
             abandonToRecovery();
           } else if (ready.current) {
-            setState((s) => ({ ...s, transcriptionReady: false, notice: `${msg.message} Saved audio is preserved.` }));
+            setState((s) => ({ ...s, transcriptionReady: false, notice: `${sentence(msg.message)} What was recorded is saved.` }));
           } else {
             teardown();
             setState({ ...IDLE, notice: msg.message });
@@ -546,7 +525,7 @@ export function useLiveSession(onJob: (job: Job) => void, onInterrupted?: () => 
         }
       };
 
-      nextSocket.onclose = (event: CloseEvent) => {
+      nextSocket.onclose = () => {
         if (ws.current !== nextSocket) return;
         const failedBeforeCaptureReady = !serverCaptureReady;
         ws.current = null;
@@ -561,7 +540,7 @@ export function useLiveSession(onJob: (job: Job) => void, onInterrupted?: () => 
           if (failedBeforeCaptureReady) {
             setState({
               ...IDLE,
-              notice: `Recording could not start because the local connection closed before capture was ready (WebSocket code ${event.code}). Try again; if this keeps happening, restart Parello.`,
+              notice: "The recording could not start. Try again. If it keeps happening, quit Parello and open it again.",
             });
           }
           return;

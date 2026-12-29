@@ -130,7 +130,7 @@ class TransformStore:
                 tmp.unlink(missing_ok=True)
             except OSError:
                 log.warning("Could not remove temporary Transforms file: %s", tmp)
-            raise TransformPersistenceError("Could not save this Transform. Please try again.") from exc
+            raise TransformPersistenceError("Could not save this rewrite. Try again.") from exc
 
     def list(self) -> list[dict[str, str | bool]]:
         with self._lock:
@@ -146,7 +146,7 @@ class TransformStore:
     def select(self, transform_id: str) -> str:
         with self._lock:
             if not any(item["id"] == transform_id for item in self._entries):
-                raise TransformNotFound("No such Transform.")
+                raise TransformNotFound("This rewrite no longer exists.")
             self._save(self._entries, transform_id)
             self._selected_transform_id = transform_id
         return transform_id
@@ -155,7 +155,7 @@ class TransformStore:
         with self._lock:
             entry = next((item for item in self._entries if item["id"] == transform_id), None)
             if entry is None:
-                raise TransformNotFound("No such Transform.")
+                raise TransformNotFound("This rewrite no longer exists.")
             return dict(entry)
 
     def get_selected(self) -> dict[str, str | bool]:
@@ -190,7 +190,7 @@ class TransformStore:
             index = next((i for i, item in enumerate(self._entries)
                           if item["id"] == transform_id), None)
             if index is None:
-                raise TransformNotFound("No such Transform.")
+                raise TransformNotFound("This rewrite no longer exists.")
             entry = {
                 "id": transform_id,
                 "name": name,
@@ -206,12 +206,12 @@ class TransformStore:
     def reset(self, transform_id: str) -> dict[str, str | bool]:
         default = _BUILTIN_BY_ID.get(transform_id)
         if default is None:
-            raise ValueError("Only built-in Transforms can be reset.")
+            raise ValueError("Only built-in rewrites can be reset.")
         with self._lock:
             index = next((i for i, item in enumerate(self._entries)
                           if item["id"] == transform_id), None)
             if index is None:
-                raise TransformNotFound("No such Transform.")
+                raise TransformNotFound("This rewrite no longer exists.")
             next_entries = list(self._entries)
             next_entries[index] = dict(default)
             self._save(next_entries, self._selected_transform_id)
@@ -224,18 +224,18 @@ class TransformStore:
             if entry is None:
                 return False
             if entry["is_builtin"]:
-                raise ValueError("Built-in Transforms cannot be deleted.")
+                raise ValueError("Built-in rewrites cannot be deleted.")
             selected_id = self._selected_transform_id
             if selected_id == transform_id:
                 if replacement_id is None:
-                    raise SelectedTransformError("Select a replacement before deleting the active Transform.")
+                    raise SelectedTransformError("Select a replacement before deleting the active rewrite.")
                 if replacement_id == transform_id:
-                    raise ValueError("A replacement must be a different Transform.")
+                    raise ValueError("A replacement must be a different rewrite.")
                 if not any(item["id"] == replacement_id for item in self._entries):
-                    raise TransformNotFound("The replacement Transform does not exist.")
+                    raise TransformNotFound("The replacement rewrite no longer exists.")
                 selected_id = replacement_id
             elif replacement_id is not None:
-                raise ValueError("A replacement is only needed when deleting the active Transform.")
+                raise ValueError("A replacement is only needed when deleting the active rewrite.")
             next_entries = [item for item in self._entries if item["id"] != transform_id]
             self._save(next_entries, selected_id)
             self._entries = next_entries
@@ -245,13 +245,13 @@ class TransformStore:
     @staticmethod
     def _validate_name(name: str) -> str:
         if not isinstance(name, str) or not name.strip() or len(name.strip()) > MAX_NAME_CHARS:
-            raise ValueError("Transform name must be non-empty and at most 80 characters.")
+            raise ValueError("A rewrite needs a name of at most 80 characters.")
         return name.strip()
 
     @staticmethod
     def _validate_prompt(prompt: str) -> str:
         if not isinstance(prompt, str) or not prompt.strip():
-            raise ValueError("Transform prompt cannot be empty.")
+            raise ValueError("A rewrite needs instructions.")
         if len(prompt) > MAX_TRANSFORM_CHARS:
-            raise ValueError("Transform prompt must be 2,000 characters or fewer.")
+            raise ValueError("The instructions must be 2,000 characters or fewer.")
         return prompt

@@ -14,7 +14,7 @@ router = APIRouter(tags=["desktop-selected-rewrite"])
 MAX_BODY_BYTES = MAX_INPUT_CHARS * 12 + 256
 _INVALID_REQUEST = "Invalid rewrite request."
 _OVERSIZED_REQUEST = "Selected text is too long."
-_UNAVAILABLE = "The local rewrite could not be completed. Check the model and try again."
+_UNAVAILABLE = "The rewrite did not finish. Try again."
 
 
 async def read_rewrite_request(request: Request) -> dict[str, object]:
@@ -75,8 +75,10 @@ async def selected_rewrite_preview(request: Request) -> dict[str, object]:
             transform,
             model,
         )
-    except SelectedRewriteError:
-        raise HTTPException(status_code=503, detail=_UNAVAILABLE) from None
+    except SelectedRewriteError as exc:
+        # Defense in depth: a reason is a fixed sentence and never contains the selection.
+        reason = exc.public_message
+        raise HTTPException(status_code=503, detail=_UNAVAILABLE if selected_text in reason else reason) from None
     except Exception:
         raise HTTPException(status_code=503, detail=_UNAVAILABLE) from None
 

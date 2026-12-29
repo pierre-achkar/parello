@@ -174,7 +174,7 @@ class DictationModelSetup:
         try:
             normalized_id = str(uuid.UUID(request_id))
         except (ValueError, TypeError, AttributeError) as exc:
-            raise StaleModelPreparationRequest("That model preparation request is no longer active.") from exc
+            raise StaleModelPreparationRequest("This download is no longer running.") from exc
 
         with self._lock:
             if (
@@ -182,7 +182,7 @@ class DictationModelSetup:
                 or self._state["phase"] not in _ACTIVE_PHASES
                 or self._worker is None
             ):
-                raise StaleModelPreparationRequest("That model preparation request is no longer active.")
+                raise StaleModelPreparationRequest("This download is no longer running.")
             worker = self._worker
             self._state.update(status="downloading", phase="cancelling", error=None)
             self._phase_started_at = self._clock()
@@ -191,7 +191,7 @@ class DictationModelSetup:
         stopped = self._stop_worker(worker)
         with self._lock:
             if self._state.get("request_id") != normalized_id:
-                raise StaleModelPreparationRequest("That model preparation request is no longer active.")
+                raise StaleModelPreparationRequest("This download is no longer running.")
             if stopped:
                 self._worker = None
                 self._remove_unfinished(worker.spec)
@@ -542,7 +542,7 @@ class DictationModelSetup:
 
     @staticmethod
     def _safe_error(value: object) -> str:
-        message = str(value or "Parello could not prepare this local speech model. Retry.")
+        message = str(value or "The speech model could not be downloaded. Try again.")
         message = message.replace("\x00", "")
         message = re.sub(r"https?://\S+", "the model service", message)
         message = re.sub(

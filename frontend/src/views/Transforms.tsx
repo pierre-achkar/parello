@@ -240,7 +240,7 @@ export function Transforms({
           <div className="list-grow">
             <strong>Apply to every dictation</strong>
             {preferences.cleanup_enabled && cleanup?.model_status === "missing"
-              ? <p className="is-warn">Rewrites need the local AI model. Until it is downloaded, dictation is inserted exactly as recognised.</p>
+              ? <p className="is-warn">Rewrites need the local AI model. Until it is downloaded, dictation is inserted exactly as recognized.</p>
               : <p>{preferences.cleanup_enabled
                 ? "Each dictation is cleaned with the rewrite marked “In use”."
                 : "Rewrites run only when you ask for one."}</p>}
@@ -252,7 +252,7 @@ export function Transforms({
       ) : (
         <p className="list-caption is-error" role="alert">
           {preferencesError || "Dictation settings are unavailable."}{" "}
-          <button className="list-btn is-plain" type="button" onClick={() => void onRetryPreferences()}>Retry settings</button>
+          <button className="list-btn is-plain" type="button" onClick={() => void onRetryPreferences()}>Try again</button>
         </p>
       )}
       {autoError && <p className="list-caption is-error" role="alert">{autoError}</p>}
@@ -369,7 +369,7 @@ export function Transforms({
       {cleanup?.status === "ready" ? (
         <div className="tool-status">
           <svg aria-hidden="true" width="13" height="13" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.9" strokeLinecap="round" strokeLinejoin="round"><rect x="5" y="5" width="14" height="14" rx="2.5" /><path d="M9 2v3M15 2v3M9 19v3M15 19v3M2 9h3M2 15h3M19 9h3M19 15h3" /></svg>
-          <span>Cleanup model <strong>{cleanup.model}</strong></span>
+          <span>Local AI model <strong>{cleanup.model}</strong></span>
           <span className="tool-status__ok"><span className="rw-dot" />Ready</span>
           <span className="grow" />
           <button className="list-btn is-plain" type="button" onClick={onOpenModels}>Change in Settings</button>
@@ -377,12 +377,12 @@ export function Transforms({
       ) : cleanup ? (
         <div className="rw-alert">
           {offline ? (
-            <Alert tone="warn" title="Ollama isn’t running right now" actions={<>
+            <Alert tone="warn" title="Local AI isn’t running right now" actions={<>
               <button className="fb-btn" type="button" onClick={onOpenModels}>Open Models</button>
               <button className="fb-btn is-primary" type="button" onClick={() => void onRetryCapabilities()}>Test again</button>
             </>}>Rewrites pause until it is back.</Alert>
           ) : (
-            <Alert tone="warn" title={cleanup.model_status === "missing" ? "Local AI model not downloaded" : "Cleanup model can’t be used"}
+            <Alert tone="warn" title={cleanup.model_status === "missing" ? "Local AI model not downloaded" : "The local AI model can’t be used"}
                    actions={<button className="fb-btn is-primary" type="button" onClick={onOpenModels}>Open Models</button>}>
               {cleanup.model_status === "missing" ? "The local AI model isn’t downloaded yet, so rewrites can’t run."
                 : `${cleanup.model}. ${cleanup.error || "It isn’t ready."}`}
@@ -392,7 +392,7 @@ export function Transforms({
       ) : capabilitiesError ? (
         <p className="list-caption is-error" role="alert">
           {capabilitiesError}{" "}
-          <button className="list-btn is-plain" type="button" onClick={() => void onRetryCapabilities()}>Retry model status</button>
+          <button className="list-btn is-plain" type="button" onClick={() => void onRetryCapabilities()}>Try again</button>
         </p>
       ) : (
         <p className="list-caption" role="status">Checking models…</p>

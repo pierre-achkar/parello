@@ -12,6 +12,7 @@ from parello.dictation.selected_rewrite import (
     SelectedRewriteError,
     rewrite_selected_text,
 )
+from parello.llm import ollama
 
 MODEL = "local-test:4b"
 SOURCE = "private-selection-sentinel-73c2"
@@ -113,6 +114,18 @@ def test_deadline_is_capped_and_model_exception_is_sanitized(caplog):
     assert client.call["timeout_s"] == cleanup.MAX_TIMEOUT_S
     assert SOURCE not in raised.value.public_message
     assert SOURCE not in caplog.text
+
+
+@pytest.mark.parametrize(("error", "message"), [
+    (cleanup._ModelVerificationError(ollama.MODEL_NOT_DOWNLOADED, missing=True), ollama.MODEL_NOT_DOWNLOADED),
+    (TimeoutError(SOURCE), "The rewrite took too long. Try again, or select less text."),
+    (ConnectionError(SOURCE), "The rewrite did not finish. Try again."),
+], ids=["model-missing", "too-slow", "other"])
+def test_a_failed_request_says_what_to_do(error, message):
+    with pytest.raises(SelectedRewriteError) as raised:
+        rewrite_selected_text(SOURCE, TRANSFORM, model=MODEL, client=FakeRewriteClient(error=error))
+
+    assert raised.value.public_message == message
 
 
 @pytest.mark.parametrize(

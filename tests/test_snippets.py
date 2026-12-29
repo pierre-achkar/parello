@@ -82,7 +82,7 @@ def test_duplicate_detection_uses_nfkc_casefold_and_edge_punctuation(tmp_path):
 def test_rejects_empty_normalized_triggers(tmp_path, trigger):
     store = SnippetStore(tmp_path / "snippets.json")
 
-    with pytest.raises(ValueError, match="trigger"):
+    with pytest.raises(ValueError, match="needs a phrase"):
         store.add(trigger, "body")
 
 

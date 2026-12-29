@@ -100,7 +100,7 @@ class SnippetStore:
             except OSError:
                 log.warning("Could not remove temporary snippets file: %s", tmp)
             raise SnippetPersistenceError(
-                "Could not save snippets. Please try again."
+                "Could not save your inserts. Try again."
             ) from exc
 
     def list(self) -> list[dict[str, str]]:
@@ -121,7 +121,7 @@ class SnippetStore:
         }
         with self._lock:
             if any(normalize_trigger(item["trigger"]) == normalized for item in self._entries):
-                raise ValueError("A snippet with this trigger already exists.")
+                raise ValueError("An insert with this phrase already exists.")
             next_entries = [*self._entries, entry]
             self._save(next_entries)
             self._entries = next_entries
@@ -135,7 +135,7 @@ class SnippetStore:
             index = next((i for i, entry in enumerate(self._entries)
                           if entry["id"] == snippet_id), None)
             if index is None:
-                raise SnippetNotFound("No such snippet.")
+                raise SnippetNotFound("This insert no longer exists.")
             current = self._entries[index]
             duplicate = any(
                 other["id"] != snippet_id
@@ -143,7 +143,7 @@ class SnippetStore:
                 for other in self._entries
             )
             if duplicate:
-                raise ValueError("A snippet with this trigger already exists.")
+                raise ValueError("An insert with this phrase already exists.")
             entry = {
                 "id": snippet_id,
                 "trigger": trigger,
@@ -169,7 +169,7 @@ class SnippetStore:
     @staticmethod
     def _validate_trigger(trigger: str) -> str:
         if not isinstance(trigger, str) or not normalize_trigger(trigger):
-            raise ValueError("A non-empty snippet trigger is required.")
+            raise ValueError("An insert needs a phrase.")
         return trigger
 
     @staticmethod
@@ -177,5 +177,5 @@ class SnippetStore:
         if not isinstance(body, str):
             raise ValueError("Snippet text must be a string.")
         if len(body) > MAX_BODY:
-            raise ValueError("Snippet text must be 16,000 characters or fewer.")
+            raise ValueError("The text must be 16,000 characters or fewer.")
         return body

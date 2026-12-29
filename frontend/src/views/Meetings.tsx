@@ -27,13 +27,14 @@ interface Props {
   onRetryJobs: () => void;
   onRecord: (sources: MeetingAudioSource[]) => void;
   onOpenSettings: () => void;
+  onFinishSetup: () => void;
   onOpenSystemSettings: () => void;
   onSettingsChange?: (settings: Settings) => void;
 }
 
 export function Meetings({
   jobs, jobsLoading, jobsError, capabilities, settings, recording, recordingNotice,
-  live, onStop, onPause, onResume, microphoneDenied, reminder, onDismissReminder, quiet, onKeep, onOpenJob, onRefreshJobs, onRetryJobs, onRecord, onOpenSettings, onOpenSystemSettings,
+  live, onStop, onPause, onResume, microphoneDenied, reminder, onDismissReminder, quiet, onKeep, onOpenJob, onRefreshJobs, onRetryJobs, onRecord, onOpenSettings, onFinishSetup, onOpenSystemSettings,
   onSettingsChange,
 }: Props) {
   return (
@@ -53,6 +54,7 @@ export function Meetings({
           onRecord={onRecord}
           onUploaded={() => { void onRefreshJobs(); }}
           onOpenSettings={onOpenSettings}
+          onFinishSetup={onFinishSetup}
           onOpenSystemSettings={onOpenSystemSettings}
           onSettingsChange={onSettingsChange}
         />

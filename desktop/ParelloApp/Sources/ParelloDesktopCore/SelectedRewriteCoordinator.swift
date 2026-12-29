@@ -89,7 +89,7 @@ public final class SelectedRewriteCoordinator {
 
         guard let endpoint = endpointProvider() else {
             state = .error(
-                message: "Parello is not connected to its local service.",
+                message: "Parello is still starting. Wait a moment, then try again.",
                 accessibilityPermissionNeeded: false
             )
             return
@@ -134,7 +134,7 @@ public final class SelectedRewriteCoordinator {
                 guard !candidate.isEmpty, candidate != selectedText.trimmingCharacters(in: .whitespacesAndNewlines) else {
                     self.clearPendingReview()
                     self.state = .error(
-                        message: "The local model did not return a rewrite. Try again.",
+                        message: SelectedRewriteTransportError.unknownReason,
                         accessibilityPermissionNeeded: false
                     )
                     return
@@ -158,7 +158,9 @@ public final class SelectedRewriteCoordinator {
                 guard self.activeRequestID == requestID else { return }
                 self.clearPendingReview()
                 self.state = .error(
-                    message: "The local rewrite could not be completed. Try again.",
+                    // Any other error may carry technical words or even the selected text.
+                    message: (error as? SelectedRewriteTransportError)?.errorDescription
+                        ?? SelectedRewriteTransportError.unknownReason,
                     accessibilityPermissionNeeded: false
                 )
             }

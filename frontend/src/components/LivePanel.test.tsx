@@ -21,7 +21,7 @@ function liveState(segments: LiveSegment[]): LiveState {
   return {
     active: true, ready: true, stopping: false, transcriptionReady: true, saved: true,
     finalized: "", draft: "", segments, segmentRevision: 0, lagSeconds: 0,
-    level: 0, levels: {}, frameLevels: {}, sourceLabels: {}, startedAt: 1, pausedAt: null, modelTag: "parakeet", notice: null,
+    level: 0, levels: {}, frameLevels: {}, sourceLabels: {}, startedAt: 1, pausedAt: null, notice: null,
   };
 }
 
@@ -71,13 +71,18 @@ it("shows catch-up lag without hiding the live transcript", () => {
   expect(screen.getByText("Still saved.")).toBeTruthy();
 });
 
+it.each(["page", "floating"] as const)("says that live text is getting ready (%s)", (variant) => {
+  render(<LivePanel live={{ ...liveState([]), transcriptionReady: false }} speakerish={false} variant={variant} {...actions} />);
+  expect(screen.getByText("Live text is getting ready…")).toBeTruthy();
+});
+
 it("makes clear that speaker labels are added after live recording", () => {
   const { container } = render(
     <LivePanel live={liveState([segment(0, "Live words.")])} speakerish {...actions} />,
   );
 
   expect(container.querySelector(".lp-notice")?.textContent)
-    .toMatch(/speaker labels are added after recording.*live speaker labels are not available yet/i);
+    .toBe("When you stop, Parello writes the final transcript and adds speaker labels.");
 });
 
 const sentences = (count: number) => Array.from({ length: count }, (_, index) => segment(index, `Sentence ${index}.`));
@@ -154,9 +159,9 @@ it("drives the meter with the louder source", () => {
 it("says on the card when the text is behind or the connection is lost", () => {
   const { rerender } = render(<LivePanel live={{ ...liveState([]), lagSeconds: 4.25 }} speakerish={false} {...actions} variant="page" />);
   expect(screen.getByText("Catching up · 4.3 s behind").getAttribute("role")).toBe("status");
-  rerender(<LivePanel live={{ ...liveState([]), notice: "Connection lost. Reconnecting to the saved meeting…" }}
+  rerender(<LivePanel live={{ ...liveState([]), notice: "Reconnecting. Your recording continues…" }}
     speakerish={false} {...actions} variant="page" />);
-  expect(screen.getByText("Connection lost. Reconnecting to the saved meeting…")).toBeTruthy();
+  expect(screen.getByText("Reconnecting. Your recording continues…")).toBeTruthy();
 });
 
 it("shows a dismissible, non-blocking reminder only when asked", () => {

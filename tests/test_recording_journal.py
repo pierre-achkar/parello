@@ -283,7 +283,7 @@ def test_quota_failure_does_not_ack_or_remove_earlier_audio(tmp_path):
     assert recovered["sources"][0]["committed_sequences"] == [0]
     assert recovered["sources"][0]["gaps"] == [{
         "reason": "storage_limit", "timestamp_s": 1.0,
-        "message": "The local recording limit was reached; saved audio is preserved.",
+        "message": "The recording reached its longest possible length; everything until then is saved.",
     }]
     assert recovered["bytes_committed"] == 8
 

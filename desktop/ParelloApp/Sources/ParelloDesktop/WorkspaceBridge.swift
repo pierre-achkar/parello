@@ -629,8 +629,8 @@ private enum BridgeError: LocalizedError {
         case .invalidRequest: "Parello received an invalid native workspace action."
         case .fileUnavailable: "Parello could not find the transcript file."
         case .outputFolderUnavailable: "Parello could not reach the output folder."
-        case .meetingCaptureUnavailable: "Meeting audio could not reach the Parello workspace."
-        case .meetingCaptureAlreadyRunning: "A meeting recording is already using native audio capture."
+        case .meetingCaptureUnavailable: "The audio did not reach Parello."
+        case .meetingCaptureAlreadyRunning: "A recording is already running."
         }
     }
 }

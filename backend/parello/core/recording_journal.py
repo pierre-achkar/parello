@@ -330,7 +330,7 @@ class RecordingJournal:
         manifest = self._read_manifest(identifier)
         summary = self._summarize(identifier, manifest, verify=True)
         if summary["status"] == "unreadable" or not any(s["committed_chunks"] for s in summary["sources"]):
-            raise JournalError("No recoverable audio chunks are available.")
+            raise JournalError("No audio could be recovered.")
 
         if os.path.lexists(destination):
             info = destination.lstat()
@@ -355,7 +355,7 @@ class RecordingJournal:
         estimated_output_bytes = 2 * (sum(source_ends) + max(source_ends, default=0))
         safety_margin = 8 * 1024 * 1024
         if shutil.disk_usage(destination.parent).free < estimated_output_bytes + safety_margin:
-            raise JournalError("There is not enough free disk space to prepare the recording safely.")
+            raise JournalError("There is not enough free disk space to finish this recording. Free some space, then try again.")
 
         # Both are gone again on return; `JobStore` removes what a killed process leaves of them.
         temp_tracks = destination.with_name(f".{destination.stem}.{uuid.uuid4().hex}.tmp")
@@ -370,7 +370,7 @@ class RecordingJournal:
                 if target.is_file():
                     track_paths.append(target)
             if not track_paths:
-                raise JournalError("No verified audio chunks are available.")
+                raise JournalError("No audio could be recovered.")
             self._mix_wavs(track_paths, temp_mix)
             os.replace(temp_mix, destination)
             published_destination = True
@@ -991,11 +991,11 @@ class JournalSession:
                 source["failed"] = {
                     "reason": "storage_limit",
                     "timestamp_s": stamp,
-                    "message": "The local recording limit was reached; saved audio is preserved.",
+                    "message": "The recording reached its longest possible length; everything until then is saved.",
                 }
                 manifest["updated_at"] = _utc_now()
                 self.journal._write_manifest(self.id, manifest)
-                raise JournalQuotaExceeded("The local recording limit was reached; saved audio is preserved.")
+                raise JournalQuotaExceeded("The recording reached its longest possible length; everything until then is saved.")
 
             pending = {
                 "sequence": sequence,

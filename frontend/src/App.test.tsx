@@ -185,10 +185,10 @@ function openWithoutSpeakers(settings: object = {}) {
 
 it("offers speaker labels on Home until Not now is saved", async () => {
   const user = openWithoutSpeakers();
-  await screen.findByText("Speaker labels are optional.");
+  await screen.findByText("Speaker labels show who said what in a meeting. Optional, 33 MB.");
   answers["/api/settings"] = { ...answers["/api/settings"] as object, speaker_labels_hint: false };
   await user.click(screen.getByRole("button", { name: "Not now" }));
-  await waitFor(() => expect(screen.queryByText("Speaker labels are optional.")).toBeNull());
+  await waitFor(() => expect(screen.queryByText("Speaker labels show who said what in a meeting. Optional, 33 MB.")).toBeNull());
   expect(fetch).toHaveBeenCalledWith("/api/settings?partial=true", expect.objectContaining({ body: JSON.stringify({ speaker_labels_hint: false }) }));
 });
 
@@ -196,14 +196,22 @@ it("never offers speaker labels after Not now", async () => {
   openWithoutSpeakers({ speaker_labels_hint: false });
   await waitFor(() => expect(calls).toContain("/api/models"));
   await act(() => new Promise((resolve) => setTimeout(resolve, 50)));
-  expect(screen.queryByText("Speaker labels are optional.")).toBeNull();
+  expect(screen.queryByText("Speaker labels show who said what in a meeting. Optional, 33 MB.")).toBeNull();
 });
 
 it("keeps the offer and says why when Not now cannot be saved", async () => {
   const user = openWithoutSpeakers();
-  await screen.findByText("Speaker labels are optional.");
+  await screen.findByText("Speaker labels show who said what in a meeting. Optional, 33 MB.");
   delete answers["/api/settings"];
   await user.click(screen.getByRole("button", { name: "Not now" }));
   await waitFor(() => expect(screen.getAllByRole("alert").map((alert) => alert.textContent)).toContain("Not here."));
-  expect(screen.getByText("Speaker labels are optional.")).toBeTruthy();
+  expect(screen.getByText("Speaker labels show who said what in a meeting. Optional, 33 MB.")).toBeTruthy();
+});
+
+it("downloads speaker labels from the Home row itself", async () => {
+  const user = openWithoutSpeakers();
+  answers["/api/models/speakers/download"] = { status: "downloading" };
+  await user.click(await screen.findByRole("button", { name: "Download speaker labels" }));
+  expect(calls).toContain("/api/models/speakers/download");
+  expect(await screen.findByRole("button", { name: "View download" })).toBeTruthy();
 });

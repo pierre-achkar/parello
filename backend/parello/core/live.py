@@ -31,7 +31,7 @@ from typing import Any, Optional
 
 from .inference import close_duplicate_handle
 
-from . import asr, audio
+from . import asr, audio, catalog
 
 log = logging.getLogger(__name__)
 
@@ -294,13 +294,15 @@ def _run_child(spec: dict, audio_q, out_q) -> None:
         import mlx.core as mx
         from parakeet_mlx import from_pretrained
     except Exception as exc:
-        out_q.put(("error", f"parakeet-mlx is not installed: {exc}"))
+        log.warning("parakeet-mlx is not installed: %s", exc, exc_info=True)
+        out_q.put(("error", catalog.SPEECH_UNAVAILABLE))
         return
 
     try:
         model = from_pretrained(str(model_path))
     except Exception as exc:
-        out_q.put(("error", f"Could not load {spec['model']}: {exc}"))
+        log.warning("Could not load %s: %s", spec["model"], exc, exc_info=True)
+        out_q.put(("error", "Live text could not start."))
         return
 
     out_q.put(("ready", {"backend": "parakeet", "model": spec["model"]}))
@@ -366,7 +368,8 @@ def _run_child(spec: dict, audio_q, out_q) -> None:
             tokens = (list(getattr(transcriber, "finalized_tokens", None) or [])
                       + list(getattr(transcriber, "draft_tokens", None) or []))
     except Exception as exc:
-        out_q.put(("error", str(exc) or exc.__class__.__name__))
+        log.warning("Live transcription failed: %s", exc, exc_info=True)
+        out_q.put(("error", "Live text stopped."))
         return
 
     elapsed = time.monotonic() - started
@@ -442,7 +445,8 @@ class LiveSession:
                 kind, payload = self._out_q.get(timeout=CHILD_POLL)
             except queue.Empty:
                 if not self._proc.is_alive():
-                    raise RuntimeError("The live transcription worker exited before starting.")
+                    log.warning("The live transcription worker exited before starting.")
+                    raise RuntimeError("Live text could not start.")
                 continue
             if kind == "ready":
                 return payload
@@ -450,7 +454,8 @@ class LiveSession:
                 self._join()
                 self._dispose_queues(discard=True)
                 raise RuntimeError(payload)
-        raise TimeoutError("Timed out waiting for the live transcription model to load.")
+        log.warning("Timed out waiting for the live transcription model to load.")
+        raise TimeoutError("Live text could not start.")
 
     def feed(self, pcm, *, audio_end_s: float | None = None) -> bool:
         """Queue PCM without blocking; false means draft ASR is behind."""

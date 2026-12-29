@@ -188,7 +188,7 @@ def run_diarization(source: Path, out_dir: Path, opts: DiarizeOptions,
 
     turns = diarization.to_turns(annotation)
     if not turns:
-        raise RuntimeError("No speech detected -- the diarization is empty.")
+        raise RuntimeError("No speech was detected in this recording.")
 
     exclusive_turns = diarization.to_turns(exclusive) if exclusive is not None else []
     # The exclusive track removes overlapped speech, which makes word-to-speaker

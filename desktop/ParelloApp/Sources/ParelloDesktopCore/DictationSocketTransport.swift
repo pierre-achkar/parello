@@ -106,11 +106,13 @@ actor DictationSocketTransport {
         case .data(let value): data = value
         case .string(let value): data = Data(value.utf8)
         @unknown default:
-            throw DictationProtocolError("invalid_event", "The local dictation service sent an unsupported message")
+            NSLog("Parello: The local dictation service sent an unsupported message.")
+            throw DictationProtocolError("invalid_event", "That dictation did not work. Try again.")
         }
         let event = try EventEnvelope.decode(data)
         guard event.sessionID == sessionID else {
-            throw DictationProtocolError("session_mismatch", "The local dictation service returned another session")
+            NSLog("Parello: The local dictation service returned another session.")
+            throw DictationProtocolError("session_mismatch", "That dictation did not work. Try again.")
         }
         try incomingSequence.accept(sessionID: sessionID, sequence: event.sequence)
         return event
@@ -133,7 +135,8 @@ actor DictationSocketTransport {
         ])
         let (_, response) = try await urlSession.data(for: request)
         guard let response = response as? HTTPURLResponse, response.statusCode == 200 else {
-            throw DictationProtocolError("history_ack_failed", "The local service could not record the paste outcome")
+            NSLog("Parello: The local service could not record the paste outcome.")
+            throw DictationProtocolError("history_ack_failed", "That dictation did not work. Try again.")
         }
     }
 

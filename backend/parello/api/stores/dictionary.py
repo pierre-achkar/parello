@@ -85,7 +85,7 @@ class DictionaryStore:
             except OSError:
                 log.warning("Could not remove temporary dictionary file: %s", tmp)
             raise DictionaryPersistenceError(
-                "Could not save dictionary. Please try again."
+                "Could not save your vocabulary. Try again."
             ) from exc
 
     def list(self) -> list[dict[str, Any]]:
@@ -101,7 +101,7 @@ class DictionaryStore:
                  "starred": False}
         with self._lock:
             if any(e["term"].casefold() == term.casefold() for e in self._entries):
-                raise ValueError("A term with this name already exists.")
+                raise ValueError("This term already exists.")
             next_entries = [*self._entries, entry]
             self._save(next_entries)
             self._entries = next_entries
@@ -119,7 +119,7 @@ class DictionaryStore:
             index = next((i for i, entry in enumerate(self._entries)
                           if entry["id"] == entry_id), None)
             if index is None:
-                raise DictionaryEntryNotFound("No such dictionary entry.")
+                raise DictionaryEntryNotFound("This term no longer exists.")
             current = self._entries[index]
             duplicate = any(
                 other["id"] != entry_id and other["term"].casefold() == term.casefold()
@@ -128,7 +128,7 @@ class DictionaryStore:
             # Keep legacy duplicate entries usable for non-name edits. New
             # duplicate names, and renames into an existing name, are refused.
             if duplicate and current["term"].casefold() != term.casefold():
-                raise ValueError("A term with this name already exists.")
+                raise ValueError("This term already exists.")
             entry = {"id": entry_id, "term": term, "expansion": expansion,
                      "starred": starred}
             next_entries = list(self._entries)

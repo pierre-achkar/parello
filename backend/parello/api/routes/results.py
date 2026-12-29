@@ -90,11 +90,11 @@ def _speaker_job(store: Store, job_id: str):
     """A finished job with speaker labels, its directory and current labels."""
     job = job_or_404(store, job_id)
     if job.status != "done" or not job.out_dir:
-        raise HTTPException(409, "This job has no results to rename.")
+        raise HTTPException(409, "This recording has no transcript yet.")
     out_dir = Path(job.out_dir)
     known = relabel.current_speakers(out_dir, job.stem)
     if not known:
-        raise HTTPException(409, "This job has no speaker labels.")
+        raise HTTPException(409, "This recording has no speaker labels.")
     return job, out_dir, known
 
 

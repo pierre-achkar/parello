@@ -18,7 +18,7 @@ from functools import wraps
 from typing import Any, Optional
 
 from .protocol import MAX_SESSION_SAMPLES, SAMPLE_RATE
-from ..core import asr, models
+from ..core import asr, catalog, models
 from ..core.diarization import release_speech_cache
 
 log = logging.getLogger(__name__)
@@ -93,9 +93,10 @@ def select_backend(language: str, available: set[str], preference: str) -> str:
     """Parakeet for auto/mixed and every Parakeet language; anything else is an explicit error."""
     _preference(preference)
     if "parakeet" not in available:
-        raise RuntimeError("Speech recognition needs parakeet-mlx. pip install -e \".[parakeet]\"")
+        log.warning("parakeet-mlx is not available.")
+        raise RuntimeError(catalog.SPEECH_UNAVAILABLE)
     if not (_is_mixed_or_automatic(language) or _routing_language(language) in PARAKEET_LANGUAGES):
-        raise RuntimeError("Parakeet does not support this language. Choose one of its 25 European languages.")
+        raise RuntimeError(f"{catalog.LANGUAGE_UNSUPPORTED} Choose one of its 25 European languages.")
     return "parakeet"
 
 
@@ -222,7 +223,8 @@ class ResidentSTT:
                 chosen = request.get("backend")
                 if chosen:  # an explicit model choice never silently falls back to another engine
                     if chosen not in _available_backends():
-                        raise RuntimeError(f"The {chosen} speech runtime is not installed.")
+                        log.warning("The %s speech runtime is not installed.", chosen)
+                        raise RuntimeError(catalog.SPEECH_UNAVAILABLE)
                     backend = chosen
                 else:
                     backend = select_backend(language_value, _available_backends(), preference)
@@ -242,6 +244,7 @@ class ResidentSTT:
                         "partials": False, "error": str(exc)}
             path = models.resolve_cached_path(model_id, required_files=required)
             if path is None or not _has_complete_weights(path, backend, model_id):
+                log.warning("Speech model %s is missing.", model_id)
                 self._drop_model()
                 self._profile_request = request
                 self._backend, self._model_id = backend, model_id
@@ -249,7 +252,7 @@ class ResidentSTT:
                 return {
                     "status": "missing", "backend": backend, "model": model_id,
                     "partials": False,
-                    "error": f"{model_id} is missing. Prepare it by downloading it in Settings › Models before dictation.",
+                    "error": catalog.SPEECH_MODEL_NEEDED,
                 }
 
             resolved_path = str(path)

@@ -52,7 +52,7 @@ const heading = (name: string) => screen.getByRole("heading", { name });
 it("labels the first step and can leave setup without downloading", async () => {
   vi.spyOn(api, "getModels").mockResolvedValue(overview());
   const { props, user } = setup();
-  expect(heading("Set up offline speech")).toBeTruthy();
+  expect(heading("Finish speech setup")).toBeTruthy();
   expect(screen.queryByRole("img", { name: "Step 1 of 3" })).toBeNull();
   expect(screen.queryByRole("button", { name: "Back" })).toBeNull();
   await user.keyboard("{Escape}");
@@ -65,16 +65,16 @@ it("shows one deduplicated speech model row and downloads it", async () => {
   vi.spyOn(api, "getModels").mockResolvedValue(overview());
   const download = vi.spyOn(api, "downloadModel").mockResolvedValue({ status: "downloading", backend: "parakeet", model: "mlx-community/parakeet-tdt-0.6b-v3", error: null, phase: "connecting", request_id: "r1" });
   const { props, user } = setup();
-  expect(heading("Set up offline speech")).toBeTruthy();
+  expect(heading("Finish speech setup")).toBeTruthy();
   expect(download).not.toHaveBeenCalled();
-  expect(await screen.findByText("Parakeet TDT v3 · 2.5 GB")).toBeTruthy();
+  expect(await screen.findByText("Speech model · 2.5 GB")).toBeTruthy();
   expect(screen.queryByText("Local AI model")).toBeNull();
-  expect(screen.getAllByRole("button", { name: "Download Parakeet · 2.5 GB" }).length).toBe(1);
-  await user.click(screen.getByRole("button", { name: "Download Parakeet · 2.5 GB" }));
+  expect(screen.getAllByRole("button", { name: "Download speech model · 2.5 GB" }).length).toBe(1);
+  await user.click(screen.getByRole("button", { name: "Download speech model · 2.5 GB" }));
   expect(download).toHaveBeenCalledWith("dictation");
   // The screen stays and follows the download; the button is gone, so the heading takes the focus.
   expect(props.onSkip).not.toHaveBeenCalled();
-  expect(document.activeElement).toBe(heading("Set up offline speech"));
+  expect(document.activeElement).toBe(heading("Finish speech setup"));
   expect(screen.getByRole("button", { name: "Continue in background" })).toBeTruthy();
   expect(await screen.findByRole("button", { name: "Cancel download" })).toBeTruthy();
   expect(screen.getByText(KEEP_RUNNING)).toBeTruthy();
@@ -107,7 +107,7 @@ it("keeps the speech download on offer while speaker labels download, and the ot
   const speakerDownload = vi.spyOn(api, "downloadSpeakerPack").mockResolvedValue({ status: "downloading" });
   const { user } = setup();
   await user.click(await screen.findByRole("button", { name: "Download speaker labels" }));
-  await user.click(screen.getByRole("button", { name: "Download Parakeet · 2.5 GB" }));
+  await user.click(screen.getByRole("button", { name: "Download speech model · 2.5 GB" }));
   expect(speechDownload).toHaveBeenCalledWith("dictation");
   expect(speakerDownload).toHaveBeenCalledOnce();
 
@@ -127,11 +127,11 @@ it("ignores retired meeting models in older model responses", async () => {
     live_info: { model: "mlx-community/live-model", label: "Live Model", size_label: "1 GB", size_bytes: 1, runtime_available: true, ready: false, disk_warning: null },
   } }));
   setup();
-  await screen.findByRole("button", { name: "Download Parakeet · 2.5 GB" });
+  await screen.findByRole("button", { name: "Download speech model · 2.5 GB" });
   expect(screen.queryByText(/Live Model/)).toBeNull();
 });
 
-it("shows progress with cancel, then retry after a cancel or failure", async () => {
+it("shows progress with cancel, and a plain Download after the person’s own cancel", async () => {
   const model = "mlx-community/parakeet-tdt-0.6b-v3";
   const busy = { status: "downloading" as const, backend: "parakeet", model, error: null, phase: "downloading" as const, request_id: "r1", downloaded_bytes: 500, total_bytes: 1000 };
   const getModels = vi.spyOn(api, "getModels").mockResolvedValue(overview({ operation: busy }));
@@ -142,8 +142,22 @@ it("shows progress with cancel, then retry after a cancel or failure", async () 
   getModels.mockResolvedValue(overview({ operation: stopped }));
   await user.click(screen.getByRole("button", { name: "Cancel download" }));
   expect(cancel).toHaveBeenCalledWith("r1");
-  expect(await screen.findByRole("button", { name: "Retry download" })).toBeTruthy();
+  expect(await screen.findByRole("button", { name: "Download speech model · 2.5 GB" })).toBeTruthy();
+  expect(screen.queryByRole("button", { name: "Retry download" })).toBeNull();
   expect(screen.getByText("Download cancelled")).toBeTruthy();
+});
+
+it("says in the row why the speech model is not there", async () => {
+  vi.spyOn(api, "getModels").mockRejectedValue(new Error("Parello didn’t answer. Try again in a moment."));
+  setup();
+  expect(await screen.findByText("Could not be checked")).toBeTruthy();
+  expect(screen.getByRole("alert").textContent).toBe("Parello didn’t answer. Try again in a moment.");
+  cleanup();
+  const { options } = overview().roles.find(({ role }) => role === "dictation")!;
+  vi.mocked(api.getModels).mockResolvedValue(overview({}, { dictation: { options: options.map((option) => ({ ...option, runtime_available: false })) } }));
+  setup();
+  expect(await screen.findByText("Not available")).toBeTruthy();
+  expect(screen.getByText("Quit Parello and open it again. If that doesn’t help, reinstall Parello.")).toBeTruthy();
 });
 
 it("reports a failed download and keeps Retry and Continue available", async () => {
@@ -171,7 +185,7 @@ it("rechecks cache readiness before offering a duplicate download when preparati
   setup();
   await act(async () => {});
   expect(getModels).toHaveBeenCalledTimes(2);
-  expect(screen.queryByRole("button", { name: /Download Parakeet/ })).toBeNull();
+  expect(screen.queryByRole("button", { name: /Download speech model/ })).toBeNull();
   finishRead(installedOverview({ operation }));
   expect(await screen.findByText("Ready on this Mac")).toBeTruthy();
 });
@@ -213,7 +227,7 @@ it("offers Local AI with its own button and nothing ticked", async () => {
   expect(await screen.findByRole("button", { name: "Download Local AI" })).toBeTruthy();
   expect(screen.queryByRole("checkbox")).toBeNull();
   expect(screen.getByText(localTitle)).toBeTruthy();
-  expect(screen.getByText("Optional. Polishes transcripts and writes briefs, on this Mac.")).toBeTruthy();
+  expect(screen.getByText("Optional. Writes briefs, polishes transcripts and cleans up dictation.")).toBeTruthy();
   expect(install).not.toHaveBeenCalled();
 });
 
@@ -233,7 +247,7 @@ it.each([["before", overview()], ["after", installedOverview()]])(
     expect(document.activeElement).toBe(rowOf(localTitle));
     expect(await screen.findByText("Downloading… 25%")).toBeTruthy();
     poll.mockResolvedValue(localInstall({ state: "ready", model: check.model }));
-    expect(await screen.findByText("Installed", {}, { timeout: 3000 })).toBeTruthy();
+    expect(await screen.findByText("Ready on this Mac", {}, { timeout: 3000 })).toBeTruthy();
   });
 
 it("downloads only the speech model with the main button", async () => {
@@ -241,13 +255,13 @@ it("downloads only the speech model with the main button", async () => {
   vi.spyOn(api, "downloadModel").mockResolvedValue(connecting());
   const { user } = localSetup();
   await screen.findByRole("button", { name: "Download Local AI" });
-  await user.click(screen.getByRole("button", { name: "Download Parakeet · 2.5 GB" }));
+  await user.click(screen.getByRole("button", { name: "Download speech model · 2.5 GB" }));
   expect(install).not.toHaveBeenCalled();
 });
 
 it("shows an installed Local AI model without a button", async () => {
   localSetup(localCheck({ installed: true }));
-  expect(await screen.findByText("Installed")).toBeTruthy();
+  expect(await screen.findByText("Ready on this Mac")).toBeTruthy();
   expect(screen.queryByRole("button", { name: "Download Local AI" })).toBeNull();
 });
 
@@ -318,7 +332,7 @@ it("applies a new shortcut at once and goes straight to practising with it", asy
 it("replaces practice with an honest reason until the speech model is ready", async () => {
   setupDictation({ mode: "shortcut", capabilities: missing });
   expect(screen.queryByRole("textbox")).toBeNull();
-  expect(screen.getByText("Download Parakeet before practising.")).toBeTruthy();
+  expect(screen.getByText("Download the speech model before practising.")).toBeTruthy();
 });
 
 it("practises locally, keeps the words in the window and finishes", async () => {

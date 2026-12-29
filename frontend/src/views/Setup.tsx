@@ -76,9 +76,9 @@ export function SpeechSetupScreen({ speech, localAi, saving, onSkip, onFinish }:
   // Speaker labels download beside the speech model, so they do not take its button away.
   const canDownload = !speech.ready && !speech.busy && !speech.acting && !speech.statusError && speech.option?.runtime_available;
   const size = speech.option?.size_label;
-  const label = speech.retry ? "Retry download" : `Download Parakeet${size ? ` · ${size}` : ""}`;
+  const label = speech.retry ? "Retry download" : `Download speech model${size ? ` · ${size}` : ""}`;
   const speakerStatus = speakerBusy ? "Downloading speaker labels…"
-    : speaker === "ready" ? "Installed"
+    : speaker === "ready" ? "Ready on this Mac"
       : speaker === "failed" ? "Download failed. You can still transcribe without speaker labels."
         : speaker === "missing" ? "Not downloaded"
           : speech.option || speech.statusError ? "Status unavailable" : "Checking…";
@@ -90,14 +90,14 @@ export function SpeechSetupScreen({ speech, localAi, saving, onSkip, onFinish }:
       <div className="obbody">
         <section className="obin" aria-labelledby="ob-title">
           <div className="obmark"><Logo size={64} /></div>
-          <h1 className="obh" id="ob-title" ref={heading} tabIndex={-1}>Set up offline speech</h1>
-          <p className="obp">Download once to transcribe and dictate offline. No account needed.</p>
+          <h1 className="obh" id="ob-title" ref={heading} tabIndex={-1}>Finish speech setup</h1>
+          <p className="obp">Download once, then Parello works without the internet.</p>
           <div className="list-group ob-group">
-            <StatusRow title={`Parakeet TDT v3${size ? ` · ${size}` : ""}`} help="Offline speech recognition" sub={speech.status}>
+            <StatusRow title={`Speech model${size ? ` · ${size}` : ""}`} help="Needed to write down meetings and type what you dictate." sub={speech.status}>
               {speech.ready && <Allowed label="Ready" />}
               {(speech.statusError || speech.option?.runtime_available === false) && <Button variant="secondary" onClick={speech.reload}>Check again</Button>}
             </StatusRow>
-            <StatusRow title="Speaker labels · 33 MB" help="Optional. Shows who spoke when." sub={speakerStatus}>
+            <StatusRow title="Speaker labels · 33 MB" help="Optional. Shows who said what in a meeting." sub={speakerStatus}>
               {speaker === "ready" && <Allowed label="Ready" />}
               {!speakerBusy && (speaker === "missing" || speaker === "failed") && (
                 <Button variant="secondary" aria-label="Download speaker labels" disabled={saving} onClick={(event) => {
@@ -108,7 +108,7 @@ export function SpeechSetupScreen({ speech, localAi, saving, onSkip, onFinish }:
               )}
             </StatusRow>
             {localAi.model && (
-              <StatusRow title={localAi.title} help="Optional. Polishes transcripts and writes briefs, on this Mac." sub={localAi.status}>
+              <StatusRow title={localAi.title} help="Optional. Writes briefs, polishes transcripts and cleans up dictation." sub={localAi.status}>
                 {localAi.installed && <Allowed label="Ready" />}
                 {localAi.canPick && (
                   <Button variant="secondary" aria-label="Download Local AI" disabled={saving} onClick={(event) => {
@@ -119,11 +119,11 @@ export function SpeechSetupScreen({ speech, localAi, saving, onSkip, onFinish }:
               </StatusRow>
             )}
           </div>
-          {speech.fraction !== null && <progress className="ob-bar" aria-label="Downloading Parakeet" max={1} value={speech.fraction} />}
+          {speech.fraction !== null && <progress className="ob-bar" aria-label="Speech model download" max={1} value={speech.fraction} />}
           {(busy || localAi.installing) && <p className="list-sub">{KEEP_RUNNING}</p>}
           {speech.cancel && <Button variant="ghost" disabled={speech.acting || saving} onClick={speech.cancel}>Cancel download</Button>}
           {!speech.ready && speech.option?.disk_warning && <p className="list-sub">{speech.option.disk_warning}</p>}
-          {!speech.ready && speech.option?.runtime_available === false && <p className="list-sub">Reopen Parello. If the runtime is still missing, reinstall Parello.</p>}
+          {!speech.ready && speech.option?.runtime_available === false && <p className="list-sub">Quit Parello and open it again. If that doesn’t help, reinstall Parello.</p>}
           {speech.error && <p className="onboarding-error" role="alert">{speech.error}</p>}
           <div className="ob-speech-actions">
             {(!speech.ready || busy) && (
@@ -188,7 +188,7 @@ export function DictationSetup({
   }
 
   const practiceBlock = !speechReady
-    ? "Download Parakeet before practising."
+    ? "Download the speech model before practising."
     : micStatus !== "granted" ? "Allow microphone access to practise."
       : !snapshot?.shortcuts.running ? "Set up your shortcut to practise." : "";
   const canPractise = practice.ready && !practiceBlock;

@@ -41,14 +41,14 @@ it("clamps measured progress and derives ETA only from a measured rate", () => {
 it("normalizes legacy downloads and exposes retry after failure", () => {
   expect(projectPreparation({
     status: "downloading", backend: "parakeet", model: "parakeet", error: null,
-  })).toMatchObject({ label: "Preparing model…", busy: true, fraction: null, canCancel: false });
+  })).toMatchObject({ label: "Getting the model ready…", busy: true, fraction: null, canCancel: false });
   expect(projectPreparation(preparation({ status: "failed", phase: "failed", error: "Offline" })))
-    .toMatchObject({ label: "Preparation failed", busy: false, canRetry: true, canCancel: false });
+    .toMatchObject({ label: "Download failed", busy: false, canRetry: true, canCancel: false });
 });
 
 it("keeps verification visible as a distinct step before readiness", () => {
   expect(projectPreparation(preparation({ phase: "checking" })))
-    .toMatchObject({ label: "Verifying model files…", busy: true, canCancel: true });
+    .toMatchObject({ label: "Checking the download…", busy: true, canCancel: true });
 });
 
 it("uses one set of words for a running Local AI install", () => {

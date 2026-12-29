@@ -14,12 +14,12 @@ it("keeps the page and its history while the live card records", () => {
     finalized: "", draft: "", segments: [{ id: "live-1", start: 0, end: 1,
       text: "Saved words.", state: "committed" }], segmentRevision: 1, lagSeconds: 0,
     level: 0, levels: {}, frameLevels: {}, sourceLabels: {}, pausedAt: null, startedAt: Date.now() - 5000,
-    modelTag: "model", notice: null,
+    notice: null,
   };
   const view = render(<Meetings
     jobs={[]} jobsLoading={false} jobsError={null} capabilities={null} settings={null}
     recording onRecord={vi.fn()} live={live} {...actions}
-    onOpenJob={vi.fn()} onRefreshJobs={async () => []} onRetryJobs={vi.fn()} onOpenSettings={vi.fn()} onOpenSystemSettings={vi.fn()}
+    onOpenJob={vi.fn()} onRefreshJobs={async () => []} onRetryJobs={vi.fn()} onOpenSettings={vi.fn()} onFinishSetup={vi.fn()} onOpenSystemSettings={vi.fn()}
   />);
 
   expect(view.container.querySelector(".rec-live")).toBeTruthy();
@@ -35,8 +35,8 @@ it("starts with the two cards, then an empty history", () => {
   render(<Meetings
     jobs={[]} jobsLoading={false} jobsError={null} capabilities={null} settings={null}
     recording={false} onRecord={vi.fn()} live={idle} {...actions}
-    onOpenJob={vi.fn()} onRefreshJobs={async () => []} onRetryJobs={vi.fn()} onOpenSettings={vi.fn()} onOpenSystemSettings={vi.fn()} />);
+    onOpenJob={vi.fn()} onRefreshJobs={async () => []} onRetryJobs={vi.fn()} onOpenSettings={vi.fn()} onFinishSetup={vi.fn()} onOpenSystemSettings={vi.fn()} />);
   expect(screen.getAllByRole("heading").map((h) => h.textContent))
-    .toEqual(["Transcribe", "Live Recording", "Import audio", "History"]);
+    .toEqual(["Transcribe", "Live recording", "Import audio", "History"]);
   expect(screen.getByText("No recordings yet. Start one above or drop in a file.")).toBeTruthy();
 });

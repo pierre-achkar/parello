@@ -1,7 +1,7 @@
 import { useEffect, useRef, useState } from "react";
 
 import { api } from "../api";
-import { formatCaptureGap } from "../format";
+import { dateAndTime, formatCaptureGap } from "../format";
 import type { Job, LiveRecovery } from "../types";
 import { ignoreRepeat } from "./ui/Toast";
 
@@ -22,7 +22,7 @@ export function InterruptedRecordings({ refreshToken, busy = false, onRecovered 
     let current = true;
     void api.listLiveRecoveries()
       .then((rows) => { if (current) setSessions(rows); })
-      .catch((reason) => { if (current) setError(reason instanceof Error ? reason.message : "Recovery list is unavailable."); });
+      .catch((reason) => { if (current) setError(reason instanceof Error ? reason.message : "Parello could not look for interrupted recordings."); });
     return () => { current = false; };
   }, [refreshToken]);
 
@@ -69,8 +69,8 @@ export function InterruptedRecordings({ refreshToken, busy = false, onRecovered 
       return (
         <div className="recovery-confirmation" role="group" aria-label="Confirm discard">
           <span>{session.status === "unreadable"
-            ? "Saved audio cannot be checked. Discarding permanently deletes this local recording."
-            : "This will permanently delete this recording and its saved audio."}</span>
+            ? "Discarding deletes this recording and its audio for good."
+            : "This deletes the recording and its audio for good."}</span>
           <button type="button" autoFocus onKeyDown={ignoreRepeat} disabled={loadingID !== null} onClick={() => void discard(session)}>
             {loadingID === session.id ? "Discarding…" : "Confirm discard"}
           </button>
@@ -95,21 +95,22 @@ export function InterruptedRecordings({ refreshToken, busy = false, onRecovered 
   }
 
   if (!sessions.length) {
-    return error ? <p className="recovery-error" role="alert">Interrupted recordings could not be checked: {error}</p> : null;
+    return error ? <p className="recovery-error" role="alert">{error}</p> : null;
   }
 
+  const unreadable = sessions.every((session) => session.status === "unreadable");
   return (
     <section className="recovery-notice" role="status" aria-label="Interrupted recordings">
       <div className="recovery-copy">
-        <strong>{sessions.some((session) => session.status !== "unreadable")
-          ? "Interrupted recording saved" : "Recording needs attention"}</strong>
-        <span>Saved recordings stay on this Mac. Recover one to continue transcription.</span>
+        <strong>{unreadable ? "A recording needs attention"
+          : sessions.length > 1 ? "Some recordings were interrupted" : "A recording was interrupted"}</strong>
+        {!unreadable && <span>Everything recorded until then is saved on this Mac.</span>}
       </div>
       {sessions.map((session) => {
         if (session.status === "unreadable") {
           return (
             <div className="recovery-row" key={session.id}>
-              <span role="alert">A saved recording could not be checked. Its audio has been left in place. {session.error || "Check the local recording folder before retrying."}</span>
+              <span role="alert">This recording could not be read. Its audio is still on this Mac.</span>
               {discardAction(session, true)}
             </div>
           );
@@ -120,12 +121,12 @@ export function InterruptedRecordings({ refreshToken, busy = false, onRecovered 
         return (
           <div className="recovery-row" key={session.id}>
             <span>
-              {session.created_at ? `${new Date(session.created_at).toLocaleString()} · ` : ""}{chunks} saved audio chunks
-              {gapCount ? ` · ${gapCount} reported gap${gapCount === 1 ? "" : "s"}` : ""}
+              {[session.created_at && dateAndTime(Date.parse(session.created_at)),
+                !chunks ? "nothing was recorded" : gapCount > 0 && "part of the audio may be missing"].filter(Boolean).join(" · ")}
             </span>
             {gapCount > 0 && (
               <details>
-                <summary>View gap locations</summary>
+                <summary>Show what is missing</summary>
                 <ul>
                   {session.gaps.map((gap, index) => (
                     <li key={`${gap.source_id || "source"}-${index}`}>

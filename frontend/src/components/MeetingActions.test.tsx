@@ -18,7 +18,7 @@ const caps = {
 const settings = { mode: "both", language: "en", live_language: "auto" } as unknown as Settings;
 
 const props = {
-  caps, settings, recording: false, onRecord: vi.fn(), onUploaded: vi.fn(), onOpenSettings: vi.fn(),
+  caps, settings, recording: false, onRecord: vi.fn(), onUploaded: vi.fn(), onOpenSettings: vi.fn(), onFinishSetup: vi.fn(),
   onOpenSystemSettings: vi.fn(), onSettingsChange: vi.fn(),
 };
 const select = (name: string) => screen.getByRole("combobox", { name }) as HTMLSelectElement;
@@ -110,11 +110,40 @@ it("shows only the running recording, then both cards again", () => {
   expect(screen.getByRole("heading", { name: "Import audio" })).toBeTruthy();
 });
 
-it("points to Settings when a model is not ready", async () => {
-  render(<MeetingActions {...props} caps={{ ...caps, asr_cached: false }} />);
-  expect(screen.getByRole("alert").textContent).toContain("The final transcript model is not ready on this Mac.");
-  await userEvent.setup().click(screen.getByRole("button", { name: "Open Settings" }));
+it("offers one button to finish speech setup when the speech model is missing", async () => {
+  render(<MeetingActions {...props} caps={{ ...caps, asr_cached: false, live: { ...caps.live, cached: false } }} />);
+  expect(screen.getAllByRole("status")).toHaveLength(1);
+  expect(screen.getByRole("status").textContent).toContain("Parello needs its speech model first");
+  expect(screen.getByRole("status").textContent).toContain("Without it Parello can’t write down your meetings.");
+  await userEvent.setup().click(screen.getByRole("button", { name: "Finish speech setup" }));
+  expect(props.onFinishSetup).toHaveBeenCalledOnce();
+});
+
+it("sends a blocked transcription to Models", async () => {
+  render(<MeetingActions {...props} caps={{ ...caps, asr_backend: null }} />);
+  await userEvent.setup().click(screen.getByRole("button", { name: "Open Models" }));
   expect(props.onOpenSettings).toHaveBeenCalledOnce();
+});
+
+it("says which file could not be added, and where to get speaker labels", async () => {
+  vi.mocked(api.upload).mockRejectedValueOnce(new Error("The disk is full."));
+  render(<MeetingActions {...props} />);
+  pick("a.wav");
+  expect((await screen.findByRole("alert")).textContent).toBe("a.wav could not be added: The disk is full.");
+  cleanup();
+  vi.mocked(api.upload).mockResolvedValue({ id: "a" } as Job);
+  render(<MeetingActions {...props} caps={{ ...caps, diarization_available: false }} />);
+  pick("a.wav");
+  expect(await screen.findByText("File added to Transcribe, without speaker labels. You can download them in Settings › Models.")).toBeTruthy();
+});
+
+it("explains system audio, and why live recording is not there", () => {
+  const { rerender } = render(<MeetingActions {...props} settings={{ ...settings, meeting_sources: ["system"] }} />);
+  expect(screen.getByText("System audio is everything your Mac plays, such as the other side of a call. macOS may ask you to allow it.")).toBeTruthy();
+  rerender(<MeetingActions {...props} caps={null} />);
+  expect(screen.getByText("Getting ready…")).toBeTruthy();
+  rerender(<MeetingActions {...props} caps={{ ...caps, live: { ...caps.live, available: false } }} />);
+  expect(screen.getByText("Speech recognition isn’t available in this installation. Reinstall Parello.")).toBeTruthy();
 });
 
 it("takes the upload message away once every added file is finished", async () => {

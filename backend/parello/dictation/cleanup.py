@@ -74,6 +74,10 @@ class CleanupResult:
     cancelled: bool = False
 
 
+_UNFINISHED = "Local cleanup did not finish; original text kept."
+_UNCHECKED = "Parello could not check this model. Choose another one in Settings › Models."
+
+
 class _ModelVerificationError(Exception):
     def __init__(self, warning: str, missing: bool = False):
         super().__init__(warning)
@@ -275,7 +279,8 @@ class LocalOllamaClient:
         tags = self._request("api/tags", None, deadline)
         records = tags.get("models") if isinstance(tags, dict) else None
         if not isinstance(records, list):
-            raise _ModelVerificationError("Ollama did not provide verifiable local model metadata.")
+            log.warning("Ollama did not provide verifiable local model metadata.")
+            raise _ModelVerificationError(_UNCHECKED)
         record = next((
             item for item in records
             if isinstance(item, dict) and self.model in {item.get("name"), item.get("model")}
@@ -283,18 +288,21 @@ class LocalOllamaClient:
         if record is None:
             raise _ModelVerificationError(ollama.MODEL_NOT_DOWNLOADED, missing=True)
         if _has_remote_metadata(record):
-            raise _ModelVerificationError("Remote Ollama models are not available for dictation cleanup.")
+            raise _ModelVerificationError("Cloud models are not available for dictation cleanup.")
         size, digest = record.get("size"), record.get("digest")
         if (isinstance(size, bool) or not isinstance(size, int) or size <= 0
                 or not isinstance(digest, str) or not _OLLAMA_DIGEST.fullmatch(digest)):
-            raise _ModelVerificationError("Ollama could not verify local model weights.")
+            log.warning("Ollama could not verify local model weights.")
+            raise _ModelVerificationError(_UNCHECKED)
 
         show = self._request("api/show", {"model": self.model}, deadline)
         if not isinstance(show, dict) or _has_remote_metadata(show):
-            raise _ModelVerificationError("Ollama could not verify the selected local model.")
+            log.warning("Ollama could not verify the selected local model.")
+            raise _ModelVerificationError(_UNCHECKED)
         with self._identity_lock:
             if self._pinned_digest is not None and self._pinned_digest != digest:
-                raise _ModelVerificationError("The installed cleanup model changed during this session.")
+                log.warning("The installed cleanup model changed during this session.")
+                raise _ModelVerificationError("The local AI model was updated. Quit Parello and open it again.")
             self._pinned_digest = digest
         return show, _context_length(show), size
 
@@ -330,7 +338,7 @@ class LocalOllamaClient:
                 "model": self.model,
                 "size_bytes": None,
                 "context_length": None,
-                "error": "Ollama is not reachable locally.",
+                "error": "Local AI isn’t running right now.",
                 "runtime": "unreachable",
                 "model_status": "unknown",
             }
@@ -348,7 +356,7 @@ class LocalOllamaClient:
         deadline = time.monotonic() + timeout_s
         show, context_limit, _size_bytes = self._verify_local_model(deadline)
         if context_limit is not None and num_ctx > context_limit:
-            raise _ModelVerificationError("The local model context is too small for this cleanup request.")
+            raise _ModelVerificationError("This text is too long for the local AI model. Choose another one in Settings › Models.")
 
         payload: dict[str, Any] = {
             "model": self.model,
@@ -374,7 +382,8 @@ class LocalOllamaClient:
         body = self._request("api/chat", payload, deadline)
         if (not isinstance(body, dict) or body.get("model") != self.model
                 or _has_remote_metadata(body)):
-            raise _ModelVerificationError("Ollama returned a response from a different model.")
+            log.warning("Ollama returned a response from a different model.")
+            raise _ModelVerificationError(_UNFINISHED)
         return body
 
 
@@ -449,7 +458,7 @@ def cleanup_text(
     if len(raw_text) > MAX_INPUT_CHARS:
         return _failed_result(raw_text, model, "Transcript is too long for local cleanup; original text kept.", 0)
     if prompt is not None and (not isinstance(prompt, str) or len(prompt) > MAX_TRANSFORM_CHARS):
-        return _failed_result(raw_text, model, "Transform prompt is too long for local cleanup; original text kept.", 0)
+        return _failed_result(raw_text, model, "The rewrite’s instructions are too long; original text kept.", 0)
     if not math.isfinite(timeout_s) or timeout_s <= 0:
         return _failed_result(raw_text, model, "Local cleanup timed out; original text kept.", 0)
     timeout_s = min(float(timeout_s), MAX_TIMEOUT_S)
@@ -478,7 +487,7 @@ def cleanup_text(
     )
     if required_context > MAX_CONTEXT_TOKENS:
         return _failed_result(
-            raw_text, model, "Transcript exceeds the safe local context budget; original text kept.",
+            raw_text, model, "Transcript is too long for local cleanup; original text kept.",
             round((time.monotonic() - started) * 1000),
         )
     # Ollama reloads the model whenever num_ctx changes (~3 s), so round up to a
@@ -497,19 +506,21 @@ def cleanup_text(
         if _is_cancelled(cancelled):
             return _cancelled_result(model)
         if not isinstance(response, dict) or response.get("model") != model:
+            log.warning("Ollama returned an unverified response.")
             return _failed_result(
-                raw_text, model, "Ollama returned an unverified response; original text kept.",
+                raw_text, model, _UNFINISHED,
                 round((time.monotonic() - started) * 1000),
             )
         if response.get("done") is not True:
             return _failed_result(
-                raw_text, model, "Local cleanup did not finish; original text kept.",
+                raw_text, model, _UNFINISHED,
                 round((time.monotonic() - started) * 1000),
             )
         message = response.get("message")
         if not isinstance(message, dict) or message.get("tool_calls"):
+            log.warning("Ollama returned an invalid cleanup response.")
             return _failed_result(
-                raw_text, model, "Ollama returned an invalid cleanup response; original text kept.",
+                raw_text, model, _UNFINISHED,
                 round((time.monotonic() - started) * 1000),
             )
         if response.get("done_reason") in {"length", "max_tokens"}:

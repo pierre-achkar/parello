@@ -174,7 +174,7 @@ def test_staying_busy_mid_run_stops_and_keeps_previous_polish(client, finished, 
     monkeypatch.setattr("parello.api.routes.polish.BUSY_WAIT_S", 0.0)
     _scripted_leases(client, monkeypatch, [True, False])
     response = client.post(f"/api/jobs/{finished.id}/polish")
-    assert response.status_code == 409 and "original is unchanged" in response.json()["detail"]
+    assert response.status_code == 409 and response.json()["detail"].endswith("Try again when it is finished. The transcript is unchanged.")
     assert _polished_path(finished).read_bytes() == before
     assert finished.polish_generating is False
 

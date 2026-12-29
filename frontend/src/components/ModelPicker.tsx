@@ -2,6 +2,7 @@ import { useCallback, useEffect, useRef, useState } from "react";
 
 import { api } from "../api";
 import type { CleanupMode, DictationPreferences } from "../dictation/types";
+import { SPEECH_UNAVAILABLE } from "../format";
 import { useLocalAiDownload } from "../hooks/useLocalAiDownload";
 import { useRecheck } from "../hooks/useRecheck";
 import { isPreparationBusy, KEEP_RUNNING, projectPreparation } from "../models/preparationState";
@@ -23,7 +24,7 @@ export interface ModelPickerProps {
 
 const ADD = "__add__";
 const CLEANUP_HINTS: Record<CleanupMode, string> = {
-  off: "Dictation is inserted exactly as recognised.",
+  off: "Dictation is inserted exactly as recognized.",
   minimal: "Fixes punctuation and keeps every word. The cleaned copy goes to History.",
   polished: "Fixes grammar before inserting. If a number, negation, name or du/Sie changes, your own words are inserted.",
 };
@@ -140,7 +141,7 @@ export function ModelPicker({ onRetryCapabilities, onPreferencesChanged, onSpeec
     try {
       const result = await api.testLocalModel();
       const took = `answered in ${(result.elapsed_ms / 1000).toFixed(1)} s`;
-      setTestResult(result.ok ? `Ready in Ollama · ${took}` : result.message);
+      setTestResult(result.ok ? `Ready on this Mac · ${took}` : result.message);
       if (result.ok) toast(`${localName} ${took}`);
     } catch (reason) {
       setTestResult(message(reason, "The test could not run."));
@@ -158,7 +159,7 @@ export function ModelPicker({ onRetryCapabilities, onPreferencesChanged, onSpeec
 
   if (!overview || !op) {
     return statusError
-      ? <p className="list-caption is-error" role="alert">{statusError} <button type="button" className="list-btn is-plain" onClick={() => void load()}>Retry model status</button></p>
+      ? <p className="list-caption is-error" role="alert">{statusError} <button type="button" className="list-btn is-plain" onClick={() => void load()}>Try again</button></p>
       : <p className="list-caption" role="status">Checking models…</p>;
   }
 
@@ -184,10 +185,10 @@ export function ModelPicker({ onRetryCapabilities, onPreferencesChanged, onSpeec
         <div className="list-row" style={{ flexWrap: "wrap" }}>
           <div className="list-grow">
             <div className="list-title">Speech model · {speech?.label ?? "Parakeet TDT v3"}</div>
-            <div className="list-sub">One download for dictation, live drafts, and final transcripts.</div>
+            <div className="list-sub">Needed to write down meetings and type what you dictate.</div>
             {!active && (
               <div className="list-sub" role="status">
-                {!speech?.runtime_available ? "Speech runtime not installed"
+                {!speech?.runtime_available ? SPEECH_UNAVAILABLE
                   : speech.ready ? `Ready on this Mac · ${speech.size_label}` : `Not downloaded · ${speech.size_label}`}
               </div>
             )}
@@ -204,7 +205,7 @@ export function ModelPicker({ onRetryCapabilities, onPreferencesChanged, onSpeec
               setOverview((current) => current && { ...current, operation });
               if (!isPreparationBusy(operation)) await load();
             }, "The download could not start.")}>
-              {failed || op.phase === "cancelled" ? "Retry download" : "Download"}
+              {failed ? "Retry download" : "Download"}
             </button>
           )}
           {active && (
@@ -223,9 +224,9 @@ export function ModelPicker({ onRetryCapabilities, onPreferencesChanged, onSpeec
         {speakers && <div className="list-row" tabIndex={-1}>
           <div className="list-grow">
             <div className="list-title">Speaker labels · pyannote Community-1</div>
-            <div className="list-sub">Tells voices apart in recorded meetings.</div>
+            <div className="list-sub">Shows who said what in a meeting.</div>
             <div className="list-sub" role="status">{{
-              ready: "Installed",
+              ready: "Ready on this Mac",
               downloading: "Downloading…",
               missing: "Not downloaded · 33 MB",
               failed: "Download failed. Press Download to try again.",
@@ -244,10 +245,10 @@ export function ModelPicker({ onRetryCapabilities, onPreferencesChanged, onSpeec
           {/* The controls go on their own line, so a long model name has room. */}
           <div className="list-grow" style={{ flexBasis: "100%" }}>
             <label className="list-title" htmlFor="model-local_ai">Local AI model{offline && ` · ${localName}`}</label>
-            <div className="list-sub">Used for text polishing, Rewrites and briefs. Runs in Ollama on this Mac.</div>
+            <div className="list-sub">Writes briefs, polishes transcripts and cleans up dictation. Runs on this Mac with Ollama.</div>
             <div className="list-sub" role="status">{download.busy ? `${download.other ? `${download.other} · ` : ""}${download.progress}`
-              : local.ready ? testResult || "Ready in Ollama"
-              : offline ? "Ollama isn’t running right now."
+              : local.ready ? testResult || "Ready on this Mac"
+              : offline ? "Local AI isn’t running right now."
               : missing ? `Not downloaded${localSize ? ` · ${localSize}` : ""}`
               : local.status_error || "Parello couldn’t check this model."}</div>
             {/* Only while bytes arrive: quitting while it cancels or loads loses nothing. */}
@@ -279,7 +280,7 @@ export function ModelPicker({ onRetryCapabilities, onPreferencesChanged, onSpeec
                 onClick={() => void lookAgain()}>{testing ? "Testing…" : "Test again"}</button>
             : missing
             ? <button type="button" className="list-btn" disabled={saving || tooLarge} title={tooLarge ? VERDICT.too_large : undefined} onClick={() => void download.start()}>{download.again ? "Retry download" : "Download"}</button>
-            : <button type="button" className="list-btn is-plain" onClick={() => void load()}>Check Again</button>}
+            : <button type="button" className="list-btn is-plain" onClick={() => void load()}>Check again</button>}
           {note && <div className={`list-sub${warnNote ? " is-warn" : ""}`} style={{ flexBasis: "100%" }}>{note}</div>}
           {download.error && <p className="list-caption is-error" role="alert">{download.error}</p>}
         </div>}
@@ -288,7 +289,7 @@ export function ModelPicker({ onRetryCapabilities, onPreferencesChanged, onSpeec
             <label className="list-title" htmlFor="cleanup-mode">Dictation cleanup</label>
             <div className="list-sub">{CLEANUP_HINTS[mode]}</div>
             {mode !== "off" && missing && (
-              <div className="list-sub is-warn" role="status">Cleanup needs the local AI model. Until it is downloaded, dictation is inserted exactly as recognised.</div>
+              <div className="list-sub is-warn" role="status">Cleanup needs the local AI model. Until it is downloaded, dictation is inserted exactly as recognized.</div>
             )}
           </div>
           <select id="cleanup-mode" disabled={saving} value={mode} onChange={(event) => {

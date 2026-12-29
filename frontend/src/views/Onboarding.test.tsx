@@ -44,7 +44,7 @@ it("offers Retry and Set up later when the download fails, so nobody is stuck", 
   step(2);
   const { user } = setup({ speech: speech({ retry: true, error: "The network connection was lost." }) });
   expect(screen.getByRole("alert").textContent).toContain("The network connection was lost.");
-  expect(button("Retry").disabled).toBe(false);
+  expect(button("Retry download").disabled).toBe(false);
   await user.click(button("Set up later"));
   expect(screen.getByRole("heading", { name: "Let me hear you" })).toBeTruthy();
 });
@@ -414,4 +414,23 @@ it("does not fly with reduced motion", () => {
   update({ onLeft, leaving: true });
   expect(onLeft).toHaveBeenCalledOnce();
   expect(document.querySelector(".on-travel")).toBeNull();
+});
+
+it("says in plain words when speech recognition cannot run here", async () => {
+  step(2);
+  setup({ speech: speech({ option: { size_label: "2.5 GB", runtime_available: false } }) });
+  expect(screen.getByRole("alert").textContent).toContain("Speech recognition isn’t available");
+  expect(screen.getByRole("alert").textContent).toContain("Quit Parello and open it again. If that doesn't help, reinstall Parello.");
+  cleanup();
+  step(1);
+  setup();
+  expect(screen.getByText("Setup takes a few minutes.")).toBeTruthy();
+});
+
+it("says Almost ready until the speech model is there", () => {
+  step(6);
+  const { update } = setup({ speech: speech(), name: "Mia" });
+  expect(heading("Almost ready, Mia!")).toBeTruthy();
+  update({ speech: speech(), name: "" });
+  expect(heading("Almost ready!")).toBeTruthy();
 });

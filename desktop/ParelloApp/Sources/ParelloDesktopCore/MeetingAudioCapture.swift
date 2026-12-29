@@ -112,9 +112,9 @@ public enum MeetingAudioCaptureError: Error, LocalizedError, Sendable {
         case .microphonePermission:
             "Microphone access is needed for this recording. Allow it in Privacy & Security, then try again."
         case .systemAudioUnavailable:
-            "System audio capture is unavailable. Allow it in Privacy & Security › Screen & System Audio Recording, then try again."
+            "Parello isn’t allowed to record system audio. Allow it in System Settings › Privacy & Security › Screen & System Audio Recording, then try again."
         case let .conversion(message):
-            "Meeting audio could not be converted: \(message)"
+            "The audio could not be read. (\(message))"
         }
     }
 }
@@ -367,7 +367,7 @@ public final class MeetingAudioCapture {
         let failureTime = max(0, (sleepStartedUptime ?? ProcessInfo.processInfo.systemUptime) - captureStartedUptime)
         for source in selectedSources {
             await onFailure(source,
-                            "Capture stopped when the Mac woke from sleep. Stop this recording and start a new one to continue.",
+                            "Your Mac went to sleep.",
                             failureTime)
         }
     }
@@ -516,7 +516,7 @@ final class SystemAudioCapture: NSObject, SCStreamOutput, SCStreamDelegate, @unc
             self.stream = nil
             Task {
                 try? await activeStream?.stopCapture()
-                await self.onFailure("System audio could not be saved: \(message)")
+                await self.onFailure(AudioCaptureError.audioFrameSendFailed(message).localizedDescription)
             }
         }
     }
@@ -541,7 +541,8 @@ final class SystemAudioCapture: NSObject, SCStreamOutput, SCStreamDelegate, @unc
     }
 
     func stream(_ stream: SCStream, didStopWithError error: Error) {
-        let message = "System audio capture stopped: \(error.localizedDescription)"
+        let message = error.localizedDescription
+        NSLog("Parello: system audio capture stopped: %@", message)
         stoppedByUser = (error as? SCStreamError)?.code == .userStopped
         queue.async { self.enqueueFailure(message) }
     }
@@ -619,7 +620,7 @@ final class SystemAudioCapture: NSObject, SCStreamOutput, SCStreamDelegate, @unc
     private func emit(_ samples: [Float], timestampSeconds: Double? = nil) {
         guard !failureReported, !samples.isEmpty else { return }
         guard outstandingDeliveries < 4 else {
-            enqueueFailure("System audio could not keep up with local saving; the source was stopped.")
+            enqueueFailure("This Mac could not save it fast enough.")
             let activeStream = stream
             Task { try? await activeStream?.stopCapture() }
             return

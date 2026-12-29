@@ -42,7 +42,7 @@ def _lease(ctx, wait_s: float):
             return ctx.inference.try_acquire("polish")
         except BusyError as exc:
             if time.monotonic() >= deadline:
-                raise HTTPException(409, f"{exc}. Polishing stopped; the original is unchanged.") from exc
+                raise HTTPException(409, f"{exc} The transcript is unchanged.") from exc
             time.sleep(0.5)
 
 
@@ -71,7 +71,7 @@ def polished_transcript(job) -> dict:
 def create_polish(ctx: Ctx, store: Store, job_id: str) -> dict:
     job = job_or_404(store, job_id)
     if job.status != "done" or not job.out_dir:
-        raise HTTPException(409, "This job has no finished transcript to polish.")
+        raise HTTPException(409, "This recording has no finished transcript yet.")
     if job.no_speech:
         raise HTTPException(409, "No speech was detected in this recording, so there is nothing to polish.")
     with store.output_changes:
@@ -79,7 +79,7 @@ def create_polish(ctx: Ctx, store: Store, job_id: str) -> dict:
             raise HTTPException(409, "This transcript is already being polished.")
         script = read_transcript(Path(job.out_dir), job.stem, include_speakers=not job.speaker_labels_failed)
         if script["kind"] not in ("diarized", "plain") or not script["lines"]:
-            raise HTTPException(409, "This job has no final transcript to polish.")
+            raise HTTPException(409, "This recording has no finished transcript yet.")
         job.polish_generating = True
     try:
         model = ctx.dictation_prefs.get()["local_model"]

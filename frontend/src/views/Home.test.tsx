@@ -193,7 +193,7 @@ it("puts the offer away with Not now, only where it can be", async () => {
   vi.mocked(api.getDictationPreferences).mockReturnValue(new Promise(() => {}));
   vi.mocked(api.listDictationHistory).mockReturnValue(new Promise(() => {}));
   vi.mocked(api.insights).mockReturnValue(new Promise(() => {}));
-  const props = { jobs: [], jobsLoading: false, jobsError: null, setupStatus: "Speaker labels are optional.",
+  const props = { jobs: [], jobsLoading: false, jobsError: null, setupStatus: "Speaker labels show who said what in a meeting. Optional, 33 MB.",
     onFinishSetup: vi.fn(), onOpenJob: vi.fn(), onOpenDictation: vi.fn(), onRetryJobs: vi.fn() };
   const view = render(<Home {...props} />);
   expect(screen.queryByRole("button", { name: "Not now" })).toBeNull();

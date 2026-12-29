@@ -28,7 +28,7 @@ it("offers one download covering all three speech roles and keeps Local AI separ
   const cancel = vi.spyOn(api, "cancelModelPreparation").mockResolvedValue(data.operation);
   const user = userEvent.setup();
   renderPicker();
-  expect(await screen.findByText(/One download for dictation, live drafts, and final transcripts/)).toBeTruthy();
+  expect(await screen.findByText("Needed to write down meetings and type what you dictate.")).toBeTruthy();
   expect(screen.getByText("Not downloaded · 2.5 GB")).toBeTruthy();
   expect(screen.queryByRole("combobox", { name: /speech/i })).toBeNull();
   expect(screen.getByRole("combobox", { name: "Local AI model" })).toBeTruthy();
@@ -36,7 +36,7 @@ it("offers one download covering all three speech roles and keeps Local AI separ
   expect(download).toHaveBeenCalledWith("dictation");
   await user.click(await screen.findByRole("button", { name: "Cancel download" }));
   expect(cancel).toHaveBeenCalledWith("shared-download");
-  expect(await screen.findByRole("button", { name: "Retry download" })).toBeTruthy();
+  expect(await screen.findByRole("button", { name: "Download" })).toBeTruthy();
 });
 
 it("reports missing runtime without offering a different speech model", async () => {
@@ -44,7 +44,7 @@ it("reports missing runtime without offering a different speech model", async ()
   data.roles[0].options[0].runtime_available = false;
   vi.spyOn(api, "getModels").mockResolvedValue(data);
   renderPicker();
-  expect(await screen.findByText("Speech runtime not installed")).toBeTruthy();
+  expect(await screen.findByText("Speech recognition isn’t available in this installation. Reinstall Parello.")).toBeTruthy();
   expect(screen.queryByRole("button", { name: "Download" })).toBeNull();
 });
 
@@ -52,11 +52,11 @@ it("lists the speaker model with its install state", async () => {
   vi.spyOn(api, "getModels").mockResolvedValue(overview());
   render(<ModelPicker onRetryCapabilities={vi.fn().mockResolvedValue(undefined)} speakers={{ status: "ready", download: vi.fn() }} />);
   expect(await screen.findByText("Speaker labels · pyannote Community-1")).toBeTruthy();
-  expect(screen.getByText("Installed")).toBeTruthy();
+  expect(screen.getByText("Ready on this Mac")).toBeTruthy();
 });
 
 it.each([
-  ["ready", "Installed", false],
+  ["ready", "Ready on this Mac", false],
   ["downloading", "Downloading…", false],
   ["missing", "Not downloaded · 33 MB", true],
   ["failed", "Download failed. Press Download to try again.", true],
@@ -121,7 +121,7 @@ it("cancels a download that an earlier visit started", async () => {
   renderPicker();
   await user.click(await screen.findByRole("button", { name: "Cancel download" }));
   expect(cancel).toHaveBeenCalledExactlyOnceWith("earlier");
-  expect(await screen.findByRole("button", { name: "Retry download" })).toBeTruthy();
+  expect(await screen.findByRole("button", { name: "Download" })).toBeTruthy();
 });
 
 it("warns before a download that does not fit, until there is space", async () => {
@@ -154,13 +154,13 @@ it("shows Ollama as offline until it runs again", async () => {
   const user = userEvent.setup();
   renderPicker();
   const row = (await screen.findByText("Local AI model · Qwen 3.5 4B")).closest(".list-row") as HTMLElement;
-  expect(within(row).getByText("Ollama isn’t running right now.")).toBeTruthy();
+  expect(within(row).getByText("Local AI isn’t running right now.")).toBeTruthy();
   expect(row.querySelector(".pill--warn")?.textContent).toBe("Offline");
   await user.click(within(row).getByRole("button", { name: "Test again" }));
   expect(load).toHaveBeenCalledTimes(2);
   load.mockResolvedValue(overview({}, { local_ai: { ready: true, runtime: "reachable", model_status: "installed" } }));
   act(() => { window.dispatchEvent(new Event("focus")); });
-  expect(await screen.findByText("Ready in Ollama")).toBeTruthy();
+  expect(await screen.findByText("Ready on this Mac")).toBeTruthy();
   expect(screen.queryByText("Offline")).toBeNull();
 });
 
@@ -183,7 +183,7 @@ it("says how fast the local model answered", async () => {
   const user = userEvent.setup();
   renderPicker();
   await user.click(await screen.findByRole("button", { name: "Test" }));
-  expect(await screen.findByText("Ready in Ollama · answered in 0.8 s")).toBeTruthy();
+  expect(await screen.findByText("Ready on this Mac · answered in 0.8 s")).toBeTruthy();
   vi.mocked(api.testLocalModel).mockResolvedValue({ ok: false, model: "qwen3.5:4b", elapsed_ms: 15_000, message: "The model did not answer." });
   await user.click(screen.getByRole("button", { name: "Test" }));
   expect(await screen.findByText("The model did not answer.")).toBeTruthy();
@@ -291,7 +291,7 @@ it("names another model that is downloading, even when the selected one is ready
   vi.spyOn(api, "getLocalInstall").mockResolvedValue({ ...running, model: "smollm:135m", completed: 40 });
   renderPicker();
   expect(await screen.findByText("smollm:135m · Downloading… 40% of 0.1 GB")).toBeTruthy();
-  expect(screen.queryByText("Ready in Ollama")).toBeNull();
+  expect(screen.queryByText("Ready on this Mac")).toBeNull();
 });
 
 it("shows the running download when the start is refused because one already runs", async () => {
@@ -311,7 +311,7 @@ it("reloads the models and refreshes the capabilities once the Local AI download
   vi.spyOn(api, "getLocalInstall").mockResolvedValueOnce(running).mockResolvedValue({ ...running, state: "ready" });
   const refresh = vi.fn().mockResolvedValue(undefined);
   render(<ModelPicker onRetryCapabilities={refresh} />);
-  expect(await screen.findByText("Ready in Ollama", undefined, { timeout: 3000 })).toBeTruthy();
+  expect(await screen.findByText("Ready on this Mac", undefined, { timeout: 3000 })).toBeTruthy();
   expect(load).toHaveBeenCalledTimes(2);
   expect(refresh).toHaveBeenCalledOnce();
 });
@@ -348,7 +348,7 @@ it("shows the size from Ollama's site, and asks only for a missing model", async
   check.mockClear();
   load.mockResolvedValue(overview({}, { local_ai: { ready: true, runtime: "reachable" } }));
   renderPicker();
-  expect(await screen.findByText("Ready in Ollama")).toBeTruthy();
+  expect(await screen.findByText("Ready on this Mac")).toBeTruthy();
   expect(check).not.toHaveBeenCalled();
 });
 

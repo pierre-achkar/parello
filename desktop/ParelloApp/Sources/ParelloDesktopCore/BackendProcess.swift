@@ -14,22 +14,14 @@ public enum BackendProcessError: Error, Equatable, LocalizedError, Sendable {
 
     public var errorDescription: String? {
         switch self {
-        case .invalidPythonExecutable:
-            return "The configured Python executable could not be found."
+        case .invalidPythonExecutable, .incompatibleBackend:
+            return "Parts of Parello are missing. Install Parello again."
         case .stateRootUnavailable:
-            return "Parello could not open its application support folder."
-        case .launchFailed:
-            return "Parello could not start its local backend."
-        case .backendExitedBeforeReady:
-            return "The local backend stopped before it was ready."
+            return "Parello could not open its folder in your Library. Check that your disk is not full, then choose Retry."
+        case .launchFailed, .backendExitedBeforeReady, .invalidHandshake, .healthCheckFailed:
+            return "Choose Retry. If that does not help, restart your Mac."
         case .handshakeTimedOut:
-            return "The local backend took too long to start."
-        case .invalidHandshake:
-            return "The local backend returned an unsupported startup response."
-        case .healthCheckFailed:
-            return "The local backend did not pass its health check."
-        case .incompatibleBackend:
-            return "The local backend does not match this app. Rebuild Parello with its bundled backend, then choose Retry."
+            return "Parello took too long to start. Choose Retry."
         case .foreignOrigin:
             return "The native request must target this Parello backend."
         }

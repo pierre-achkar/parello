@@ -45,7 +45,7 @@ export function useSpeechSetup(onChanged: () => void) {
         onChanged();
       }
     } catch (reason) {
-      if (id === request.current) setStatusError(reason instanceof Error ? reason.message : "Can’t check Parakeet on this Mac.");
+      if (id === request.current) setStatusError(reason instanceof Error ? reason.message : "The speech model could not be checked.");
     }
   }, [onChanged]);
 
@@ -77,7 +77,7 @@ export function useSpeechSetup(onChanged: () => void) {
           }
         } catch (reason) {
           if (!stopped && id === request.current) {
-            setStatusError(reason instanceof Error ? reason.message : "Can’t check Parakeet on this Mac.");
+            setStatusError(reason instanceof Error ? reason.message : "The speech model could not be checked.");
           }
         }
       }
@@ -147,22 +147,23 @@ export function useSpeechSetup(onChanged: () => void) {
   const display = operation ? projectPreparation(operation) : null;
   const requestID = operation?.request_id;
   const ready = option?.ready === true;
-  const retry = !ready && (display?.canRetry === true || missingPreparedFiles(overview) || Boolean(actionError));
+  // The person's own cancel is no failure.
+  const retry = !ready && ((display?.canRetry === true && operation?.phase !== "cancelled") || missingPreparedFiles(overview) || Boolean(actionError));
   const fraction = busy ? display?.fraction ?? null : null;
-  let status = "Checking Parakeet…";
+  let status = "Checking…";
   if (ready) status = "Ready on this Mac";
   else if (missingPreparedFiles(overview)) status = "Downloaded files are missing";
   else if (busy) {
-    status = operation?.phase === "downloading" ? "Downloading Parakeet…" : display?.label ?? "Preparing Parakeet…";
+    status = operation?.phase === "downloading" ? "Downloading the speech model…" : display?.label ?? "Getting the speech model ready…";
   } else if (operation?.phase === "cancelled") status = "Download cancelled";
   else if (operation?.status === "failed") status = /interrupt/i.test(operation.error ?? "") ? "Download interrupted" : "Download failed";
-  else if (option) status = option.runtime_available ? "Not downloaded" : "Speech runtime not installed";
-  else if (statusError) status = "Can’t check Parakeet on this Mac.";
+  else if (option) status = option.runtime_available ? "Not downloaded" : "Not available";
+  else if (statusError) status = "Could not be checked";
 
   return {
     option, localAi: overview?.roles.find(({ role }) => role === "local_ai"), ready, retry, busy, cancelling: busy && operation?.phase === "cancelling", acting, fraction, status, reload, statusError,
     speakers, speakerRequest, downloadSpeakers,
-    error: actionError || statusError || (!ready && !busy && operation?.status === "failed" ? operation.error ?? "Try downloading Parakeet again." : ""),
+    error: actionError || statusError || (!ready && !busy && operation?.status === "failed" ? operation.error ?? "Try the download again." : ""),
     download: () => perform(() => api.downloadModel("dictation"), "The download could not start."),
     cancel: display?.canCancel && requestID
       ? () => perform(() => api.cancelModelPreparation(requestID), "The download could not be cancelled.")

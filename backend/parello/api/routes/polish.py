@@ -118,3 +118,21 @@ def create_polish(ctx: Ctx, store: Store, job_id: str) -> dict:
     finally:
         job.polish_generating = False
         store.save()
+
+
+@router.delete("/{job_id}/polish")
+def undo_polish(store: Store, job_id: str) -> dict:
+    """Remove the polished copy. The original was never changed."""
+    job = job_or_404(store, job_id)
+    with store.output_changes:
+        if job.polish_generating:
+            raise HTTPException(409, "This transcript is being polished.")
+        if job.out_dir:
+            out_dir = Path(job.out_dir)
+            try:
+                (out_dir / f"{job.stem}.polished.json").unlink(missing_ok=True)
+            except OSError as exc:
+                raise HTTPException(500, "Could not remove the polished version.") from exc
+            job.outputs = jobs_mod.collect_outputs(out_dir)
+    store.save()
+    return {"ok": True}

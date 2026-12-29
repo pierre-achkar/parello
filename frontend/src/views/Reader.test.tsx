@@ -15,7 +15,7 @@ vi.mock("../api", () => ({
     getJob: vi.fn(), transcript: vi.fn(), retryJob: vi.fn(),
     audioUrl: vi.fn((id: string) => `/api/jobs/${id}/audio`),
     renameSpeakers: vi.fn(), setLineSpeaker: vi.fn(), resetSpeakers: vi.fn(),
-    polishTranscript: vi.fn(),
+    polishTranscript: vi.fn(), undoPolish: vi.fn(),
     installLocalModel: vi.fn(), getLocalInstall: vi.fn(), cancelLocalInstall: vi.fn(),
     checkLocalModel: vi.fn(async () => ({ size_bytes: null })),
     getBrief: vi.fn(), generateBrief: vi.fn(), tickBriefTask: vi.fn(), fileText: vi.fn(), listBriefTemplates: vi.fn(async () => ({ templates: [] })),
@@ -1242,6 +1242,29 @@ it("offers Polish transcript, then Polish again once a polished copy exists", as
   expect(screen.getByRole("button", { name: "Original" })).toBeTruthy();
 });
 
+it("opens a polished transcript polished, and the original is one click away", async () => {
+  const outputs = [{ name: "meeting.polished.json", label: "Polished transcript (JSON)", rank: 10, size: 9 }];
+  const jobs = ["job-1", "job-2"].map((id) => makeReaderJob({ id, origin: "upload", outputs }));
+  vi.mocked(api.getJob).mockImplementation(async (id) => jobs.find((job) => job.id === id)!);
+  mockPolish(polishedCopy);
+  const reader = (jobId: string) => <Reader jobId={jobId} jobs={jobs} onBack={vi.fn()} onRefresh={vi.fn()} />;
+  const view = render(reader("job-1"));
+
+  expect(await screen.findByText("Hello there.")).toBeTruthy();
+  expect(screen.getByRole("button", { name: "Polished" }).getAttribute("aria-pressed")).toBe("true");
+  expect(document.querySelector(".polish-bar, .is-polished")).toBeNull();   // nothing marked just to read it
+  fireEvent.click(screen.getByRole("button", { name: "Original" }));
+  expect(screen.getByText("um hello there")).toBeTruthy();
+  // Going back also shows what polishing changed.
+  fireEvent.click(screen.getByRole("button", { name: "Polished" }));
+  expect(screen.getByText(/1 line changed/)).toBeTruthy();
+  expect(document.querySelectorAll(".is-polished").length).toBe(1);
+
+  fireEvent.click(screen.getByRole("button", { name: "Original" }));
+  view.rerender(reader("job-2"));
+  expect(await screen.findByText("Hello there.")).toBeTruthy();
+});
+
 it("shows Polishing from the polled job flag and disables the button", async () => {
   const job = makeReaderJob({ origin: "upload" });
   vi.mocked(api.getJob).mockResolvedValue(job);
@@ -1596,12 +1619,25 @@ it("says how many lines polishing changed, and switches to the original", async 
   await user.click(screen.getByRole("button", { name: "Show original" }));
   expect(screen.getByText("The budget is fine.")).toBeTruthy();
   await user.click(screen.getByRole("button", { name: "Show polished" }));
-  await user.click(screen.getByRole("button", { name: "Undo" }));
-  expect(screen.getByText("The budget is fine.")).toBeTruthy();
-  expect(screen.queryByText(/2 lines changed/)).toBeNull();
-  // Nothing was deleted: the version picker still has it.
-  await user.click(screen.getByRole("button", { name: "Polished" }));
   expect(screen.getByText("The budget is fine!")).toBeTruthy();
+});
+
+it("removes the polished version with Undo", async () => {
+  const { user } = await openReader(threeSpeakers(budgetLines));
+  vi.mocked(api.polishTranscript).mockResolvedValue(polished);
+  await user.click(screen.getByRole("button", { name: "Polish transcript" }));
+  vi.mocked(api.undoPolish).mockRejectedValueOnce(new Error("Could not remove the polished version."));
+  await user.click(await screen.findByRole("button", { name: "Undo" }));
+  expect((await screen.findByRole("alert")).textContent).toBe("Could not remove the polished version.");
+  expect(screen.getByText("The budget is fine!")).toBeTruthy();
+
+  vi.mocked(api.undoPolish).mockResolvedValueOnce({ ok: true });
+  await user.click(screen.getByRole("button", { name: "Undo" }));
+  expect(await screen.findByText("The budget is fine.")).toBeTruthy();
+  expect(api.undoPolish).toHaveBeenLastCalledWith("job-1");
+  expect(screen.queryByRole("alert")).toBeNull();
+  expect(screen.queryByRole("button", { name: "Polished" })).toBeNull();
+  expect(screen.getByRole("button", { name: "Polish transcript" })).toBeTruthy();
 });
 
 it("says when the transcript changed after polishing", async () => {

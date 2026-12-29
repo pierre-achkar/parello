@@ -68,10 +68,30 @@ def test_repeated_post_while_polishing_is_409(client, finished, monkeypatch):
     assert started.wait(5)
     assert client.get(f"/api/jobs/{finished.id}").json()["polish_generating"] is True
     assert client.post(f"/api/jobs/{finished.id}/polish").status_code == 409
+    assert client.delete(f"/api/jobs/{finished.id}/polish").status_code == 409
     release.set()
     worker.join()
     assert results[0].status_code == 200
     assert finished.polish_generating is False
+
+
+def test_undo_removes_the_polished_version_and_nothing_else(client, finished, monkeypatch):
+    before = {path.name: path.read_bytes() for path in Path(finished.out_dir).iterdir()}
+    _fake(monkeypatch, _ok)
+    client.post(f"/api/jobs/{finished.id}/polish")
+    for _ in range(2):   # a second click changes nothing
+        assert client.delete(f"/api/jobs/{finished.id}/polish").status_code == 200
+        assert {path.name: path.read_bytes() for path in Path(finished.out_dir).iterdir()} == before
+    assert client.get(f"/api/jobs/{finished.id}/transcript?version=polished").json()["kind"] == "none"
+    assert {f["name"] for f in client.get(f"/api/jobs/{finished.id}").json()["outputs"]} == set(before)
+
+
+def test_an_undo_that_fails_says_so_in_plain_words(client, finished, monkeypatch):
+    _fake(monkeypatch, _ok)
+    client.post(f"/api/jobs/{finished.id}/polish")
+    monkeypatch.setattr(Path, "unlink", lambda *_a, **_k: (_ for _ in ()).throw(PermissionError("no")))
+    reply = client.delete(f"/api/jobs/{finished.id}/polish")
+    assert reply.status_code == 500 and reply.json()["detail"] == "Could not remove the polished version."
 
 
 def test_all_lines_failing_is_502_and_keeps_previous_polish(client, finished, monkeypatch):

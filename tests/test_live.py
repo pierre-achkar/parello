@@ -378,9 +378,10 @@ class TestChildContract:
             raise RuntimeError("[metal::malloc] technical detail")
 
         monkeypatch.setattr("parello.core.models.resolve_inference_model", lambda *_args: "/cached/parakeet")
-        pk = types.ModuleType("parakeet_mlx")
-        pk.from_pretrained = load
-        monkeypatch.setitem(sys.modules, "parakeet_mlx", pk)
+        for name in ("mlx", "mlx.core", "parakeet_mlx"):
+            monkeypatch.setitem(sys.modules, name, types.ModuleType(name))
+        sys.modules["mlx"].core = sys.modules["mlx.core"]
+        sys.modules["parakeet_mlx"].from_pretrained = load
         monkeypatch.setattr(live, "open_stream", broken_stream)
         audio_q, out_q = queue.Queue(), queue.Queue()
 

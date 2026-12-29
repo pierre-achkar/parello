@@ -1,8 +1,10 @@
 """Briefs must not drop a negation. Bullets below are real qwen3.5:4b outputs."""
+import json
+
 import pytest
 
-from parello.llm.base import LLMError, LLMUnfinished
-from parello.llm.brief import negation_flips, with_negation_check
+from parello.llm.base import LLMError, LLMResponse, LLMUnfinished
+from parello.llm.brief import build_context, generate, negation_flips, with_negation_check
 
 SHIP = "Speaker 2: Great so we are not shipping on Monday it is the fourteenth not the thirteenth."
 DE = "Speaker 2: Die Tests sind fertig, aber wir liefern nicht am Montag, sondern erst am Mittwoch."
@@ -100,3 +102,43 @@ def test_a_lone_negated_word_does_not_flag_unrelated_bullets():
                      "The website launch date is the fourteenth.",
                      "Decide about the newsletter announcement next week.")
     assert flags(LAUNCH, "The copy is ready.")
+
+
+@pytest.mark.parametrize("line", [
+    "The group cannot decide about the Saturday today.", "Nothing was delivered on Monday.", "Nobody tested the backup.",
+    "Sie wollen den Vertrag niemals verlängern.", "Am Montag wurde nichts geliefert.", "Niemand testet das Backup.",
+])
+def test_a_line_that_repeats_the_negation_word_for_word_passes(line):
+    assert not flags(f"Speaker 1: {line}", line)
+
+
+def test_a_negation_ends_at_the_next_comma():
+    # "No, only a draft." does not say "no draft".
+    assert not flags("Speaker 2: No, only a draft. It is in our shared folder.", "The new contract is only a draft.")
+    assert flags("Speaker 2: No, we will not extend the contract.", "The contract will be extended.")
+    assert flags("Speaker 2: Der Vertrag ist noch nicht unterschrieben, leider.", "Der Vertrag ist unterschrieben.")
+
+
+class Answers:
+    """A provider that gives these answers, one after another."""
+    model = "qwen3.5:2b"
+
+    def __init__(self, *answers):
+        self.answers = list(answers)
+
+    def complete(self, *_args, **_kwargs):
+        return LLMResponse(content=self.answers.pop(0))
+
+
+@pytest.mark.parametrize("unreadable", ["Here is your brief.", '{"summary": ["half', "[]"])
+def test_an_answer_that_cannot_be_read_is_tried_again(unreadable):
+    context = build_context("meeting.wav", 0, [])
+
+    def brief(*answers):
+        provider = Answers(*answers)
+        return with_negation_check(lambda: generate(provider, "Speaker 1: hi", context), "Speaker 1: hi")
+
+    assert brief(unreadable, json.dumps({"summary": ["ok"]}))["summary"] == ["ok"]
+    with pytest.raises(LLMUnfinished) as caught:
+        brief(unreadable, unreadable, unreadable)
+    assert str(caught.value) == "qwen3.5:2b did not finish the brief. Try again please."

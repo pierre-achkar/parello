@@ -35,7 +35,9 @@ DEFAULT_MODEL = "qwen3.5:4b"
 DICTATION_BASE_URL = "http://127.0.0.1:11434"
 DICTATION_ENDPOINTS = frozenset({"api/tags", "api/show", "api/chat"})
 MODEL_NOT_DOWNLOADED = "The local AI model isn’t downloaded yet. Download it in Settings › Models."
-NOT_RUNNING = "Ollama isn’t running right now. Try again in a moment."
+NOT_RUNNING = "Local AI isn’t running right now. Try again in a moment."
+NO_ANSWER = "The local AI model couldn’t answer. Close other apps to free memory, then try again."
+TOO_SLOW = "The local AI model took too long. Try again, or choose a smaller model in Settings › Models."
 
 # Deliberately generous chars-per-token for German/English mixed text, used
 # only to size num_ctx -- never to decide whether to send. Overestimating
@@ -215,22 +217,24 @@ class OllamaProvider:
         except urllib.error.HTTPError as exc:
             if exc.code == 404:
                 raise LLMError(MODEL_NOT_DOWNLOADED) from exc
-            raise LLMError(f"Ollama request failed: {exc}") from exc
+            log.warning("The local AI request failed.", exc_info=True)
+            raise LLMError(NO_ANSWER) from exc
         except urllib.error.URLError as exc:
             raise LLMError(NOT_RUNNING) from exc
         except Exception as exc:
-            raise LLMError(f"Ollama request failed: {exc}") from exc
+            log.warning("The local AI request failed.", exc_info=True)
+            raise LLMError(TOO_SLOW if isinstance(exc, TimeoutError) else NO_ANSWER) from exc
 
         if body.get("done_reason") in {"length", "max_tokens"}:
             # Cut off by a limit of the model's own, so the JSON is incomplete.
             raise LLMUnfinished(unfinished)
         content = body.get("message", {}).get("content", "")
         if not content:
-            raise LLMError(
+            if not info:
+                raise LLMError(MODEL_NOT_DOWNLOADED)
+            raise LLMUnfinished(
                 f"{self.model} returned no summary text. Try again, or choose a different "
                 f"Local AI model in Settings › Models."
-                if info else
-                MODEL_NOT_DOWNLOADED
             )
         return LLMResponse(
             content=content,

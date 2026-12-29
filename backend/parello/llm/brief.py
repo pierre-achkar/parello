@@ -33,7 +33,7 @@ from datetime import datetime
 from itertools import takewhile
 from typing import Any, Callable, Optional
 
-from .base import LLMError, LLMProvider, LLMUnfinished
+from .base import LLMProvider, LLMUnfinished
 
 log = logging.getLogger(__name__)
 
@@ -400,7 +400,7 @@ def _extract_json(content: str) -> dict:
         text = text.strip()
     data = json.loads(text)
     if not isinstance(data, dict):
-        raise LLMError("The model's response was JSON, but not a JSON object.")
+        raise ValueError("not a JSON object")
     return data
 
 
@@ -415,7 +415,8 @@ def _run(provider: LLMProvider, system: str, transcript_text: str, context: Meet
     try:
         return _extract_json(response.content)
     except Exception as exc:
-        raise LLMError(f"The model's response was not valid JSON: {exc}") from exc
+        model = getattr(provider, "model", "The model")
+        raise LLMUnfinished(f"{model} did not finish the brief. Try again please.") from exc
 
 
 def _app_meeting(context: MeetingContext) -> dict:
@@ -493,9 +494,9 @@ def generate(provider: LLMProvider, transcript_text: str, context: MeetingContex
 
 _NEG = re.compile(r"n't|n’t|^(not|no|never|none|nothing|nobody|without|cannot|nicht|nie|niemals|"
                   r"nichts|niemand|ohne|kein\w*)$", re.I)
-_NEAR_OK = re.compile(r"n't|n’t|^(not|no|never|none|without|instead|rather|against|avoid\w*|reject\w*|"
+_NEAR_OK = re.compile(_NEG.pattern + r"|^(instead|rather|against|avoid\w*|reject\w*|"
                       r"declin\w*|postpon\w*|delay\w*|moved?|from|unchanged|whether|discuss\w*|asked|"
-                      r"nicht|nie|kein\w*|ohne|statt|anstatt|sondern|verschob\w*|verschoben|abgelehnt|"
+                      r"statt|anstatt|sondern|verschob\w*|verschoben|abgelehnt|"
                       r"lehnt\w*|gegen|vermeid\w*|unverändert|ob|diskutiert|besprochen|gefragt|fragt\w*)$", re.I)
 _STOP = {"this", "that", "these", "those", "there", "they", "them", "have", "will", "would", "should",
          "could", "also", "just", "really", "year", "week", "time", "about", "what", "when", "with",
@@ -514,7 +515,8 @@ def _content(word: str) -> bool:
 
 
 def negated_terms(transcript_text: str) -> list[set[str]]:
-    """For each negation, the stems of up to two content words that follow it.
+    """For each negation, the stems of up to two content words that follow it, up to the next
+    comma: "No, only a draft." does not say "no draft".
 
     One word alone is weak evidence: "we have not decided yet" flagged every bullet with
     "decided" in it. A lone word is paired with each other content word of its sentence,
@@ -524,13 +526,13 @@ def negated_terms(transcript_text: str) -> list[set[str]]:
     sentences = [s for line in transcript_text.splitlines()
                  for s in re.split(r"(?<=[.!?])\s+", line.split(":", 1)[-1])]
     for sentence in sentences:
-        words = _WORD.findall(sentence)
+        words = re.findall(r"[\w'’]+|[,;]", sentence)
         for i, word in enumerate(words):
             if not _NEG.search(word):
                 continue
             terms: list[str] = []
             for nxt in words[i + 1:i + 5]:
-                if _NEG.search(nxt) or nxt.casefold() in {"sondern", "but", "instead"}:
+                if nxt in ",;" or _NEG.search(nxt) or nxt.casefold() in {"sondern", "but", "instead"}:
                     break
                 if _content(nxt):
                     terms.append(_stem(nxt))

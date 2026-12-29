@@ -202,6 +202,9 @@ export function LivePanel({ live, speakerish, onStop, onPause, onResume, variant
               onClick={() => { void nativeBridge.openSettings("system_audio").catch(() => {}); }}>Open System Settings</button>
     }>macOS hasn’t allowed Parello to record system audio.</Alert>
   );
+  const sourceStopped = live.sourceStopped && (
+    <Alert tone="warn" title={live.sourceStopped.title}>{live.sourceStopped.text}</Alert>
+  );
   // Always mounted, so a warning that appears is announced; in the body, so an open dialog cannot cover it.
   const quietSlot = createPortal(
     <div className="toast-slot" role="status">
@@ -244,6 +247,7 @@ export function LivePanel({ live, speakerish, onStop, onPause, onResume, variant
           <span className="rec-live__time">{fmtDur(elapsed).padStart(5, "0")}</span>
         </div>
         {microphoneOnly}
+        {sourceStopped}
         {consent}
         <div className="rec-live__main">
           <div className="rec-live__text" ref={bodyRef} onScroll={onTranscriptScroll}
@@ -275,6 +279,7 @@ export function LivePanel({ live, speakerish, onStop, onPause, onResume, variant
   return (
     <div className="live-panel">
       {microphoneOnly}
+      {sourceStopped}
       {consent}
       {quietSlot}
       <div className="lp-title">{paused ? "Paused" : "Live recording"}</div>

@@ -8,6 +8,7 @@
 import { useCallback, useRef, useState } from "react";
 
 import { nativeBridge } from "../dictation/nativeBridge";
+import { sentence } from "../format";
 import type { Job, LiveMessage, MeetingAudioSource } from "../types";
 import { applyLiveSegmentDelta, replayUnacknowledgedFrames } from "./liveProtocol";
 import type { InFlightFrame, LiveSegment, PendingFrame } from "./liveProtocol";
@@ -42,6 +43,8 @@ export interface LiveState {
   notice: string | null;
   /** Both sides were asked for, but macOS did not let system audio start. */
   microphoneOnly?: boolean;
+  /** One of two sources stopped and could not be started again. Lasting: the next live text clears a notice. */
+  sourceStopped?: { title: string; text: string };
 }
 
 const IDLE: LiveState = {
@@ -246,11 +249,11 @@ export function useLiveSession(onJob: (job: Job) => void, onInterrupted?: () => 
       setState((current) => ({
         ...current,
         sourceLabels: { ...current.sourceLabels, [source]: `${sourceLabel} (stopped)` },
-        notice: remainingSources.length
-          ? stopping
-            ? `${sourceLabel} stopped during shutdown: ${message}. The saved recording will report the gap.`
-            : `${sourceLabel} stopped: ${message}. Other selected audio will continue.`
-          : `${sourceLabel} stopped: ${message}. No selected audio sources remain; stopping recording.`,
+        ...(!remainingSources.length
+          ? { notice: `${sourceLabel} stopped: ${message}. No selected audio sources remain; stopping recording.` }
+          : stopping
+            ? { notice: `${sourceLabel} stopped during shutdown: ${message}. The saved recording will report the gap.` }
+            : { sourceStopped: { title: `${sourceLabel} stopped`, text: `${sentence(message)} The recording goes on without it.` } }),
       }));
       flush();
       if (remainingSources.length === 0 && !stopping) void requestStop();
@@ -466,7 +469,7 @@ export function useLiveSession(onJob: (job: Job) => void, onInterrupted?: () => 
               if (sources && activeCaptureSources.includes("system") && !sources.includes("system")) {
                 queueSourceFailure("system", "macOS hasn’t allowed it.", 0);
                 // The lasting message on the panel replaces the passing notice.
-                setState((s) => ({ ...s, microphoneOnly: true, notice: null }));
+                setState((s) => ({ ...s, microphoneOnly: true, sourceStopped: undefined, notice: null }));
               }
               flush();
             }).catch((error: unknown) => {

@@ -1,3 +1,4 @@
+import ScreenCaptureKit
 import XCTest
 @testable import ParelloDesktopCore
 
@@ -127,20 +128,269 @@ final class MeetingAudioCaptureTests: XCTestCase {
         await capture.cancel()
     }
 
+    // A recording goes on when headphones or a monitor are connected or taken away.
+
     @MainActor
-    private func makeCapture(failures: MeetingCaptureFailureStore = MeetingCaptureFailureStore()) -> MeetingAudioCapture {
-        MeetingAudioCapture(
+    func test_a_microphone_that_goes_away_is_replaced_and_its_frames_go_on_counting() async throws {
+        var devices = [AudioInputDevice(id: "headset", name: "Headset")]
+        let failures = MeetingCaptureFailureStore()
+        var frames: [MeetingAudioFrame] = []
+        let capture = makeCapture(failures: failures, devices: { devices }, onFrame: { frames.append($0) })
+        var started: [AudioCapture] = []
+        var requested: [String?] = []
+        capture.startMicrophone = { fresh, _, device in started.append(fresh); requested.append(device) }
+
+        try await capture.start(sources: ["microphone"], deviceID: "headset")
+        try await send(to: started[0], sequence: 0)
+        devices = []
+        await started[0].reportFailure(.inputDeviceChanged, sessionID: UUID())
+
+        XCTAssertEqual(requested, ["headset", nil])
+        try await send(to: XCTUnwrap(started.last), sequence: 0)
+        try await send(to: XCTUnwrap(started.last), sequence: 1)
+        XCTAssertEqual(frames.map(\.sequence), [0, 1, 2])
+        XCTAssertEqual(frames.map(\.timestampSeconds), frames.map(\.timestampSeconds).sorted())
+        XCTAssertTrue(failures.values.isEmpty)
+        await capture.cancel()
+    }
+
+    @MainActor
+    func test_a_chosen_microphone_that_is_still_connected_is_started_again() async throws {
+        let capture = makeCapture(devices: { [AudioInputDevice(id: "headset", name: "Headset")] })
+        var started: [AudioCapture] = []
+        var requested: [String?] = []
+        capture.startMicrophone = { fresh, _, device in started.append(fresh); requested.append(device) }
+
+        try await capture.start(sources: ["microphone"], deviceID: "headset")
+        await started[0].reportFailure(.audioEngineFailed("format changed"), sessionID: UUID())
+
+        XCTAssertEqual(requested, ["headset", "headset"])
+        await capture.cancel()
+    }
+
+    @MainActor
+    func test_a_microphone_that_cannot_start_again_is_reported_once_with_the_time_it_stopped() async throws {
+        let failures = MeetingCaptureFailureStore()
+        let capture = makeCapture(failures: failures)
+        var started: [AudioCapture] = []
+        var starts = 0
+        capture.startMicrophone = { fresh, _, _ in
+            starts += 1
+            guard starts > 1 else { return started.append(fresh) }
+            try await Task.sleep(nanoseconds: 50_000_000)
+            throw AudioCaptureError.noInputAvailable
+        }
+
+        let before = ProcessInfo.processInfo.systemUptime
+        try await capture.start(sources: ["microphone"], deviceID: nil)
+        let stopped = ProcessInfo.processInfo.systemUptime
+        await started[0].reportFailure(.inputDeviceChanged, sessionID: UUID())
+
+        XCTAssertEqual(starts, 6)
+        XCTAssertEqual(failures.values, ["microphone: \(AudioCaptureError.inputDeviceChanged.localizedDescription)"])
+        XCTAssertLessThan(failures.times.first ?? .infinity, stopped - before + 0.1)
+        await capture.cancel()
+    }
+
+    @MainActor
+    func test_a_microphone_that_keeps_failing_is_given_up_after_five_starts() async throws {
+        let failures = MeetingCaptureFailureStore()
+        let capture = makeCapture(failures: failures)
+        var started: [AudioCapture] = []
+        capture.startMicrophone = { fresh, _, _ in started.append(fresh) }
+
+        try await capture.start(sources: ["microphone"], deviceID: nil)
+        for index in 0..<6 where index < started.count {
+            await started[index].reportFailure(.inputDeviceChanged, sessionID: UUID())
+        }
+
+        XCTAssertEqual(started.count, 6)
+        XCTAssertEqual(failures.values.count, 1)
+        await capture.cancel()
+    }
+
+    @MainActor
+    func test_nothing_is_started_again_after_stop() async throws {
+        let failures = MeetingCaptureFailureStore()
+        let capture = makeCapture(failures: failures)
+        var started: [AudioCapture] = []
+        capture.startMicrophone = { fresh, _, _ in started.append(fresh) }
+
+        try await capture.start(sources: ["microphone"], deviceID: nil)
+        await capture.stop()
+        await started[0].reportFailure(.inputDeviceChanged, sessionID: UUID())
+
+        XCTAssertEqual(started.count, 1)
+        XCTAssertEqual(failures.values.count, 1)
+    }
+
+    @MainActor
+    func test_stop_during_the_pause_before_a_new_start_starts_nothing() async throws {
+        let failures = MeetingCaptureFailureStore()
+        let capture = makeCapture(failures: failures)
+        capture.restartPause = 200_000_000
+        var started: [AudioCapture] = []
+        capture.startMicrophone = { fresh, _, _ in started.append(fresh) }
+
+        try await capture.start(sources: ["microphone"], deviceID: nil)
+        let failed = started[0]
+        let restart = Task { await failed.reportFailure(.inputDeviceChanged, sessionID: UUID()) }
+        try await Task.sleep(nanoseconds: 20_000_000)
+        await capture.stop()
+        await restart.value
+
+        XCTAssertEqual(started.count, 1)
+        XCTAssertTrue(failures.values.isEmpty, "a late report could reach the next recording")
+    }
+
+    @MainActor
+    func test_stop_during_a_new_start_leaves_no_capture_running() async throws {
+        let capture = makeCapture()
+        var first: AudioCapture?
+        weak var fresh: AudioCapture?
+        var starts = 0
+        capture.startMicrophone = { [unowned capture] started, _, _ in
+            starts += 1
+            if starts == 1 {
+                first = started
+            } else {
+                fresh = started
+                await capture.stop()
+            }
+        }
+
+        try await capture.start(sources: ["microphone"], deviceID: nil)
+        await first?.reportFailure(.inputDeviceChanged, sessionID: UUID())
+
+        XCTAssertEqual(starts, 2)
+        XCTAssertNil(fresh, "the fresh capture is still held")
+    }
+
+    @MainActor
+    func test_a_microphone_that_stops_while_system_audio_fails_to_start_does_not_end_the_recording() async throws {
+        let capture = makeCapture()
+        capture.restartPause = 500_000_000
+        capture.systemAudioAllowed = { true }
+        var started: [AudioCapture] = []
+        capture.startMicrophone = { fresh, _, _ in started.append(fresh) }
+        capture.startSystemAudio = { _ in
+            let microphone = started[0]
+            Task { await microphone.reportFailure(.inputDeviceChanged, sessionID: UUID()) }
+            try await Task.sleep(nanoseconds: 20_000_000)
+            throw MeetingAudioCaptureError.systemAudioUnavailable
+        }
+
+        let running = try await capture.start(sources: ["microphone", "system"], deviceID: nil)
+
+        XCTAssertEqual(running, ["microphone"])
+        await capture.cancel()
+    }
+
+    @MainActor
+    func test_system_audio_that_stops_is_started_again_and_its_frames_go_on_counting() async throws {
+        let failures = MeetingCaptureFailureStore()
+        let capture = makeCapture(failures: failures)
+        capture.systemAudioAllowed = { true }
+        var started: [SystemAudioCapture] = []
+        capture.startSystemAudio = { started.append($0) }
+
+        try await capture.start(sources: ["system"], deviceID: nil)
+        for sequence in 0..<3 {
+            await started[0].onFrame(MeetingAudioFrame(
+                sourceID: "system", sequence: sequence, timestampSeconds: Double(sequence),
+                pcmFloat32: Data(count: 4), level: 0
+            ))
+        }
+        await started[0].onFailure("the monitor is gone")
+
+        XCTAssertEqual(started.map(\.sequence), [0, 3])
+        XCTAssertTrue(failures.values.isEmpty)
+        await capture.cancel()
+    }
+
+    @MainActor
+    func test_the_last_system_audio_is_kept_when_the_recording_stops() async throws {
+        var frames: [MeetingAudioFrame] = []
+        let capture = makeCapture(onFrame: { frames.append($0) })
+        capture.systemAudioAllowed = { true }
+        var started: [SystemAudioCapture] = []
+        capture.startSystemAudio = { started.append($0) }
+
+        try await capture.start(sources: ["system"], deviceID: nil)
+        await capture.stop()
+        // What SystemAudioCapture.stop() hands over last: the part of a second it still held.
+        await started[0].onFrame(MeetingAudioFrame(
+            sourceID: "system", sequence: 0, timestampSeconds: 0, pcmFloat32: Data(count: 4), level: 0
+        ))
+
+        XCTAssertEqual(frames.map(\.sequence), [0])
+    }
+
+    @MainActor
+    func test_system_audio_is_not_started_again_when_macos_would_ask() async throws {
+        let failures = MeetingCaptureFailureStore()
+        let capture = makeCapture(failures: failures)
+        capture.systemAudioAllowed = { false }
+        var started: [SystemAudioCapture] = []
+        capture.startSystemAudio = { started.append($0) }
+
+        try await capture.start(sources: ["system"], deviceID: nil)
+        await started[0].onFailure("gone")
+
+        XCTAssertEqual(started.count, 1)
+        XCTAssertEqual(failures.values, ["system: gone"])
+        await capture.cancel()
+    }
+
+    @MainActor
+    func test_system_audio_the_person_stopped_is_not_started_again() async throws {
+        let failures = MeetingCaptureFailureStore()
+        let capture = makeCapture(failures: failures)
+        capture.systemAudioAllowed = { true }
+        var started: [SystemAudioCapture] = []
+        capture.startSystemAudio = { started.append($0) }
+
+        try await capture.start(sources: ["system"], deviceID: nil)
+        // The delegate does not look at the stream, and a real one would need the screen recording permission.
+        let stream = unsafeBitCast(NSObject(), to: SCStream.self)
+        withExtendedLifetime(stream) {
+            started[0].stream(stream, didStopWithError: SCStreamError(.userStopped))
+        }
+        for _ in 0..<100 where failures.values.isEmpty { try await Task.sleep(nanoseconds: 10_000_000) }
+
+        XCTAssertEqual(started.count, 1)
+        XCTAssertEqual(failures.values.count, 1)
+        await capture.cancel()
+    }
+
+    @MainActor
+    private func send(to capture: AudioCapture, sequence: UInt64) async throws {
+        try await capture.audioFrameSink(
+            AudioFrame(sessionID: UUID(), sequence: sequence, samples: [0.1]).encodeData()
+        )
+    }
+
+    @MainActor
+    private func makeCapture(
+        failures: MeetingCaptureFailureStore = MeetingCaptureFailureStore(),
+        devices: @escaping () -> [AudioInputDevice] = { [] },
+        onFrame: @escaping MeetingAudioCapture.FrameHandler = { _ in }
+    ) -> MeetingAudioCapture {
+        let capture = MeetingAudioCapture(
             permissionService: PermissionService(
                 microphoneStatus: { .granted },
                 accessibilityStatus: { .denied },
                 inputMonitoringStatus: { .denied },
                 microphoneRequester: { false },
-                settingsOpener: { _ in }
+                settingsOpener: { _ in },
+                audioInputDevices: devices
             ),
-            onFrame: { _ in },
+            onFrame: onFrame,
             onMeter: { _, _ in },
-            onFailure: { source, message, _ in failures.append("\(source): \(message)") }
+            onFailure: { source, message, time in failures.append("\(source): \(message)", at: time) }
         )
+        capture.restartPause = 0
+        return capture
     }
 
     func test_chunker_emits_bounded_frames_and_flushes_final_tail() {
@@ -194,15 +444,22 @@ private final class MeetingAudioFrameStore: @unchecked Sendable {
 private final class MeetingCaptureFailureStore: @unchecked Sendable {
     private let lock = NSLock()
     private var storage: [String] = []
+    private var timeStorage: [Double] = []
 
     var values: [String] {
         lock.lock(); defer { lock.unlock() }
         return storage
     }
 
-    func append(_ error: String) {
+    var times: [Double] {
+        lock.lock(); defer { lock.unlock() }
+        return timeStorage
+    }
+
+    func append(_ error: String, at time: Double = 0) {
         lock.lock(); defer { lock.unlock() }
         storage.append(error)
+        timeStorage.append(time)
     }
 }
 

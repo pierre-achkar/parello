@@ -120,7 +120,7 @@ public final class AudioCapture {
 
     private let permissionService: PermissionService
     private let backendIsReady: () -> Bool
-    private let audioFrameSink: AudioFrameSink
+    let audioFrameSink: AudioFrameSink
     let voiceProcessingEnabled: Bool
     private let durationPolicy: AudioCaptureDurationPolicy
     private let timestampOriginHostTime: UInt64?

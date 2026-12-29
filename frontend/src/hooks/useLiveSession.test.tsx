@@ -348,7 +348,10 @@ it("stops after every selected meeting audio source fails, even after reporting 
   act(() => socket.message({ type: "source_failure_ack", source_id: "microphone", capture_epoch: "test-epoch" }));
   expect(stopCapture).not.toHaveBeenCalled();
   expect(result.current.live.ready).toBe(true);
-  expect(result.current.live.notice).toMatch(/Other selected audio will continue/i);
+  // The next live text clears a notice, so this message is not one.
+  act(() => socket.message({ type: "partial", segments: [] }));
+  expect(result.current.live.sourceStopped)
+    .toEqual({ title: "Microphone stopped", text: "Microphone disconnected. The recording goes on without it." });
 
   const systemPcm = new Uint8Array(new Float32Array([0.5]).buffer);
   let systemBinary = "";
@@ -864,6 +867,7 @@ it("goes on with the microphone alone when macOS does not let system audio start
   expect(result.current.live.active).toBe(true);
   expect(result.current.live.ready).toBe(true);
   expect(result.current.live.microphoneOnly).toBe(true);
+  expect(result.current.live.sourceStopped).toBeUndefined();
   expect(result.current.live.notice).toBeNull();
   expect(socket.sent.map((message) => JSON.parse(message)).filter((message) => message.type === "source_failure"))
     .toEqual([{ type: "source_failure", source_id: "system", timestamp_s: 0, message: "macOS hasn’t allowed it.", capture_epoch: "test-epoch" }]);

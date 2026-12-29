@@ -206,6 +206,15 @@ it.each(["page", "floating"] as const)("says that only the microphone is recorde
   expect(open).toHaveBeenCalledWith("system_audio");
 });
 
+it.each(["page", "floating"] as const)("keeps saying that a source stopped (%s)", (variant) => {
+  const sourceStopped = { title: "Microphone stopped", text: "It was disconnected. The recording goes on without it." };
+  const { rerender } = render(<LivePanel live={liveState([])} variant={variant} {...actions} />);
+  expect(screen.queryByText(sourceStopped.title)).toBeNull();
+  rerender(<LivePanel live={{ ...liveState([]), sourceStopped }} variant={variant} {...actions} />);
+  expect(screen.getByText(sourceStopped.title)).toBeTruthy();
+  expect(screen.getByText(sourceStopped.text)).toBeTruthy();
+});
+
 it.each(["page", "floating"] as const)("names only the microphone when system audio never started (%s)", (variant) => {
   const sourceLabels = { microphone: "Microphone", system: "System audio (stopped)" };
   const { rerender } = render(<LivePanel live={{ ...liveState([]), sourceLabels }} variant={variant} {...actions} />);

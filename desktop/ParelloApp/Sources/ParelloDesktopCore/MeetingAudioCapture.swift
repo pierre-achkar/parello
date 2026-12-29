@@ -140,6 +140,10 @@ public final class MeetingAudioCapture {
     private var sleepObserver: NSObjectProtocol?
     private var captureStartedUptime: TimeInterval = 0
     private var sleepStartedUptime: TimeInterval?
+    private var deviceID: String?
+    private var echoReduction = false
+    private var nextSequence: [String: Int] = [:]
+    private var restartedAt: [String: [TimeInterval]] = [:]
     private let onFrame: FrameHandler
     private let onMeter: @MainActor (String, Float) -> Void
     private let onFailure: FailureHandler
@@ -147,6 +151,7 @@ public final class MeetingAudioCapture {
     var systemAudioAllowed: () -> Bool = { CGPreflightScreenCaptureAccess() }
     var startMicrophone: (AudioCapture, UUID, String?) async throws -> Void = { try await $0.start(sessionID: $1, deviceID: $2) }
     var startSystemAudio: (SystemAudioCapture) async throws -> Void = { try await $0.start() }
+    var restartPause: UInt64 = 1_000_000_000
 
     public init(
         permissionService: PermissionService = PermissionService(),
@@ -170,6 +175,9 @@ public final class MeetingAudioCapture {
         suppressCaptureFailures = false
         captureStartedUptime = ProcessInfo.processInfo.systemUptime
         sleepStartedUptime = nil
+        self.deviceID = deviceID
+        nextSequence = [:]
+        restartedAt = [:]
         var running: [String] = []
         if sources.contains("microphone") {
             if permissionService.snapshot().microphone == .notDetermined {
@@ -178,63 +186,20 @@ public final class MeetingAudioCapture {
             guard permissionService.snapshot().microphone == .granted else {
                 throw MeetingAudioCaptureError.microphonePermission
             }
-            let microphoneStartOffset = ProcessInfo.processInfo.systemUptime - captureStartedUptime
-            let timestampStore = MeetingAudioTimestampStore()
-            let capture = AudioCapture(
-                permissionService: permissionService,
-                backendIsReady: { true },
-                audioFrameSink: { [weak self] encodedFrame in
-                    guard let self else { return }
-                    let decoded = try Self.decodeMicrophoneFrame(
-                        encodedFrame, startOffsetSeconds: microphoneStartOffset
-                    )
-                    let frame = MeetingAudioFrame(
-                        sourceID: decoded.sourceID,
-                        sequence: decoded.sequence,
-                        timestampSeconds: timestampStore.take(decoded.sequence) ?? decoded.timestampSeconds,
-                        sampleRate: decoded.sampleRate,
-                        pcmFloat32: decoded.pcmFloat32,
-                        level: decoded.level
-                    )
-                    try await self.onFrame(frame)
-                },
-                // Echo reduction takes the other side out of the microphone. Without system audio the
-                // microphone holds the only copy of it, so it stays off unless macOS allows system audio.
-                voiceProcessingEnabled: sources.contains("system") && systemAudioAllowed(),
-                timestampOriginHostTime: AVAudioTime.hostTime(forSeconds: captureStartedUptime),
-                onFrameTimestamp: { sequence, timestamp in timestampStore.store(sequence, timestamp) },
-                onMeter: { [weak self] level in self?.onMeter("microphone", level) },
-                onError: { [weak self] error in
-                    await self?.reportFailure("microphone", error.localizedDescription)
-                },
-                durationPolicy: Self.microphoneDurationPolicy
-            )
-            microphoneID = UUID()
-            try await startMicrophone(capture, microphoneID, deviceID)
-            microphoneCapture = capture
+            // Echo reduction takes the other side out of the microphone. Without system audio the
+            // microphone holds the only copy of it, so it stays off unless macOS allows system audio.
+            echoReduction = sources.contains("system") && systemAudioAllowed()
+            try await openMicrophone(deviceID)
             running.append("microphone")
         }
         // After the microphone: macOS may show its question here, and the microphone must already be recording.
         if sources.contains("system") {
-            let capture = SystemAudioCapture(
-                sessionStartUptime: captureStartedUptime,
-                onFrame: { [weak self] frame in
-                    await self?.deliverSystemFrame(frame)
-                },
-                onMeter: { [weak self] level in
-                    Task { @MainActor [weak self] in self?.onMeter("system", level) }
-                },
-                onFailure: { [weak self] message in
-                    await self?.reportFailure("system", message)
-                }
-            )
             do {
-                try await startSystemAudio(capture)
-                systemCapture = capture
+                try await openSystemAudio()
                 running.append("system")
             } catch {
                 // With a microphone the recording goes on without system audio.
-                if microphoneCapture == nil {
+                if !running.contains("microphone") {
                     suppressCaptureFailures = true
                     throw MeetingAudioCaptureError.systemAudioUnavailable
                 }
@@ -273,9 +238,108 @@ public final class MeetingAudioCapture {
         systemCapture = nil
     }
 
-    private func deliverSystemFrame(_ frame: MeetingAudioFrame) async {
+    private func openMicrophone(_ deviceID: String?) async throws {
+        let microphoneStartOffset = ProcessInfo.processInfo.systemUptime - captureStartedUptime
+        let timestampStore = MeetingAudioTimestampStore()
+        let firstSequence = nextSequence["microphone", default: 0]
+        let capture = AudioCapture(
+            permissionService: permissionService,
+            backendIsReady: { true },
+            audioFrameSink: { [weak self] encodedFrame in
+                guard let self else { return }
+                let decoded = try Self.decodeMicrophoneFrame(
+                    encodedFrame, startOffsetSeconds: microphoneStartOffset
+                )
+                let frame = MeetingAudioFrame(
+                    sourceID: decoded.sourceID,
+                    sequence: firstSequence + decoded.sequence,
+                    timestampSeconds: timestampStore.take(decoded.sequence) ?? decoded.timestampSeconds,
+                    sampleRate: decoded.sampleRate,
+                    pcmFloat32: decoded.pcmFloat32,
+                    level: decoded.level
+                )
+                try await self.deliver(frame)
+            },
+            voiceProcessingEnabled: echoReduction,
+            timestampOriginHostTime: AVAudioTime.hostTime(forSeconds: captureStartedUptime),
+            onFrameTimestamp: { sequence, timestamp in timestampStore.store(sequence, timestamp) },
+            onMeter: { [weak self] level in self?.onMeter("microphone", level) },
+            onError: { [weak self] error in
+                await self?.sourceStopped("microphone", error.localizedDescription)
+            },
+            durationPolicy: Self.microphoneDurationPolicy
+        )
+        microphoneID = UUID()
+        try await startMicrophone(capture, microphoneID, deviceID)
+        guard !isStopping else {
+            await capture.cancel()
+            throw CancellationError()
+        }
+        microphoneCapture = capture
+    }
+
+    private func openSystemAudio() async throws {
+        let capture = SystemAudioCapture(
+            sessionStartUptime: captureStartedUptime,
+            firstSequence: nextSequence["system", default: 0],
+            onFrame: { [weak self] frame in
+                await self?.deliverSystemFrame(frame)
+            },
+            onMeter: { [weak self] level in
+                Task { @MainActor [weak self] in self?.onMeter("system", level) }
+            },
+            onFailure: { [weak self] message in
+                await self?.sourceStopped("system", message)
+            }
+        )
+        try await startSystemAudio(capture)
+        guard !isStopping else {
+            await capture.stop()
+            throw CancellationError()
+        }
+        systemCapture = capture
+    }
+
+    private func deliver(_ frame: MeetingAudioFrame) async throws {
+        try await onFrame(frame)
+        nextSequence[frame.sourceID] = frame.sequence + 1
+    }
+
+    /// Headphones that run empty or are put on, and a monitor that is taken away, stop a source. It is started again with what
+    /// the Mac uses now; the time in between shows up as missing audio.
+    private func sourceStopped(_ source: String, _ message: String) async {
+        let stoppedAt = ProcessInfo.processInfo.systemUptime
+        // stop() waits for this report, so it keeps hold of the capture.
+        guard !isStopping else { return await reportFailure(source, message, at: stoppedAt) }
+        // Only let go: the failed capture has torn itself down, and stop() on it would wait for this very callback.
+        let stoppedByUser = source == "system" && systemCapture?.stoppedByUser == true
+        if source == "microphone" { microphoneCapture = nil } else { systemCapture = nil }
+        // macOS must not ask in the middle of a meeting.
+        while !isStopping, source == "microphone" || (!stoppedByUser && systemAudioAllowed()) {
+            let now = ProcessInfo.processInfo.systemUptime
+            let recent = restartedAt[source, default: []].filter { now - $0 < 60 }
+            guard recent.count < 5 else { break }
+            restartedAt[source] = recent + [now]
+            try? await Task.sleep(nanoseconds: restartPause)
+            guard !isStopping else { break }
+            do {
+                if source == "microphone" {
+                    let connected = permissionService.audioInputDevices().contains { $0.id == deviceID }
+                    try await openMicrophone(connected ? deviceID : nil)
+                } else {
+                    try await openSystemAudio()
+                }
+                NSLog("Parello: %@ stopped (%@) and was started again.", source, message)
+                return
+            } catch {}
+        }
+        // Stopped by the person meanwhile: a late report could reach the next recording.
         guard !isStopping else { return }
-        do { try await onFrame(frame) }
+        await reportFailure(source, message, at: stoppedAt)
+    }
+
+    private func deliverSystemFrame(_ frame: MeetingAudioFrame) async {
+        do { try await deliver(frame) }
         catch {
             if let systemCapture {
                 systemCapture.stopAfterDeliveryFailure(error.localizedDescription)
@@ -369,9 +433,9 @@ final class SystemAudioCapture: NSObject, SCStreamOutput, SCStreamDelegate, @unc
     typealias FrameHandler = @Sendable (MeetingAudioFrame) async -> Void
     typealias FailureHandler = @Sendable (String) async -> Void
 
-    private let onFrame: FrameHandler
+    let onFrame: FrameHandler
     private let onMeter: @Sendable (Float) -> Void
-    private let onFailure: FailureHandler
+    let onFailure: FailureHandler
     private let sessionStartUptime: TimeInterval
     private var streamClock: CMClock?
     private let queue = DispatchQueue(label: "app.parello.system-audio", qos: .userInitiated)
@@ -385,17 +449,22 @@ final class SystemAudioCapture: NSObject, SCStreamOutput, SCStreamDelegate, @unc
         commonFormat: .pcmFormatFloat32, sampleRate: Double(AudioFrame.sampleRate), channels: 1, interleaved: false
     )!
     private var chunker = MeetingPCMChunker()
-    private var sequence = 0
+    private let firstSequence: Int
+    private(set) var sequence: Int
+    private(set) var stoppedByUser = false
     private var startOffsetSeconds = 0.0
     private var lastInputEndTimestamp: Double?
 
     init(
         sessionStartUptime: TimeInterval,
+        firstSequence: Int,
         onFrame: @escaping FrameHandler,
         onMeter: @escaping @Sendable (Float) -> Void,
         onFailure: @escaping FailureHandler
     ) {
         self.sessionStartUptime = sessionStartUptime
+        self.firstSequence = firstSequence
+        sequence = firstSequence
         self.onFrame = onFrame
         self.onMeter = onMeter
         self.onFailure = onFailure
@@ -473,6 +542,7 @@ final class SystemAudioCapture: NSObject, SCStreamOutput, SCStreamDelegate, @unc
 
     func stream(_ stream: SCStream, didStopWithError error: Error) {
         let message = "System audio capture stopped: \(error.localizedDescription)"
+        stoppedByUser = (error as? SCStreamError)?.code == .userStopped
         queue.async { self.enqueueFailure(message) }
     }
 
@@ -563,7 +633,7 @@ final class SystemAudioCapture: NSObject, SCStreamOutput, SCStreamDelegate, @unc
         let frame = MeetingAudioFrame(
             sourceID: "system", sequence: current,
             timestampSeconds: timestampSeconds ?? MeetingAudioTimeline.timestamp(
-                startOffsetSeconds: startOffsetSeconds, sequence: current
+                startOffsetSeconds: startOffsetSeconds, sequence: current - firstSequence
             ),
             pcmFloat32: data, level: level
         )

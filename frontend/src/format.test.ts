@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { fmtHours, formatCaptureGap, latestPerRecording, recency, shownAt } from "./format";
+import { fmtHours, formatCaptureGap, latestPerRecording, recency, sentence, shownAt } from "./format";
 import type { Job } from "./types";
 
 const job = (id: string, created_at: number, status: Job["status"], retry_of: string | null = null) =>
@@ -44,4 +44,8 @@ it("says that a source which never started was not recorded", () => {
   const gap = { source_id: "system", reason: "source_failure", message: "macOS hasn’t allowed it." };
   expect(formatCaptureGap({ ...gap, timestamp_s: 0 })).toBe("System audio: not recorded — macOS hasn’t allowed it.");
   expect(formatCaptureGap({ ...gap, timestamp_s: 75 })).toContain("System audio: stopped at ");
+});
+
+it("ends a message with one full stop, so that another sentence can follow", () => {
+  expect(["Gone", "Gone.", "Gone? ", "Wait…"].map(sentence)).toEqual(["Gone.", "Gone.", "Gone?", "Wait…"]);
 });

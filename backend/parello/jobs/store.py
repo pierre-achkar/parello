@@ -36,20 +36,19 @@ RETENTION_SECONDS = 30 * 86400
 
 
 def _output_folder_name(title: str) -> str:
-    if re.fullmatch(r"Recording \d{1,2} \w{3} \d{4}, \d\d:\d\d", title):   # `recording_title`
-        return title.replace(":", ".")   # Finder allows no colon
-    safe = re.sub(r'[<>:"/\\|?*\x00-\x1f\x7f]+', " ", title.lower()).strip()
-    stem = re.sub(r"\s+", "_", safe).strip(".")
+    """The title as it is, without what a folder name cannot hold."""
+    name = re.sub(r"(?<=\d):(?=\d)", ".", title)   # a time: Finder allows no colon
+    name = re.sub(r'[<>:"/\\|?*\x00-\x1f\x7f]+', " ", name)
+    stem = " ".join(name.split()).strip(". ")
     # Keep room for filesystem suffixes even for multi-byte titles.
-    return stem.encode("utf-8")[:180].decode("utf-8", errors="ignore") or "transcription"
+    return stem.encode("utf-8")[:180].decode("utf-8", errors="ignore").strip() or "Transcription"
 
 
 def _reserve_output_folder(root: Path, title: str) -> Path:
     stem = _output_folder_name(title)
-    another = " ({})" if " " in stem else "_{}"
     root.mkdir(parents=True, exist_ok=True)
     for number in range(1, 10001):
-        candidate = root / (stem if number == 1 else stem + another.format(number))
+        candidate = root / (stem if number == 1 else f"{stem} ({number})")
         try:
             candidate.mkdir()
             return candidate
@@ -160,7 +159,9 @@ class JobStore:
                             entry["title"] = title
                             if job.status == "done" and job.out_dir:
                                 source_folder = Path(job.out_dir)
-                                same_name = source_folder.name == stem or job.output_name_base == stem
+                                # A Mac disk ignores capital letters: for it, a new spelling is the same folder.
+                                same_name = stem.casefold() in (source_folder.name.casefold(),
+                                                                (job.output_name_base or "").casefold())
                                 if not same_name:
                                     if not self.output_folder(job):
                                         raise OSError("The transcription folder is unavailable.")
@@ -315,6 +316,16 @@ class JobStore:
                     self.discard_journal(path.name)
         except Exception:
             log.exception("Could not remove leftover audio")
+
+    def _hide_program_files(self) -> None:
+        """Once per start: in folders of versions up to 0.1.2, Finder still shows these files."""
+        from ..core import formats
+        for job in self.list():
+            with contextlib.suppress(OSError):   # a disk that is not connected, or a folder without access
+                folder = self.output_folder(job)
+                for path in folder.iterdir() if folder else ():
+                    if path.name.startswith(f"{job.stem}."):
+                        formats.hide(path)
 
     def _owns_output_folder(self, job: Job) -> bool:
         if not job.out_dir:
@@ -543,6 +554,7 @@ class JobStore:
 
     def _run_forever(self) -> None:
         self._remove_leftovers()
+        self._hide_program_files()
         self.sweep_audio()
         while True:
             try:

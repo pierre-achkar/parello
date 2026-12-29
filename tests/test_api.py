@@ -454,10 +454,33 @@ class TestFileIsolation:
         original = Path(client.get(location).json()["path"])
         response = client.post(f"/api/jobs/{finished.id}/title", json={"title": "Weekly Team Sync"})
         assert response.status_code == 200
-        assert client.get(location).json() == {"path": str(original.with_name("weekly_team_sync"))}
+        assert client.get(location).json() == {"path": str(original.with_name("Weekly Team Sync"))}
         assert not original.exists()
         transcript = client.get(f"/api/jobs/{finished.id}/files/meeting.diarized.txt")
         assert transcript.status_code == 200 and b"Speaker 1: hello" in transcript.content
+
+    @pytest.mark.skipif(not hasattr(os, "chflags"), reason="only macOS can hide a file from Finder")
+    def test_edited_results_stay_hidden_in_finder(self, client, finished, monkeypatch):
+        """A saved edit replaces the file, and the new one must be hidden again."""
+        from helpers import shown_in_finder
+
+        monkeypatch.setattr("parello.api.routes.brief.build_provider", lambda _opts: None)
+        monkeypatch.setattr("parello.api.routes.brief.generate", lambda *_a: {
+            "schema": "brief/sections-v1", "generated_at": "t1", "template": {"id": "tasks", "name": "Tasks"},
+            "meeting": {"title": "Talk", "date": None, "time": None, "participants": [], "diarized": True},
+            "sections": [{"title": "Tasks", "items": ["Send"],
+                          "tasks": [{"text": "Send", "owner": None, "due": None}]}]})
+        for action, body in (
+            ("speakers", {"names": {"Speaker 1": "Anna"}}),
+            ("brief", None),
+            ("brief/tasks", {"key": "0:0", "done": True, "generated_at": "t1"}),
+            ("speakers/reset", None),
+        ):
+            reply = client.post(f"/api/jobs/{finished.id}/{action}", json=body)
+            assert reply.status_code == 200, (action, reply.text)
+            shown = shown_in_finder(Path(finished.out_dir))
+            assert not [name for name in shown if name.endswith((".json", ".rttm"))], action
+        assert shown == ["meeting.brief.md", "meeting.diarized.srt", "meeting.diarized.txt"]
 
     def test_folder_location_does_not_follow_a_replaced_output_symlink(self, client, finished, tmp_path):
         directory = Path(finished.out_dir)

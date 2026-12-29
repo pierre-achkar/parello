@@ -1,5 +1,9 @@
 import json
+import os
 
+import pytest
+
+from helpers import shown_in_finder
 from parello.core import formats
 
 
@@ -93,6 +97,15 @@ class TestWriters:
     def test_json_round_trips_unicode(self, tmp_path):
         p = formats.write_json(tmp_path / "x.json", {"t": "grüß dich"})
         assert json.loads(p.read_text(encoding="utf-8"))["t"] == "grüß dich"
+
+    @pytest.mark.skipif(not hasattr(os, "chflags"), reason="only macOS can hide a file from Finder")
+    def test_finder_shows_only_the_files_for_people(self, tmp_path):
+        formats.write(tmp_path / "talk.txt", "Hello.")
+        formats.write_vtt(tmp_path / "talk.vtt", [{"start": 0, "end": 1, "text": "Hello."}])
+        formats.write_rttm(tmp_path / "talk.rttm", [], "talk")
+        for payload in ({}, {"edited": True}):   # a file that is written again is a new file
+            formats.write_json(tmp_path / "talk.json", payload)
+            assert shown_in_finder(tmp_path) == ["talk.txt", "talk.vtt"]
 
     def test_long_unicode_subtitles_keep_absolute_time(self, tmp_path):
         cues = [{"start": 3661.25, "end": 3662.5, "speaker": "Jörg",

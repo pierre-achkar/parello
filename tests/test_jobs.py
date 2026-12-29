@@ -1,4 +1,5 @@
 import json
+import os
 import threading
 import time
 from concurrent.futures import ThreadPoolExecutor
@@ -8,6 +9,7 @@ import pytest
 
 from pathlib import Path
 
+from helpers import shown_in_finder
 from parello import jobs
 from parello.jobs import worker
 
@@ -111,6 +113,13 @@ def test_refinement_copies_the_live_draft_and_keeps_its_source_for_retry(tmp_pat
     assert destination == out_dir / "meeting.live.json"
     assert destination.read_text(encoding="utf-8") == source.read_text(encoding="utf-8")
     assert source.is_file(), "a refinement must not consume the only saved live draft"
+
+
+@pytest.mark.skipif(not hasattr(os, "chflags"), reason="only macOS can hide a file from Finder")
+def test_a_live_draft_from_an_older_version_is_hidden_next_to_the_result(tmp_path):
+    (tmp_path / "talk.live.json").write_text("{}")
+    worker.copy_live_transcript(tmp_path / "talk.live.json", tmp_path / "Talk", "talk")
+    assert shown_in_finder(tmp_path / "Talk") == []
 
 
 def test_worker_writes_live_provenance_into_final_transcript(monkeypatch, tmp_path):
@@ -272,20 +281,66 @@ class TestStore:
         while any(job.status != "done" for job in (first, second, third, fourth, fifth)) and time.monotonic() < deadline:
             time.sleep(.01)
 
-        assert Path(third.out_dir) == parent / "weekly_team_sync"
+        assert Path(third.out_dir) == parent / "Weekly Team Sync"
         assert fourth.title == fifth.title == "Recording 3 Dec 2026, 09:05"
         assert Path(fourth.out_dir) == parent / "Recording 3 Dec 2026, 09.05"      # Finder allows no colon
         assert Path(fifth.out_dir) == parent / "Recording 3 Dec 2026, 09.05 (2)"
         assert Path(first.out_dir).parent == tmp_path / "out"
-        assert Path(first.out_dir).name == "client_call"
-        assert Path(second.out_dir).name == "client_call_2"
+        assert Path(first.out_dir).name == "Client Call"
+        assert Path(second.out_dir).name == "Client Call (2)"
         assert store.rename_recording_title(second.id, "  Q4-Review / Notes  ")
         renamed = Path(store.get(second.id).out_dir)
         assert renamed.parent == tmp_path / "out"
-        assert renamed.name == "q4-review_notes"
+        assert renamed.name == "Q4-Review Notes"
         assert (renamed / "original.txt").read_text() == "Client Call.M4A"
         assert (Path(first.out_dir) / "original.txt").is_file()
         assert self.store(tmp_path).get(second.id).out_dir == str(renamed)
+
+    def finished_job(self, store, folder, title="Talk"):
+        job = jobs.new_job(source=folder.parents[1] / "in" / "talk.wav", filename="talk.wav", mode="transcribe",
+                           language="auto", title=title)
+        folder.mkdir(parents=True)
+        for name in ("talk.txt", "talk.json", "talk.speakers.original.json", "talk.rttm", "notes.json"):
+            (folder / name).write_text(name)
+        job.status, job.out_dir = "done", str(folder)
+        store.submit(job)
+        return job
+
+    @pytest.mark.parametrize(("title", "folder"), [
+        ("Recording 27 Dec 2026, 13:31", "Recording 27 Dec 2026, 13.31"),   # Finder allows no colon
+        ("Budget: Q4 / plan?", "Budget Q4 plan"),
+        ("  Köln_2  ", "Köln_2"),
+        ("../.hidden", "hidden"),
+        ("???", "Transcription"),
+        ("ü" * 120, "ü" * 90),
+    ])
+    def test_a_folder_is_called_like_its_recording(self, tmp_path, title, folder):
+        store = self.store(tmp_path)
+        job = self.finished_job(store, tmp_path / "out" / "talk")
+        assert store.rename_recording_title(job.id, title)
+        assert [path.name for path in (tmp_path / "out").iterdir()] == [folder]
+
+    def test_other_capital_letters_alone_keep_the_folder(self, tmp_path):
+        """For a Mac disk both names are the same folder, so a new one would become "Weekly Sync (2)"."""
+        store = self.store(tmp_path)
+        job = self.finished_job(store, tmp_path / "out" / "weekly sync", "weekly sync")
+        assert store.rename_recording_title(job.id, "Weekly Sync")
+        assert job.title == "Weekly Sync"
+        assert [path.name for path in (tmp_path / "out").iterdir()] == ["weekly sync"]
+
+    @pytest.mark.skipif(not hasattr(os, "chflags"), reason="only macOS can hide a file from Finder")
+    def test_the_next_start_hides_the_files_for_programs_in_older_folders(self, tmp_path):
+        folder = tmp_path / "out" / "talk"
+        self.finished_job(self.store(tmp_path), folder)
+        assert "talk.json" in shown_in_finder(folder)
+
+        self.store(tmp_path)
+        deadline = time.monotonic() + 5
+        while len(shown_in_finder(folder)) > 2 and time.monotonic() < deadline:
+            time.sleep(.01)
+
+        assert shown_in_finder(folder) == ["notes.json", "talk.txt"]   # notes.json is not from Parello
+        assert (folder / "talk.json").read_text() == "talk.json"
 
     def test_completed_folder_rename_restores_old_path_when_final_state_write_fails(self, tmp_path, monkeypatch):
         store = self.store(tmp_path)

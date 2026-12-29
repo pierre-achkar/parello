@@ -71,6 +71,7 @@ def _write_pair(out_dir: Path, stem: str, markdown: str, record: dict) -> None:
             tmp.write_text(final[path], encoding="utf-8")
         for tmp, path in temps.items():
             os.replace(tmp, path)
+            formats.hide(path)
     except OSError as exc:
         for tmp in temps:
             tmp.unlink(missing_ok=True)

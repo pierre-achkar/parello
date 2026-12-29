@@ -108,6 +108,7 @@ def _keep_originals(out_dir: Path, stem: str) -> None:
         source, saved = out_dir / f"{stem}.{kind}.json", _original(out_dir, stem, kind)
         if source.is_file() and not saved.exists():
             shutil.copyfile(source, saved)
+            formats.hide(saved)
 
 
 def _save(out_dir: Path, stem: str, utterances: Optional[list[dict]] = None,

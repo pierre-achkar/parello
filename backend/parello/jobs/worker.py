@@ -261,9 +261,12 @@ def _do_work(spec: dict, q) -> dict:
 
 def copy_live_transcript(source: Path, out_dir: Path, stem: str) -> Path:
     """Copy draft provenance into this run without consuming the retry source."""
+    from ..core import formats
+
     out_dir.mkdir(parents=True, exist_ok=True)
     target = out_dir / f"{stem}.live.json"
     shutil.copy2(source, target)
+    formats.hide(target)
     return target
 
 

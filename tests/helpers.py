@@ -5,7 +5,13 @@ it has to live in an importable module rather than inside a test function.
 """
 
 import os
+import stat
 import time
+
+
+def shown_in_finder(folder):
+    """What Finder shows of a folder. Only macOS knows this mark."""
+    return sorted(p.name for p in folder.iterdir() if not p.stat().st_flags & stat.UF_HIDDEN)
 
 
 def chatty(q, marker):

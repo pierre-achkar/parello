@@ -2,8 +2,11 @@
 
 from __future__ import annotations
 
+import contextlib
 import json
+import os
 import re
+import stat
 from pathlib import Path
 from typing import Any
 
@@ -119,7 +122,18 @@ def write(path: Path, content: str) -> Path:
     tmp = path.with_suffix(path.suffix + ".tmp")
     tmp.write_text(content, encoding="utf-8")
     tmp.replace(path)
+    hide(path)
     return path
+
+
+def hide(path: Path) -> None:
+    """Finder does not show the results that only programs read. They stay in place (Cmd+Shift+. shows them)."""
+    if path.suffix not in (".json", ".rttm") or not hasattr(os, "chflags"):
+        return
+    with contextlib.suppress(OSError):   # some external disks cannot store this mark
+        flags = path.stat().st_flags
+        if not flags & stat.UF_HIDDEN:
+            os.chflags(path, flags | stat.UF_HIDDEN)
 
 
 def write_json(path: Path, payload: dict[str, Any]) -> Path:

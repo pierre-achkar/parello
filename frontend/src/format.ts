@@ -29,6 +29,9 @@ export function fmtDur(seconds: number | null | undefined): string {
   return h ? `${h}:${pad(m)}:${pad(rest)}` : `${m}:${pad(rest)}`;
 }
 
+/** A message as a full sentence, so that another one can follow it. */
+export const sentence = (text: string) => (/[.!?…]$/.test(text.trim()) ? text.trim() : `${text.trim()}.`);
+
 /** Weekly transcribed time: minutes under an hour, so a short import never reads "0.0 h". */
 export function fmtHours(hours: number): string {
   if (hours >= 1) return `${hours.toFixed(1)} h`;

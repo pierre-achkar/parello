@@ -60,6 +60,7 @@ Your recordings, transcripts, dictations and settings stay as they are.
 - **Vocabulary** now says what it does: it fixes words that dictation gets wrong. A new term needs both what Parello writes and what to change it to. Terms you added alone are kept and marked “No effect yet”.
 - **Record from** on Transcribe keeps your choice. Parello remembers whether you record the microphone, system audio or both, also after you quit it, and the Flow Bar's record button uses the same choice.
 - Parello no longer says “Load failed” now and then when nothing is wrong.
+- A recording goes on when you put headphones on, when they run empty or when you unplug a monitor. Before, that could end your microphone or the other side for the rest of the meeting. If a source cannot be started again, the page keeps saying so.
 - Parello notices when you are on a call. **Transcribe** then offers **Record both**, and **Record** on the Flow Bar's “Record this meeting?” records both sides too. It only asks; nothing is recorded without your click.
 - If macOS has not allowed Parello to record system audio, a recording of both sides goes on with your microphone and says so. Before, it did not start at all.
 

@@ -248,7 +248,6 @@ def recover_live_session(session_id: str, ctx: Ctx):
 
     timestamp = datetime.now().strftime("%Y%m%d_%H%M%S")
     recording_path = reserve_path(ctx.input_dir, f"live-recovered-{timestamp}.wav")
-    materialized = None
     job_submitted = False
     try:
         materialized = ctx.recording_journal.materialize(
@@ -266,7 +265,6 @@ def recover_live_session(session_id: str, ctx: Ctx):
             capture={
                 "recovered": True,
                 "journal_id": session_id,
-                "source_tracks": [Path(path).name for path in materialized["source_tracks"]],
                 "gaps": materialized["gaps"],
             },
             recorded_at=summary["created_at"],
@@ -297,14 +295,6 @@ def recover_live_session(session_id: str, ctx: Ctx):
             except Exception:
                 log.exception("Could not restore interrupted state for %s", session_id)
             recording_path.unlink(missing_ok=True)
-            if materialized is not None:
-                for track_path in materialized["source_tracks"]:
-                    Path(track_path).unlink(missing_ok=True)
-                if materialized["source_tracks"]:
-                    try:
-                        Path(materialized["source_tracks"][0]).parent.rmdir()
-                    except OSError:
-                        pass
         raise HTTPException(status_code=500, detail=f"Could not recover the recording: {exc}") from exc
 
 
@@ -854,7 +844,6 @@ async def live_socket(ws: WebSocket) -> None:
                 "segments": final.get("segments", []),
             })
         capture["journal_id"] = journal_session.id
-        capture["source_tracks"] = [Path(path).name for path in materialized["source_tracks"]]
         capture["gaps"] = materialized["gaps"]
 
         # Anything the "stop" message leaves out falls back to the saved

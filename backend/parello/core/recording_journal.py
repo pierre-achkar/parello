@@ -324,7 +324,7 @@ class RecordingJournal:
         *,
         replace_empty_destination: bool = False,
     ) -> dict[str, Any]:
-        """Build per-source WAVs and a bounded-memory synchronized mono mix."""
+        """Write the recording: a bounded-memory, synchronized mono mix of its sources."""
         identifier = _validate_session_id(session_id)
         destination = Path(destination).expanduser().resolve()
         manifest = self._read_manifest(identifier)
@@ -332,14 +332,10 @@ class RecordingJournal:
         if summary["status"] == "unreadable" or not any(s["committed_chunks"] for s in summary["sources"]):
             raise JournalError("No recoverable audio chunks are available.")
 
-        source_root = destination.parent / f"{destination.stem}.sources"
         if os.path.lexists(destination):
             info = destination.lstat()
             if not replace_empty_destination or not stat.S_ISREG(info.st_mode) or info.st_size != 0:
                 raise JournalError("A recovery output already exists; choose a new destination.")
-        if source_root.exists():
-            raise JournalError("A recovery output already exists; choose a new destination.")
-        temp_source_root = destination.parent / f".{source_root.name}.{uuid.uuid4().hex}.tmp"
         first_timestamps = [
             float(chunk["timestamp_s"])
             for source in manifest["sources"].values()
@@ -361,38 +357,33 @@ class RecordingJournal:
         if shutil.disk_usage(destination.parent).free < estimated_output_bytes + safety_margin:
             raise JournalError("There is not enough free disk space to prepare the recording safely.")
 
-        temp_source_root.mkdir(mode=0o700)
-        published_source_root = False
+        # Both are gone again on return; `JobStore` removes what a killed process leaves of them.
+        temp_tracks = destination.with_name(f".{destination.stem}.{uuid.uuid4().hex}.tmp")
+        temp_mix = destination.with_name(f".{destination.name}.{uuid.uuid4().hex}.tmp")
+        temp_tracks.mkdir(mode=0o700)
         published_destination = False
         track_paths: list[Path] = []
-        temp_mix = destination.with_name(f".{destination.name}.{uuid.uuid4().hex}.tmp")
         try:
             for source_id, source in manifest["sources"].items():
-                target = temp_source_root / f"{source_id}.wav"
+                target = temp_tracks / f"{source_id}.wav"
                 self._write_source_wav(identifier, source, target, timeline_start)
                 if target.is_file():
                     track_paths.append(target)
             if not track_paths:
                 raise JournalError("No verified audio chunks are available.")
             self._mix_wavs(track_paths, temp_mix)
-            os.replace(temp_source_root, source_root)
-            published_source_root = True
-            _fsync_directory(destination.parent)
             os.replace(temp_mix, destination)
             published_destination = True
             _fsync_directory(destination.parent)
         except BaseException:
-            shutil.rmtree(temp_source_root, ignore_errors=True)
-            if published_source_root:
-                shutil.rmtree(source_root, ignore_errors=True)
             if published_destination:
                 destination.unlink(missing_ok=True)
             raise
         finally:
+            shutil.rmtree(temp_tracks, ignore_errors=True)
             temp_mix.unlink(missing_ok=True)
         return {
             "path": str(destination),
-            "source_tracks": [str(source_root / path.name) for path in track_paths],
             "duration": self._wav_duration(destination),
             "gaps": [
                 {"source_id": source["id"], **gap}

@@ -91,7 +91,9 @@ export function useQuietStop(live: LiveState, mode: QuietMode, onStop: () => voi
     const c = clock.current = new QuietClock(Date.now(), mode);
     const id = window.setInterval(() => {
       const { live: l, onStop: stop } = latest.current;
-      const interrupted = l.pausedAt !== null || l.notice !== null || (l.lagSeconds ?? 0) > LAG_PAUSE_SECONDS;
+      // With one side missing, silence does not mean that the meeting is over.
+      const sideMissing = l.sourceStopped !== undefined || l.microphoneOnly === true;
+      const interrupted = l.pausedAt !== null || l.notice !== null || sideMissing || (l.lagSeconds ?? 0) > LAG_PAUSE_SECONDS;
       const result = c.tick(Date.now(), interrupted);
       // Keep the same object while nothing changed, so the 1 s tick does not re-render.
       setWarning((prev) => (prev?.stopsAt ?? -1) === (result.warning?.stopsAt ?? -1) && !prev === !result.warning

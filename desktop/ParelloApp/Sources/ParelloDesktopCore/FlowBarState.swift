@@ -118,6 +118,8 @@ public struct FlowBarState: Equatable, Sendable {
 
     public var showsAccessibilityRecovery: Bool { accessibilityPermissionNeeded }
 
+    public static let limitNote = "A dictation can be 2 minutes long. Start a new one to go on."
+
     public var statusLabel: String {
         switch phase {
         case .hidden: ""
@@ -129,7 +131,7 @@ public struct FlowBarState: Equatable, Sendable {
         case .cleaning: "Cleaning up…"
         case .inserting: "Inserting…"
         case .completed:
-            if warningMessage != nil {
+            if warningMessage != nil, warningMessage != Self.limitNote {
                 insertionVerified == true ? "Original transcript inserted" : "Original transcript pasted (not confirmed)"
             }
             else { insertionVerified == true ? "Inserted" : "Pasted (not confirmed)" }
@@ -189,5 +191,11 @@ enum FlowBarResultText {
         guard case .string(let warning)? = payload["cleanup_warning"] else { return nil }
         let trimmed = warning.trimmingCharacters(in: .whitespacesAndNewlines)
         return trimmed.isEmpty ? nil : trimmed
+    }
+
+    /// Cleanup often cannot finish the longest dictations, so both reasons can apply.
+    static func warning(from payload: [String: JSONValue], reachedLimit: Bool) -> String? {
+        let reasons = [reachedLimit ? FlowBarState.limitNote : nil, cleanupWarning(from: payload)].compactMap { $0 }
+        return reasons.isEmpty ? nil : reasons.joined(separator: " ")
     }
 }

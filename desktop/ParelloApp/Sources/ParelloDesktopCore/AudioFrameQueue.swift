@@ -218,8 +218,7 @@ public final class AudioFrameQueue: @unchecked Sendable {
         }
         if let maxAcceptedSamples,
            (budgetCount > maxAcceptedSamples || acceptedSamples > maxAcceptedSamples - budgetCount) {
-            state = .failed
-            available.signal()
+            // No failure: what was accepted until now is still delivered.
             throw DictationProtocolError("session_audio_limit", "Dictation sessions are limited to 120 seconds")
         }
         guard budgetCount <= maxPendingSamples,

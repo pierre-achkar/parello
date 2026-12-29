@@ -136,6 +136,17 @@ class TestLiveSegments:
         assert [segment["text"] for segment in segments] == ["First sentence.", " Second sentence!"]
         assert [segment["id"] for segment in segments] == ["live-0", "live-1"]
 
+    def test_a_space_that_is_its_own_token_stays(self):
+        """The model writes " $12." as four tokens: a lone space, "$", "12" and "."."""
+        settled = [Token(text, n, n + 1) for n, text in enumerate([" It", " is", " ", "$", "12", ".", " ", "90", " days", ".", " In", " "])]
+
+        segments = live._live_segments_from_tokens(settled, [])
+        still_open = live._live_segments_from_tokens(settled, [Token("7", 12, 13)])
+
+        assert [segment["text"] for segment in segments] == [" It is $12.", " 90 days.", " In"]
+        assert [segment["start"] for segment in segments] == [0, 7, 10]
+        assert still_open[-1] == {"id": "live-2", "start": 10, "end": 13, "text": " In 7", "state": "provisional"}
+
 
 class TestOpenStream:
     def test_each_call_creates_a_fresh_model_stream_context(self):

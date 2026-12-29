@@ -216,6 +216,7 @@ def _live_segments_from_tokens(finalized_tokens, draft_tokens, *, finalized_text
                 flush()
 
     found_tokens = False
+    space = ""  # can be a token of its own, for example before "$12"; it goes with the next one
     for tokens, state in (
         (finalized_tokens or [], "committed"),
         (draft_tokens or [], "provisional"),
@@ -223,9 +224,11 @@ def _live_segments_from_tokens(finalized_tokens, draft_tokens, *, finalized_text
         for token in tokens:
             text = getattr(token, "text", None) or str(token)
             if not text.strip():
+                space = text
                 continue
             found_tokens = True
-            append_text(text, getattr(token, "start", None), getattr(token, "end", None), state)
+            append_text(space + text, getattr(token, "start", None), getattr(token, "end", None), state)
+            space = ""
     if not found_tokens:
         # Older streaming-library versions may provide only the text snapshot.
         append_text(finalized_text or "", None, None, "committed")

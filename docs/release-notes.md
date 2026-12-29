@@ -33,6 +33,7 @@ Your recordings, transcripts, dictations and settings stay as they are.
 - Speaker labels are not ticked in advance any more. They have their own **Download** button, also in **Settings › Models**, and **Not now** on Home takes the offer away.
 - Cancelling the download of the speech model deletes the unfinished part, as for the AI model. The next download starts fresh.
 - While you record, the live text uses the full width of Transcribe. Import comes back when the recording stops.
+- Live text keeps the space before an amount: “is $12”, not “is$12”.
 - The Dictation page is simpler: your shortcut in one line, then your dictations. Length, language and cleanup are in the details of each dictation.
 - Dictation cleanup is off in a new installation. Turn it on in **Rewrites**. If you already use Parello, your setting stays as it is.
 - The Flow Bar has a new, smaller design that matches the app, in light and dark, with shorter messages.

@@ -200,6 +200,23 @@ def test_oversized_chunk_is_rejected_before_sample_validation_or_conversion(tmp_
     assert journal.get_session("oversized")["bytes_committed"] == 0
 
 
+def test_both_sides_are_mixed_into_one_file_and_nothing_else_stays(tmp_path):
+    journal = RecordingJournal(tmp_path / "journals")
+    session = journal.create_session([_source(), {"id": "system", "label": "System audio", "sample_rate": 16_000}],
+                                     session_id="call")
+    session.append(source_id="microphone", sequence=0, timestamp_s=0, samples=np.full(16_000, 0.5, np.float32))
+    session.append(source_id="system", sequence=0, timestamp_s=1, samples=np.full(16_000, 0.1, np.float32))
+
+    result = journal.materialize("call", tmp_path / "call.wav")
+
+    assert sorted(p.name for p in tmp_path.iterdir()) == ["call.wav", "journals"]
+    assert result["path"] == str(tmp_path / "call.wav") and result["duration"] == 2
+    with wave.open(str(tmp_path / "call.wav"), "rb") as audio:
+        sound = np.frombuffer(audio.readframes(audio.getnframes()), dtype="<i2")
+    # The microphone in the first second, the other side in the next.
+    assert sound[8_000] == pytest.approx(0.25 * 32767, abs=2) and sound[24_000] == pytest.approx(0.1 * 32767, abs=2)
+
+
 def test_materialized_wavs_are_fsynced_before_their_names_are_published(tmp_path, monkeypatch):
     journal = RecordingJournal(tmp_path / "journals")
     session = journal.create_session([_source()], session_id="durable-wavs")
@@ -298,8 +315,7 @@ def test_materialization_checks_disk_space_before_creating_partial_outputs(tmp_p
     with pytest.raises(JournalError, match="free disk space"):
         journal.materialize("low-disk", destination)
 
-    assert not destination.exists()
-    assert not destination.with_name("recovered.sources").exists()
+    assert [p.name for p in tmp_path.iterdir()] == ["journals"]
 
 
 def test_source_failure_is_kept_as_a_timestamped_gap(tmp_path):

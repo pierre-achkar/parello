@@ -2,6 +2,7 @@
 
 import time
 
+import numpy as np
 import pytest
 
 from parello import jobs
@@ -190,3 +191,134 @@ def test_saving_settings_sweeps_now(tmp_path, monkeypatch):
         job = make(ctx.store, ctx.input_dir)
         assert c.post("/api/settings", json={"audio_retention": "after_final"}).status_code == 200
         assert job.audio_deleted_at and not (ctx.input_dir / "a.wav").exists()
+
+
+# --- one audio file per recording -------------------------------------------
+
+@pytest.fixture
+def live(tmp_path, monkeypatch):
+    """A stopped live recording as versions up to 0.1.2 left it: the recording, its separate sides and the recovery copy."""
+    monkeypatch.setattr(JobStore, "_run_forever", lambda self: None)   # the tests call the clean-up themselves
+
+    def build(status="done"):
+        inp, out = tmp_path / "in", tmp_path / "out"
+        inp.mkdir()
+        out.mkdir()
+        journal = _journal(inp / ".live-sessions")
+        _session(journal, "meeting", "stopped")
+        store = JobStore(out, inp, state_file=tmp_path / "jobs.json", discard_journal=journal.discard_stopped)
+        job = make(store, inp, "live-1.wav", status=status)
+        job.origin, job.capture = "live", {"journal_id": "meeting"}
+        (inp / "live-1.sources").mkdir()
+        (inp / "live-1.sources" / "mic.wav").write_bytes(b"audio")
+        return store, job, inp, journal
+    return build
+
+
+def _session(journal, name, status):
+    session = journal.create_session([{"id": "mic", "label": "Mic", "sample_rate": 16000}], session_id=name)
+    session.append(source_id="mic", sequence=0, timestamp_s=0.0, samples=np.zeros(160, np.float32))
+    journal.mark_status(name, status)
+
+
+def _audio(inp):
+    return sorted(str(p.relative_to(inp)) for p in inp.rglob("*") if p.suffix in (".wav", ".pcm", ".tmp"))
+
+
+def test_a_finished_recording_keeps_one_audio_file(live):
+    store, job, inp, _ = live()
+    store.sweep_audio()
+    assert _audio(inp) == ["live-1.wav"]
+    assert job.retryable and job.audio_deleted_at is None
+
+
+@pytest.mark.parametrize("status", ["queued", "running", "error", "cancelled"])
+def test_copies_stay_until_the_transcript_is_final(live, status):
+    store, _, inp, _ = live(status)
+    before = _audio(inp)
+    store.sweep_audio()
+    assert _audio(inp) == before and len(before) == 3
+
+
+def test_copies_stay_while_another_version_is_running(live):
+    store, job, inp, _ = live()
+    retry = make(store, inp, "live-1.wav", status="running")
+    retry.capture = dict(job.capture)
+    store.sweep_audio()
+    assert len(_audio(inp)) == 3
+
+
+def test_copies_stay_when_the_recording_itself_is_missing(live):
+    store, _, inp, _ = live()
+    (inp / "live-1.wav").unlink()
+    store.sweep_audio()
+    assert len(_audio(inp)) == 2
+
+
+@pytest.mark.parametrize("status", ["done", "error"])
+def test_removing_a_recording_with_its_files_leaves_no_audio(live, status):
+    store, job, inp, _ = live(status)
+    assert store.delete(job.id, remove_files=True)
+    assert _audio(inp) == [] and not (inp / ".live-sessions" / "meeting").exists()
+
+
+def test_removing_one_version_keeps_the_audio_for_the_other(live):
+    store, job, inp, _ = live("error")
+    retry = make(store, inp, "live-1.wav", status="error")
+    retry.capture = dict(job.capture)
+    before = _audio(inp)
+    assert store.delete(job.id, remove_files=True)
+    assert _audio(inp) == before
+    assert store.delete(retry.id, remove_files=True)
+    assert _audio(inp) == []
+
+
+def test_removing_only_from_the_list_keeps_the_recording(live):
+    store, job, inp, _ = live()
+    assert store.delete(job.id)
+    assert "live-1.wav" in _audio(inp)
+
+
+def test_the_next_start_removes_what_was_left_of_removed_recordings(live, tmp_path, monkeypatch):
+    store, job, inp, _ = live()
+    store.delete(job.id)                              # as 0.1.2 did it: the list and the recording itself
+    (inp / "live-1.wav").unlink()
+    (inp / ".live-2.wav.abc.tmp").write_bytes(b"audio")   # Parello was killed while it saved this one
+    (inp / ".live-2.abc.tmp").mkdir()
+    (inp / ".live-2.abc.tmp" / "mic.wav").write_bytes(b"audio")
+    monkeypatch.undo()
+    from parello.core import inference
+    monkeypatch.setattr(inference, "default_lock_path", lambda: tmp_path / "inference.lock")
+    create_app(input_dir=inp, output_dir=tmp_path / "out", state_file=store.state_file)
+    for _ in range(100):
+        if not _audio(inp):
+            break
+        time.sleep(0.05)
+    assert _audio(inp) == []
+
+
+def _next_start(store, journal):
+    again = JobStore(store.output_root, store.input_root, state_file=store.state_file,
+                     discard_journal=journal.discard_stopped)
+    again._remove_leftovers()
+    again.sweep_audio()
+
+
+def test_the_next_start_leaves_other_recordings_alone(live):
+    store, _, inp, journal = live("error")
+    _session(journal, "interrupted", "interrupted")
+    (inp / "kept.wav").write_bytes(b"audio")          # removed from the list only: the file was kept on purpose
+    store.save()
+    before = _audio(inp)
+    _next_start(store, journal)
+    assert _audio(inp) == before and len(before) == 5
+
+
+@pytest.mark.parametrize("content", [None, "not json"])
+def test_without_a_readable_list_the_next_start_deletes_nothing(live, content):
+    store, _, inp, journal = live()
+    before = _audio(inp)
+    if content is not None:
+        store.state_file.write_text(content)
+    _next_start(store, journal)
+    assert _audio(inp) == before and len(before) == 3

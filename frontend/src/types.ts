@@ -54,7 +54,6 @@ export interface Job {
   capture?: {
     recovered?: boolean;
     journal_id?: string;
-    source_tracks?: string[];
     gaps?: CaptureGap[];
   } | null;
   log?: string[];

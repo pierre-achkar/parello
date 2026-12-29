@@ -1436,7 +1436,7 @@ class TestLiveSocket:
         live_result = json.loads(Path(completed.live_transcript_path).read_text(encoding="utf-8"))
         assert live_result["segments"][0]["text"] == "heard 2 chunks"
 
-    def test_live_socket_keeps_microphone_and_system_audio_as_separate_tracks(self, client, live_ready):
+    def test_live_socket_saves_microphone_and_system_audio_as_one_recording(self, client, live_ready):
         sources = [
             {"id": "microphone", "label": "Built-in microphone", "sample_rate": 16_000},
             {"id": "system", "label": "System audio", "sample_rate": 16_000},
@@ -1463,9 +1463,7 @@ class TestLiveSocket:
         assert job["language"] == "de"
         assert job["capture"]["gaps"] == []
         recording = Path(client.app_state.store.get(job["id"]).source)
-        source_tracks = list(recording.parent.joinpath(f"{recording.stem}.sources").glob("*.wav"))
-        assert len(source_tracks) == 2
-        assert {track.stem for track in source_tracks} == {"microphone", "system"}
+        assert [p.name for p in recording.parent.glob("**/*.wav")] == [recording.name]
 
     def test_live_session_uses_the_live_language_not_the_file_language(self, client, live_ready):
         client.app_state.settings.set({**client.app_state.settings.get(), "language": "en", "live_language": "fr"})

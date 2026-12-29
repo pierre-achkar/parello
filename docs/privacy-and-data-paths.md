@@ -9,7 +9,7 @@ that can use the network. `scripts/verify_no_network.py` checks the core claim o
 | --- | --- |
 | Recordings and imported audio | Only the app's data folder, `~/Library/Application Support/Parello/` |
 | Transcripts, speaker labels, briefs, exports | `~/Documents/Parello` (or the output folder you chose) and the app's data folder |
-| Live recording chunks for crash recovery | `.live-sessions` inside the app's data folder |
+| Live recording chunks for crash recovery, until the final transcript is ready | `.live-sessions` inside the app's data folder |
 | Settings, dictionary, snippets, dictation history | The app's data folder |
 | Speech and speaker models | Hugging Face cache, `~/.cache/huggingface/hub` |
 
@@ -48,5 +48,7 @@ to 16 seconds offline.
 The Swift app layer, live recording, dictation and briefs are not run by the script; they use the same local
 backend and engines. The check covers one recording on one Mac, not every setting.
 
-Recording audio is kept by default. **Settings › Privacy › Recording audio** can delete it after 30 days or once the final transcript is ready; transcripts always stay.
-With either choice the audio is kept as long as speaker labels failed or are still waiting for that recording, because they cannot be added without it. Deleting the audio also removes the crash-recovery chunks in `.live-sessions` of the finished recording; interrupted recordings are never touched.
+Recording audio is kept by default, as one file per recording. **Settings › Privacy › Recording audio** can delete it after 30 days or once the final transcript is ready; transcripts always stay.
+With either choice the audio is kept as long as speaker labels failed or are still waiting for that recording, because they cannot be added without it.
+
+The crash-recovery chunks in `.live-sessions` are a second copy of a recording. They are deleted once the final transcript is ready, or when you remove the recording together with its files; interrupted recordings are never touched. Parello 0.1.2 and older kept these chunks, and one more file for each side of a call, even after the recording was removed. Newer versions delete those leftovers when they start.

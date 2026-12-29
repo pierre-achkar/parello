@@ -85,6 +85,7 @@ class JobStore:
         self._save_lock = threading.Lock()
         self.output_changes = threading.RLock()
         self._queue: "queue.Queue[str]" = queue.Queue()
+        self._history_read = False
         self._load()
         self._worker = threading.Thread(target=self._run_forever, daemon=True, name="parello-worker")
         self._worker.start()
@@ -262,19 +263,55 @@ class JobStore:
                 log.info("Removed %s", out)
         if job.source:
             src = Path(job.source).resolve()
-            if src.parent == self.input_root and src.is_file():
-                still_used = any(
-                    j.source == job.source for j in self.list() if j.id != job.id
-                )
-                if not still_used:
+            still_used = any(j.source == job.source for j in self.list() if j.id != job.id)
+            if src.parent == self.input_root and not still_used:
+                if src.is_file():
                     src.unlink(missing_ok=True)
                     log.info("Removed %s", src)
+                self._drop_copies(src, [job])
         # A live job's draft stays in input_root so failed work can be retried.
         if job.live_transcript_path:
             draft = Path(job.live_transcript_path).resolve()
             if draft.parent == self.input_root and draft.is_file():
                 draft.unlink(missing_ok=True)
                 log.info("Removed %s", draft)
+
+    def _drop_copies(self, src: Path, jobs: list[Job]) -> None:
+        """Delete all audio of a recording except `src` itself: the crash-recovery copy, and the
+        separate sides that versions up to 0.1.2 wrote into <stem>.sources/."""
+        sides = src.with_name(f"{src.stem}.sources")
+        if sides.is_dir() and not sides.is_symlink():
+            shutil.rmtree(sides, ignore_errors=True)
+        for jid in {(j.capture or {}).get("journal_id") for j in jobs} - {None}:
+            try:
+                if self.discard_journal:
+                    self.discard_journal(jid)
+            except Exception:
+                log.exception("Could not discard journal %s", jid)
+
+    def _remove_leftovers(self) -> None:
+        """Once per start, before anything new is recorded: delete audio that no recording in the list uses.
+        Versions up to 0.1.2 left it behind when a recording was removed, and a Parello that was stopped while
+        it saved a recording leaves half-written files. Never touched: interrupted recordings (`discard_journal`
+        refuses them), and a recording's own file, which may have been kept on purpose."""
+        if not self._history_read:   # without the list, everything would look unused
+            return
+        try:
+            jobs = self.list()
+            stems = {j.stem for j in jobs}
+            journals = {(j.capture or {}).get("journal_id") for j in jobs}
+            unused = [*self.input_root.glob(".live-*.tmp"),
+                      *(p for p in self.input_root.glob("*.sources") if p.stem not in stems)]
+            for path in unused:
+                if path.is_dir() and not path.is_symlink():
+                    shutil.rmtree(path, ignore_errors=True)
+                elif path.is_file():
+                    path.unlink(missing_ok=True)
+            for path in self.input_root.glob(".live-sessions/*"):
+                if path.name not in journals and self.discard_journal:
+                    self.discard_journal(path.name)
+        except Exception:
+            log.exception("Could not remove leftover audio")
 
     def _owns_output_folder(self, job: Job) -> bool:
         if not job.out_dir:
@@ -367,6 +404,7 @@ class JobStore:
                 self._order.append(job.id)
                 if job.status == "done" and job.transcript_language is None:
                     self._set_transcript_language(job)   # backfill; persisted by the next save()
+        self._history_read = True
 
     @staticmethod
     def _recover_output_move(job: Job, pending: object) -> None:
@@ -447,54 +485,49 @@ class JobStore:
 
     # --- worker ---
 
+    def _finished_recordings(self) -> list[tuple[Path, list[Job]]]:
+        """Recordings with a final transcript, nothing running and their audio still there. Call with `_lock` held."""
+        by_source: dict[str, list[Job]] = {}
+        for job in self._jobs.values():
+            if job.source:
+                by_source.setdefault(job.source, []).append(job)
+        found = [(Path(source).resolve(), group) for source, group in by_source.items()
+                 if any(j.status == "done" for j in group)
+                 and not any(j.status in ("queued", "running") for j in group)]
+        return [(src, group) for src, group in found if src.parent == self.input_root and src.is_file()]
+
     def sweep_audio(self, now: Optional[float] = None) -> None:
-        """Apply the audio retention setting. Never raises: it runs beside
-        the job pipeline. Only audio goes -- transcripts, outputs and drafts stay."""
+        """Keep one audio file per finished recording, and apply the audio retention setting to it.
+        Never raises: it runs beside the job pipeline. Only audio goes -- transcripts, outputs and drafts stay."""
         try:
+            with self._lock:
+                finished = self._finished_recordings()
+            # Outside the lock: an hour of recording is thousands of small files.
+            for src, group in finished:
+                self._drop_copies(src, group)
             policy = self.audio_retention()
             if policy not in ("30d", "after_final"):
                 return
             now = time.time() if now is None else now
             changed = False
             with self._lock:
-                by_source: dict[str, list[Job]] = {}
-                for job in self._jobs.values():
-                    if job.source:
-                        by_source.setdefault(job.source, []).append(job)
-                for source, group in by_source.items():
-                    if any(j.status in ("queued", "running") for j in group):
-                        continue
-                    finished = [j for j in group if j.status == "done"]
-                    if not finished:
-                        continue
+                for src, group in self._finished_recordings():
+                    finals = [j for j in group if j.status == "done"]
                     latest_speaker_attempt = max(
-                        (j for j in finished if j.mode in ("both", "diarize")
+                        (j for j in finals if j.mode in ("both", "diarize")
                          or j.speaker_labels_failed or j.speaker_labels_pending),
                         key=lambda j: (j.finished_at or j.created_at, j.created_at), default=None,
                     )
                     if latest_speaker_attempt and (latest_speaker_attempt.speaker_labels_failed
                                                    or latest_speaker_attempt.speaker_labels_pending):
                         continue
-                    latest = max(j.finished_at or j.created_at for j in finished)
+                    latest = max(j.finished_at or j.created_at for j in finals)
                     if policy == "30d" and now - latest < RETENTION_SECONDS:
                         continue
-                    src = Path(source).resolve()
-                    if src.parent != self.input_root or not src.is_file():
-                        continue
                     src.unlink(missing_ok=True)
-                    # Per-source tracks of a live recording sit in <stem>.sources/.
-                    tracks = src.with_name(f"{src.stem}.sources")
-                    if tracks.is_dir() and not tracks.is_symlink():
-                        shutil.rmtree(tracks, ignore_errors=True)
                     log.info("Removed audio %s (retention: %s)", src.name, policy)
                     for j in group:
                         j.audio_deleted_at = now
-                    for jid in {(j.capture or {}).get("journal_id") for j in group} - {None}:
-                        try:
-                            if self.discard_journal:
-                                self.discard_journal(jid)
-                        except Exception:
-                            log.exception("Could not discard journal %s", jid)
                     changed = True
             if changed:
                 self.save()
@@ -502,6 +535,7 @@ class JobStore:
             log.exception("Audio retention sweep failed")
 
     def _run_forever(self) -> None:
+        self._remove_leftovers()
         self.sweep_audio()
         while True:
             try:

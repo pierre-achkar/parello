@@ -30,6 +30,7 @@ import logging
 import re
 from dataclasses import dataclass
 from datetime import datetime
+from itertools import takewhile
 from typing import Any, Callable, Optional
 
 from .base import LLMError, LLMProvider, LLMUnfinished
@@ -255,7 +256,8 @@ def _coerce_model_fields(raw: dict, known_speakers: list[str]) -> dict:
         "location": _text(raw.get("location")),
         "purpose": _text(raw.get("purpose")),
         "absent": _clean_str_list(raw.get("absent")),
-        "summary": _clean_str_list(raw.get("summary")),
+        # As in _own_lines, but here the leftovers are field names: "topics", "decisions", ...
+        "summary": list(takewhile(lambda line: line.casefold() != "topics", _clean_str_list(raw.get("summary")))),
         "topics": _clean_topics(raw.get("topics")),
         "decisions": _clean_decisions(raw.get("decisions"), known_speakers),
         "actions": _clean_actions(raw.get("actions"), known_speakers),
@@ -321,6 +323,17 @@ def _task_line(task: dict) -> str:
     return f"{task['text']} ({extra})" if extra else task["text"]
 
 
+def _own_lines(value: Any, following: Optional[str], titles: list[str]) -> list[str]:
+    """qwen3.5:2b sometimes writes the summary as one text, cannot close the list and goes on inside it:
+    "Decisions", "[]", "Topics", ... So the list ends at the next section's title. A title that comes
+    first or before another title stays: an agenda may name the sections that follow."""
+    lines = _clean_str_list(value)
+    for i in range(1, len(lines) - 1):
+        if lines[i].casefold() == following and lines[i + 1].casefold() not in titles:
+            return lines[:i]
+    return lines
+
+
 def _coerce_sections(raw: dict, template: dict, known: list[str]) -> list[dict]:
     """Exactly the template's titles, in its order. A missing section is
     empty; unknown titles and non-string items are dropped."""
@@ -337,13 +350,14 @@ def _coerce_sections(raw: dict, template: dict, known: list[str]) -> list[dict]:
             if isinstance(key, str) and isinstance(value, list):
                 found.setdefault(key.strip().casefold(), value)
     sections = []
-    for s in template["sections"]:
-        value = found.get(s["title"].casefold())
+    titles = [s["title"].casefold() for s in template["sections"]]
+    for s, title, following in zip(template["sections"], titles, [*titles[1:], None]):
+        value = found.get(title)
         if _is_tasks(s):
             tasks = _clean_tasks(value, known)
             sections.append({"title": s["title"], "items": [_task_line(t) for t in tasks], "tasks": tasks})
         else:
-            sections.append({"title": s["title"], "items": _clean_str_list(value)})
+            sections.append({"title": s["title"], "items": _own_lines(value, following, titles)})
     return sections
 
 

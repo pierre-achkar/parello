@@ -35,7 +35,7 @@ def test_models_without_thinking_get_no_think_flag(monkeypatch):
 
 def test_empty_answer_points_to_settings_not_to_a_missing_pull(monkeypatch):
     provider, _ = provider_with(monkeypatch, ["completion"], content="")
-    with pytest.raises(ollama.LLMError, match="returned no summary text"):
+    with pytest.raises(ollama.LLMUnfinished, match="returned no summary text"):
         provider.complete("sys", "Speaker 1: hi")
 
 
@@ -65,7 +65,7 @@ def chat_failure(monkeypatch, error):
     with pytest.raises(ollama.LLMError) as caught:
         ollama.OllamaProvider(model="qwen3.5:4b").complete("sys", "Speaker 1: hi")
     message = str(caught.value)
-    for jargon in ("ollama serve", "ollama pull", "127.0.0.1"):
+    for jargon in ("ollama serve", "ollama pull", "127.0.0.1", "Ollama", "HTTP", "timed out"):
         assert jargon not in message
     return message
 
@@ -78,6 +78,18 @@ def test_missing_model_404_points_to_the_download(monkeypatch):
 def test_refused_connection_says_ollama_is_not_running(monkeypatch):
     message = chat_failure(monkeypatch, lambda url: urllib.error.URLError("Connection refused"))
     assert message == ollama.NOT_RUNNING
+
+
+def test_a_timeout_says_so_in_plain_words(monkeypatch):
+    assert chat_failure(monkeypatch, lambda url: TimeoutError("timed out")) == ollama.TOO_SLOW
+
+
+@pytest.mark.parametrize("error", [
+    lambda url: urllib.error.HTTPError(url, 500, "Internal Server Error", hdrs=None, fp=None),
+    lambda url: RuntimeError("model runner has unexpectedly stopped"),
+])
+def test_other_failures_give_the_plain_sentence(monkeypatch, error):
+    assert chat_failure(monkeypatch, error) == ollama.NO_ANSWER
 
 
 def test_schema_becomes_the_format_and_json_mode_stays_json(monkeypatch):
@@ -195,5 +207,6 @@ def test_a_stream_that_ends_early_or_reports_an_error_is_a_plain_failure(monkeyp
     assert str(caught.value) == ollama.NOT_RUNNING
 
     provider, _, _ = streaming(monkeypatch, pieces('{"summary"') + [{"error": "model runner has unexpectedly stopped"}])
-    with pytest.raises(ollama.LLMError, match="Ollama request failed: model runner has unexpectedly stopped"):
+    with pytest.raises(ollama.LLMError) as caught:
         provider.complete("sys", "Speaker 1: hi")
+    assert str(caught.value) == ollama.NO_ANSWER

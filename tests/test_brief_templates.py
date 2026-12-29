@@ -76,8 +76,8 @@ def test_malformed_section_output_degrades_to_empty_sections(content):
     assert [s["items"] for s in record["sections"]] == [[], []]
 
 
-def test_non_json_output_raises_llm_error():
-    with pytest.raises(brief.LLMError):
+def test_non_json_output_counts_as_unfinished():
+    with pytest.raises(brief.LLMUnfinished):
         brief.generate_sections(Fake("nope"), "t", ctx(), TEMPLATE)
 
 

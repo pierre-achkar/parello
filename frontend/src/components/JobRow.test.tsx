@@ -35,6 +35,14 @@ it("shows real progress and lets the user cancel an active meeting", async () =>
   await waitFor(() => expect(onCancel).toHaveBeenCalledOnce());
 });
 
+it("shows when a recording started, not when it ended", () => {
+  const started = new Date(2026, 11, 3, 10, 0).getTime();
+  render(<JobRow job={job({ status: "done", origin: "live", recorded_at: started / 1000, created_at: started / 1000 + 3600 })}
+    onOpen={vi.fn()} onRemove={vi.fn()} onRename={vi.fn()} onCancel={vi.fn()} onRetry={vi.fn()} />);
+  expect(document.querySelector<HTMLElement>(".time")?.title)
+    .toBe(new Intl.DateTimeFormat(undefined, { dateStyle: "medium", timeStyle: "short" }).format(started));
+});
+
 it("shows an unmeasured bar and no percentage when the stage cannot be measured", () => {
   render(<JobRow job={job({ indeterminate: true })} onOpen={vi.fn()} onRemove={vi.fn()} onRename={vi.fn()}
     onCancel={vi.fn()} onRetry={vi.fn()} />);

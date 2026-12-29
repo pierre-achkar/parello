@@ -121,7 +121,7 @@ def create_brief(ctx: Ctx, store: Store, settings: Settings, job_id: str,
                            else settings.get()["brief_language"])
         language = language_name(language_choice,
                                  script.get("language") or job.detected_language or job.transcript_language)
-        context = build_context(job.filename, job.created_at, script["speakers"], language, title=job.title)
+        context = build_context(job.filename, job.recorded_at or job.created_at, script["speakers"], language, title=job.title)
 
         lease: Lease | None = None
         try:

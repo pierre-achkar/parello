@@ -3,7 +3,7 @@ import { useEffect, useRef, useState } from "react";
 import { api } from "../api";
 import { CopyButton, DictationSheet } from "../components/DictationSheet";
 import { useHiddenIds } from "../components/ui/Toast";
-import { dayLabel, fmtDur, fmtHours, jobDisplayTitle, latestPerRecording, recency } from "../format";
+import { dayLabel, fmtDur, fmtHours, jobDisplayTitle, latestPerRecording, recency, shownAt } from "../format";
 import { useDictationHistory } from "../hooks/useDictationHistory";
 import { ChartIcon, ChevRight, ClockIcon, MicIcon, UploadIcon, WaveformIcon } from "../icons";
 import type { Insights, Job } from "../types";
@@ -63,7 +63,7 @@ export function Home({
       kind: job.origin === "live" ? "Live recording" : "Imported audio",
       detail: job.duration == null ? "" : fmtDur(job.duration),
       Icon: job.origin === "live" ? WaveformIcon : UploadIcon,
-      timestamp: (job.created_at || 0) * 1000,
+      timestamp: shownAt(job),
       popup: undefined,
       open: () => onOpenJob(job.id),
     })),

@@ -283,9 +283,10 @@ def test_the_next_start_removes_what_was_left_of_removed_recordings(live, tmp_pa
     store, job, inp, _ = live()
     store.delete(job.id)                              # as 0.1.2 did it: the list and the recording itself
     (inp / "live-1.wav").unlink()
-    (inp / ".live-2.wav.abc.tmp").write_bytes(b"audio")   # Parello was killed while it saved this one
-    (inp / ".live-2.abc.tmp").mkdir()
-    (inp / ".live-2.abc.tmp" / "mic.wav").write_bytes(b"audio")
+    for name in ("live-2", "Recording 3 Dec 2026, 09.05"):   # Parello was killed while it saved these
+        (inp / f".{name}.wav.abc.tmp").write_bytes(b"audio")
+        (inp / f".{name}.abc.tmp").mkdir()
+        (inp / f".{name}.abc.tmp" / "mic.wav").write_bytes(b"audio")
     monkeypatch.undo()
     from parello.core import inference
     monkeypatch.setattr(inference, "default_lock_path", lambda: tmp_path / "inference.lock")

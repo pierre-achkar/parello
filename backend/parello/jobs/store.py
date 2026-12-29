@@ -24,7 +24,7 @@ from pathlib import Path
 from typing import Any, Callable, Optional
 
 from ..core.inference import BusyError, InferenceCoordinator, Lease, close_duplicate_handle
-from .model import Job
+from .model import Job, recording_title, start_time
 from .worker import SPEAKER_SUFFIXES, SPEECH_CHECKPOINT, _child_main, collect_outputs
 
 log = logging.getLogger(__name__)
@@ -36,6 +36,8 @@ RETENTION_SECONDS = 30 * 86400
 
 
 def _output_folder_name(title: str) -> str:
+    if re.fullmatch(r"Recording \d{1,2} \w{3} \d{4}, \d\d:\d\d", title):   # `recording_title`
+        return title.replace(":", ".")   # Finder allows no colon
     safe = re.sub(r'[<>:"/\\|?*\x00-\x1f\x7f]+', " ", title.lower()).strip()
     stem = re.sub(r"\s+", "_", safe).strip(".")
     # Keep room for filesystem suffixes even for multi-byte titles.
@@ -44,9 +46,10 @@ def _output_folder_name(title: str) -> str:
 
 def _reserve_output_folder(root: Path, title: str) -> Path:
     stem = _output_folder_name(title)
+    another = " ({})" if " " in stem else "_{}"
     root.mkdir(parents=True, exist_ok=True)
     for number in range(1, 10001):
-        candidate = root / (stem if number == 1 else f"{stem}_{number}")
+        candidate = root / (stem if number == 1 else stem + another.format(number))
         try:
             candidate.mkdir()
             return candidate
@@ -300,7 +303,7 @@ class JobStore:
             jobs = self.list()
             stems = {j.stem for j in jobs}
             journals = {(j.capture or {}).get("journal_id") for j in jobs}
-            unused = [*self.input_root.glob(".live-*.tmp"),
+            unused = [*self.input_root.glob(".*.tmp"),
                       *(p for p in self.input_root.glob("*.sources") if p.stem not in stems)]
             for path in unused:
                 if path.is_dir() and not path.is_symlink():
@@ -390,6 +393,10 @@ class JobStore:
                              "retry_of", "audio_deleted_at"):
                     if entry.get(attr) is not None:
                         setattr(job, attr, entry[attr])
+
+                if job.origin == "live":
+                    job.recorded_at = start_time(job.recorded_at)
+                    job.title = job.title or recording_title(job.recorded_at or job.created_at)
 
                 self._recover_output_move(job, entry.get("pending_folder_move"))
                 self._rebase_moved_paths(job)

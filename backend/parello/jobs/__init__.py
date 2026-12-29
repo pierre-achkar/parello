@@ -12,11 +12,13 @@ from .model import (
     Job,
     estimate_seconds,
     new_job,
+    recording_title,
+    start_time,
 )
 from .store import JobStore
 from .worker import collect_outputs
 
 __all__ = [
     "MAX_LOG_LINES", "MODES", "STAGE_LABELS", "Job", "JobStore",
-    "collect_outputs", "estimate_seconds", "new_job",
+    "collect_outputs", "estimate_seconds", "new_job", "recording_title", "start_time",
 ]

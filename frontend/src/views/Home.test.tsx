@@ -79,6 +79,13 @@ function renderHome({
   return { ...render(<Home {...props} />), props };
 }
 
+it("shows when a recording started, not when it ended", async () => {
+  const started = new Date(2026, 11, 3, 10, 0).getTime();
+  renderHome({ jobs: [meeting({ recorded_at: started / 1000, created_at: started / 1000 + 3600 })] });
+  expect((await screen.findByRole("button", { name: /Product sync/ })).querySelector(".home-resume-time")?.textContent)
+    .toBe(new Intl.DateTimeFormat(undefined, { hour: "numeric", minute: "2-digit" }).format(started));
+});
+
 it("shows weekly stats and groups recordings, imports and dictations by local date", async () => {
   const user = userEvent.setup();
   const yesterday = new Date();

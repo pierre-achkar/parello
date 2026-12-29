@@ -139,3 +139,19 @@ it("never warns or stops during a pause, and starts a new quiet period after it"
   pass(10, null);
   expect(view.result.current.warning).not.toBeNull();
 });
+
+it.each([
+  ["the microphone was lost", { sourceStopped: { title: "Microphone stopped", text: "" } }],
+  ["macOS did not allow system audio", { microphoneOnly: true }],
+])("never warns or stops when %s: the silence can be the missing side", (_, missing) => {
+  vi.useFakeTimers();
+  const onStop = vi.fn();
+  const recording = { active: true, ready: true, stopping: false, notice: null, lagSeconds: 0, finalized: "", draft: "", pausedAt: null, ...missing } as unknown as LiveState;
+  const view = renderHook((live: LiveState) => useQuietStop(live, "stop", onStop), { initialProps: { ...recording, frameLevels: { system: 0 } } });
+  for (let i = 0; i < 600; i++) {
+    view.rerender({ ...recording, frameLevels: { system: 0 } });
+    act(() => { vi.advanceTimersByTime(1000); });
+    expect(view.result.current.warning).toBeNull();
+  }
+  expect(onStop).not.toHaveBeenCalled();
+});

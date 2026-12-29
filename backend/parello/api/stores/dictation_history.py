@@ -14,7 +14,9 @@ from datetime import datetime, timezone
 from pathlib import Path
 from typing import Any, Callable
 
-SCHEMA_VERSION = 3
+# Keep this at 2: 0.1.2 does not start with a higher number. It ignores columns it does not know,
+# so add new columns by name in _initialize without a new number.
+SCHEMA_VERSION = 2
 MAX_PAGE_SIZE = 100
 MAX_QUERY_CHARS = 256
 MAX_TEXT_CHARS = 256 * 1024
@@ -57,7 +59,7 @@ class DictationHistory:
         with self._lock, closing(self._connect()) as connection:
             connection.execute("PRAGMA journal_mode = WAL")
             version = int(connection.execute("PRAGMA user_version").fetchone()[0])
-            if version > SCHEMA_VERSION:
+            if version > 3:  # builds before 0.2.0 used 3, with the same columns
                 raise RuntimeError("Dictation history was created by a newer Parello version.")
             if version == 0:
                 connection.execute("BEGIN IMMEDIATE")
@@ -92,17 +94,19 @@ class DictationHistory:
                 except Exception:
                     connection.rollback()
                     raise
-            elif version < SCHEMA_VERSION:
-                connection.execute("BEGIN IMMEDIATE")
-                try:
-                    if version == 1:
-                        connection.execute("ALTER TABLE dictations ADD COLUMN cleanup_mode TEXT")
-                    connection.execute("ALTER TABLE dictations ADD COLUMN cleaned_text TEXT")
-                    connection.execute(f"PRAGMA user_version = {SCHEMA_VERSION}")
-                    connection.commit()
-                except Exception:
-                    connection.rollback()
-                    raise
+            else:
+                present = {row["name"] for row in connection.execute("PRAGMA table_info(dictations)")}
+                missing = [name for name in ("cleanup_mode", "cleaned_text") if name not in present]
+                if missing or version != SCHEMA_VERSION:
+                    connection.execute("BEGIN IMMEDIATE")
+                    try:
+                        for name in missing:
+                            connection.execute(f"ALTER TABLE dictations ADD COLUMN {name} TEXT")
+                        connection.execute(f"PRAGMA user_version = {SCHEMA_VERSION}")
+                        connection.commit()
+                    except Exception:
+                        connection.rollback()
+                        raise
 
     @staticmethod
     def _record(record: dict[str, Any]) -> dict[str, Any]:

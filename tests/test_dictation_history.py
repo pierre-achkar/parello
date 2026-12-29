@@ -6,6 +6,7 @@ import struct
 import uuid
 from datetime import datetime, timezone
 
+import pytest
 from fastapi.testclient import TestClient
 
 from parello.api.app import create_app
@@ -352,14 +353,34 @@ def test_use_cleaned_route(persistent_dictation_client):
     assert client.post("/api/dictation-history/nope/use-cleaned").status_code == 404
 
 
-def test_a_version_2_history_gains_the_cleaned_text_column(tmp_path, sample_dictation):
+@pytest.mark.parametrize("found", [1, 2, 3])
+def test_0_1_2_still_opens_a_history_this_version_has_used(tmp_path, sample_dictation, found):
+    """0.1.2 does not start when the number is above 2, so a new column must not raise it. 3 came from builds before 0.2.0."""
     import sqlite3
     path = tmp_path / "dictations.sqlite"
     record_id = DictationHistory(path).add(sample_dictation)
     with sqlite3.connect(path) as connection:
-        connection.execute("ALTER TABLE dictations DROP COLUMN cleaned_text")
-        connection.execute("PRAGMA user_version = 2")
+        if found < 3:
+            connection.execute("ALTER TABLE dictations DROP COLUMN cleaned_text")
+        if found < 2:
+            connection.execute("ALTER TABLE dictations DROP COLUMN cleanup_mode")
+        connection.execute(f"PRAGMA user_version = {found}")
     assert DictationHistory(path).use_original(record_id)["cleaned_text"] == sample_dictation["final_text"]
+    with sqlite3.connect(path) as connection:
+        assert connection.execute("PRAGMA user_version").fetchone()[0] == 2
+    assert DictationHistory(path).get(record_id)["cleaned_text"] == sample_dictation["final_text"], "opening it again changes nothing"
+
+
+def test_a_history_from_a_later_version_is_refused_and_left_alone(tmp_path):
+    import sqlite3
+    path = tmp_path / "dictations.sqlite"
+    DictationHistory(path)
+    with sqlite3.connect(path) as connection:
+        connection.execute("PRAGMA user_version = 4")
+    with pytest.raises(RuntimeError, match="newer Parello version"):
+        DictationHistory(path)
+    with sqlite3.connect(path) as connection:
+        assert connection.execute("PRAGMA user_version").fetchone()[0] == 4
 
 
 def test_total_counts_everything_not_just_the_page(tmp_path, sample_dictation):

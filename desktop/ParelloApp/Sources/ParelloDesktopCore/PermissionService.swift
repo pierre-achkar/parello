@@ -42,11 +42,6 @@ public struct PermissionSnapshot: Equatable, Sendable {
 
 /// Reads real system permission state and requests access only on explicit calls.
 public final class PermissionService {
-    /// macOS cannot enumerate the shortcuts or listening state of unrelated apps.
-    /// Show this guidance anywhere the user configures dictation shortcuts.
-    public static let otherDictationAppsGuidance =
-        "Before dictating, stop listening in other dictation apps. macOS cannot reliably report which shortcuts those apps use."
-
     public static let accessibilitySettingsURL = URL(
         string: "x-apple.systempreferences:com.apple.settings.PrivacySecurity.extension?Privacy_Accessibility"
     )!

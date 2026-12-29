@@ -37,6 +37,7 @@ Your recordings, transcripts, dictations and settings stay as they are.
 - Live text keeps the space before an amount: “is $12”, not “is$12”.
 - The Dictation page is simpler: your shortcut in one line, then your dictations. Length, language and cleanup are in the details of each dictation.
 - Dictation cleanup is off in a new installation. Turn it on in **Rewrites**. If you already use Parello, your setting stays as it is.
+- The bar about other dictation apps no longer covers the top of the window. The advice is now where you choose the shortcut: turn off the shortcut of the other app, or both will type.
 - The Flow Bar has a new, smaller design that matches the app, in light and dark, with shorter messages.
 - A polished transcript opens polished. **Original** is one click away, and **Undo** removes the polished version.
 - Choosing another template or language for a finished brief rewrites it at once.

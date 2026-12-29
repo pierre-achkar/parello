@@ -80,6 +80,7 @@ public final class DictationController {
     private var completionTask: Task<Void, Never>?
     private var audioCapture: AudioCapture?
     private var captureFailureSessionID: UUID?
+    private var reachedLimit = false
     private var activeSessionID: UUID?
     private var activeTarget: TargetSnapshot?
     private var activeMode: FlowBarListeningMode?
@@ -599,6 +600,7 @@ public final class DictationController {
         let sessionID = preparationToken ?? UUID()
         activeSessionID = sessionID
         captureFailureSessionID = nil
+        reachedLimit = false
         activeMode = mode
         self.preparationToken = preparationToken
         activeTarget = isPractice ? nil : TargetSnapshot.capture()
@@ -693,7 +695,8 @@ public final class DictationController {
             onError: { [weak self] error in
                 self?.captureFailureSessionID = sessionID
                 Task { @MainActor in await self?.captureFailed(error, sessionID: sessionID) }
-            }
+            },
+            onLimit: { [weak self] in self?.longestDictationReached(sessionID) }
         )
         audioCapture = capture
         do {
@@ -710,6 +713,13 @@ public final class DictationController {
             await failSession(error.localizedDescription, sessionID: sessionID,
                               microphonePermissionNeeded: (error as? AudioCaptureError)?.isMicrophonePermissionError ?? false)
         }
+    }
+
+    private func longestDictationReached(_ sessionID: UUID) {
+        // Every refused piece of audio reports it until the microphone is off.
+        guard activeSessionID == sessionID, !reachedLimit else { return }
+        reachedLimit = true
+        stopFromFlowBar()
     }
 
     private func stopCapture() {
@@ -777,12 +787,13 @@ public final class DictationController {
             try? await transport.acknowledgePaste(recordID: recordID, sessionID: sessionID, outcome: outcome)
         }
         let cleanupWarning = FlowBarResultText.cleanupWarning(from: event.payload)
+        let warning = FlowBarResultText.warning(from: event.payload, reachedLimit: reachedLimit)
         await closeSession(sessionID: sessionID, finalState: .resting)
         switch outcome.status {
         case .verified, .dispatched:
-            state = .completed(verified: outcome.status == .verified, warning: cleanupWarning)
+            state = .completed(verified: outcome.status == .verified, warning: warning)
             completionTask = Task { [weak self] in
-                let duration: UInt64 = cleanupWarning == nil ? 1_800_000_000 : 5_000_000_000
+                let duration: UInt64 = warning == nil ? 1_800_000_000 : 5_000_000_000
                 try? await Task.sleep(nanoseconds: duration)
                 guard let self, self.state.phase == .completed else { return }
                 self.state = .resting

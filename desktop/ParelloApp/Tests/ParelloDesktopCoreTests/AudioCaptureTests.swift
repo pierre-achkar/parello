@@ -635,6 +635,65 @@ final class AudioCaptureTests: XCTestCase {
         XCTAssertEqual(queue.acceptedSampleCount, 120 * AudioFrame.sampleRate)
     }
 
+    /// The engine fails a dictation that sends anything after the engine's own limit.
+    func test_a_dictation_ends_before_the_engine_would_end_it() {
+        XCTAssertEqual(AudioCaptureDurationPolicy.dictation.maxSessionSamples,
+                       AudioBudget.maxSessionSamples - AudioFrame.sampleRate)
+    }
+
+    func test_session_limit_keeps_the_accepted_audio_for_delivery() throws {
+        let queue = AudioFrameQueue(sessionID: sessionID, maxSessionSamples: 2_048)
+        try queue.enqueue(makeBlock(sequence: 0, samples: 1_024))
+        try queue.enqueue(makeBlock(sequence: 1, samples: 1_024))
+
+        XCTAssertThrowsError(try queue.enqueue(makeBlock(sequence: 2, samples: 1))) { error in
+            XCTAssertEqual((error as? DictationProtocolError)?.code, "session_audio_limit")
+        }
+
+        XCTAssertFalse(queue.shouldStopProcessing)
+        for sequence: UInt64 in [0, 1] {
+            let block = try XCTUnwrap(queue.next())
+            XCTAssertEqual(block.sequence, sequence)
+            try queue.complete(block)
+        }
+    }
+
+    @MainActor
+    func test_worker_sends_everything_accepted_before_the_session_limit() async throws {
+        let queue = AudioFrameQueue(sessionID: sessionID, maxSessionSamples: 16_100)
+        let output = AudioFrameStore()
+        for count in [16_000, 100] {
+            try queue.capture(samples: [Float](repeating: 0.1, count: count), channels: 1, sourceRate: 16_000)
+        }
+        XCTAssertThrowsError(try queue.capture(samples: [0.1], channels: 1, sourceRate: 16_000))
+        queue.finish()
+
+        let worker = AudioCapture.makeWorker(
+            queue: queue,
+            sessionID: sessionID,
+            sink: { data in output.append(data) },
+            onFailure: { error in XCTFail("Unexpected stream failure: \(error)") }
+        )
+        await worker.value
+
+        XCTAssertEqual(try output.values.map(AudioFrame.decode).map(\.samples.count), [16_000, 100])
+    }
+
+    func test_the_session_limit_ends_the_dictation_and_an_overflow_fails_it() {
+        var limits = 0
+        var failures: [AudioCaptureError] = []
+
+        AudioCapture.report(DictationProtocolError("session_audio_limit", "limit"),
+                            limit: { limits += 1 }, failure: { failures.append($0) })
+        XCTAssertEqual(limits, 1)
+        XCTAssertTrue(failures.isEmpty)
+
+        AudioCapture.report(DictationProtocolError("audio_queue_overflow", "overflow"),
+                            limit: { limits += 1 }, failure: { failures.append($0) })
+        XCTAssertEqual(limits, 1)
+        XCTAssertEqual(failures, [.queueFailure(code: "audio_queue_overflow", message: "overflow")])
+    }
+
     @MainActor
     func test_capture_refuses_to_start_without_permission_or_ready_backend_without_prompting() async {
         let probe = PermissionProbe()

@@ -91,14 +91,14 @@ struct AudioCaptureConfigurationRecovery {
 }
 
 public enum AudioCaptureDurationPolicy {
-    /// Keep the established short-session limit used by push-to-talk dictation.
+    /// Two minutes, less a second: the engine fails a dictation that sends anything after its own limit.
     case dictation
     /// Permit meeting-length capture; the audio queue's memory and backlog limits still apply.
     case meeting
 
     var maxSessionSamples: Int? {
         switch self {
-        case .dictation: AudioFrameQueue.maxSessionSamples
+        case .dictation: AudioFrameQueue.maxSessionSamples - AudioFrame.sampleRate
         case .meeting: nil
         }
     }
@@ -127,6 +127,7 @@ public final class AudioCapture {
     private let frameTimestampHandler: FrameTimestampHandler?
     private let meterHandler: MeterHandler?
     private let errorHandler: ErrorHandler?
+    private let limitHandler: (@MainActor () -> Void)?
     private var engine: AVAudioEngine?
     private var queue: AudioFrameQueue?
     private var worker: Task<Void, Never>?
@@ -150,6 +151,7 @@ public final class AudioCapture {
         onFrameTimestamp: FrameTimestampHandler? = nil,
         onMeter: MeterHandler? = nil,
         onError: ErrorHandler? = nil,
+        onLimit: (@MainActor () -> Void)? = nil,
         durationPolicy: AudioCaptureDurationPolicy = .dictation
     ) {
         self.permissionService = permissionService
@@ -161,6 +163,7 @@ public final class AudioCapture {
         frameTimestampHandler = onFrameTimestamp
         meterHandler = onMeter
         errorHandler = onError
+        limitHandler = onLimit
     }
 
     public var isCapturing: Bool { engine != nil && !lifecycle.isStopping }
@@ -221,6 +224,10 @@ public final class AudioCapture {
             }
         }
 
+        let limitCallback: @Sendable () -> Void = { [weak self] in
+            Task { @MainActor [weak self] in self?.limitHandler?() }
+        }
+
         input.installTap(onBus: 0, bufferSize: 1_024, format: format) { [audioQueue, tapGate, errorCallback] buffer, time in
             switch tapGate.enter() {
             case .inactive:
@@ -237,12 +244,8 @@ public final class AudioCapture {
             defer { tapGate.leave() }
             do {
                 try audioQueue.capture(buffer: buffer, hostTime: time.isHostTimeValid ? time.hostTime : nil)
-            } catch let error as DictationProtocolError {
-                errorCallback(.queueFailure(code: error.code, message: error.message))
-            } catch let error as AudioCaptureError {
-                errorCallback(error)
             } catch {
-                errorCallback(.unsupportedInputFormat)
+                Self.report(error, limit: limitCallback, failure: errorCallback)
             }
         }
         tapInstalled = true
@@ -298,6 +301,20 @@ public final class AudioCapture {
             timestampOriginHostTime: timestampOriginHostTime,
             onFrameTimestamp: frameTimestampHandler
         )
+    }
+
+    /// The longest dictation ends like a normal stop; everything else that refuses audio is a failure.
+    nonisolated static func report(_ error: Error, limit: () -> Void, failure: (AudioCaptureError) -> Void) {
+        switch error {
+        case let error as DictationProtocolError where error.code == "session_audio_limit":
+            limit()
+        case let error as DictationProtocolError:
+            failure(.queueFailure(code: error.code, message: error.message))
+        case let error as AudioCaptureError:
+            failure(error)
+        default:
+            failure(.unsupportedInputFormat)
+        }
     }
 
     /// Stops the input first, then sends all accepted audio including one final short frame.

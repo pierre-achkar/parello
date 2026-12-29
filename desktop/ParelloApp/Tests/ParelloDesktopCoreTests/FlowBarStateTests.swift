@@ -105,6 +105,33 @@ final class FlowBarStateTests: XCTestCase {
         XCTAssertTrue(state.showsCopyPasteControls)
     }
 
+    func testReachingTheLongestDictationSaysWhyItEndedNotThatTheOriginalWasKept() {
+        // The note names two minutes; change both together.
+        XCTAssertEqual(AudioFrameQueue.maxSessionSamples, 2 * 60 * AudioFrame.sampleRate)
+
+        let verified = FlowBarState.completed(verified: true, warning: FlowBarState.limitNote)
+        XCTAssertEqual(verified.statusLabel, "Inserted")
+        XCTAssertEqual(verified.warningMessage, FlowBarState.limitNote)
+
+        let unverified = FlowBarState.completed(verified: false, warning: FlowBarState.limitNote)
+        XCTAssertEqual(unverified.statusLabel, "Pasted (not confirmed)")
+
+        XCTAssertEqual(FlowBarState.completed(verified: false, warning: "Cleanup failed.").statusLabel,
+                       "Original transcript pasted (not confirmed)")
+    }
+
+    func testTheLimitDoesNotHideThatCleanupDidNotWork() {
+        let failedCleanup: [String: JSONValue] = ["cleanup_warning": .string("Cleanup failed.")]
+
+        let both = FlowBarResultText.warning(from: failedCleanup, reachedLimit: true)
+        XCTAssertEqual(both, "\(FlowBarState.limitNote) Cleanup failed.")
+        XCTAssertEqual(FlowBarState.completed(verified: true, warning: both).statusLabel, "Original transcript inserted")
+
+        XCTAssertEqual(FlowBarResultText.warning(from: [:], reachedLimit: true), FlowBarState.limitNote)
+        XCTAssertEqual(FlowBarResultText.warning(from: failedCleanup, reachedLimit: false), "Cleanup failed.")
+        XCTAssertNil(FlowBarResultText.warning(from: [:], reachedLimit: false))
+    }
+
     func testEmptySnippetResultDoesNotFallBackToSpokenTrigger() {
         let payload: [String: JSONValue] = [
             "snippet_matched": .bool(true),

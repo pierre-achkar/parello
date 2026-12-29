@@ -232,6 +232,8 @@ def _do_work(spec: dict, q) -> dict:
                             min_speakers=spec.get("min_speakers"),
                             max_speakers=spec.get("max_speakers"),
                             speaker_names=spec.get("speaker_names") or [],
+                            earlier=(relabel.spoken_rows(Path(spec["earlier_out_dir"]), source.stem)
+                                     if spec.get("earlier_out_dir") else []),
                             timestamps=spec.get("timestamps", False),
                             local_directory=pack_dir,
                         ),

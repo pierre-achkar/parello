@@ -597,6 +597,7 @@ class JobStore:
                 time.sleep(CHILD_POLL)
 
     def _spec(self, job: Job) -> dict:
+        original = self._jobs.get(job.retry_of)
         return {
             "job_id": job.id, "filename": job.filename,
             "source": job.source, "out_dir": job.out_dir, "mode": job.mode,
@@ -612,6 +613,7 @@ class JobStore:
             "live_backend": job.live_backend, "live_model": job.live_model,
             "live_transcript": job.live_transcript_path,
             "retry_of": job.retry_of,
+            "earlier_out_dir": original.out_dir if original else None,
         }
 
     def _start_child(self, job: Job, inference_lease: Optional[Lease] = None):

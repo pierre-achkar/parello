@@ -54,12 +54,15 @@ def _first_appearance(rows: list[dict]) -> list[str]:
     return seen
 
 
+def spoken_rows(out_dir: Path, stem: str) -> list[dict]:
+    """Who speaks when, with the names as they are now: the lines, or the turns when there is no text."""
+    return (labelled_rows(_load(out_dir / f"{stem}.diarized.json"), "utterances")
+            or labelled_rows(_load(out_dir / f"{stem}.speakers.json"), "turns"))
+
+
 def current_speakers(out_dir: Path, stem: str) -> list[str]:
     """Speaker labels currently used, in order of first appearance."""
-    utterances = labelled_rows(_load(out_dir / f"{stem}.diarized.json"), "utterances")
-    if utterances:
-        return _first_appearance(utterances)
-    return _first_appearance(labelled_rows(_load(out_dir / f"{stem}.speakers.json"), "turns"))
+    return _first_appearance(spoken_rows(out_dir, stem))
 
 
 def clean_name(new: str, label: str = "speaker") -> str:
@@ -171,7 +174,7 @@ def reassign_line(out_dir: Path, stem: str, index: int, speaker: str,
     if not 0 <= index < len(utterances):
         raise ValueError("That line does not exist.")
     target = utterances[index]
-    utterances[index] = {**target, "speaker": name}
+    utterances[index] = {**target, "speaker": name, "corrected": True}
 
     turns = None
     speakers = _load(out_dir / f"{stem}.speakers.json")

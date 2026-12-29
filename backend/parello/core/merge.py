@@ -122,6 +122,24 @@ class TurnIndex:
         return nearest_speaker if nearest_gap <= max_gap else None
 
 
+def names_by_time(rows: list[dict], earlier: list[dict]) -> dict[str, str]:
+    """The name each voice in `rows` had for the longest time in an earlier transcript of the same audio.
+
+    A line that somebody gave to another person says who spoke it, not whose voice it is. It counts
+    a tenth, so that it decides only for a voice that has no other lines.
+    """
+    # ponytail: every line against every earlier line, about a second for a four-hour meeting.
+    earlier = [r for r in earlier if isinstance(r.get("start"), (int, float)) and isinstance(r.get("end"), (int, float))]
+    seconds: dict[str, dict[str, float]] = {}
+    for row in rows:
+        for old in earlier:
+            shared = min(row["end"], old["end"]) - max(row["start"], old["start"])
+            if shared > 0:
+                names = seconds.setdefault(row["speaker"], {})
+                names[old["speaker"]] = names.get(old["speaker"], 0.0) + shared * (0.1 if old.get("corrected") else 1)
+    return {voice: max(names, key=names.get) for voice, names in seconds.items()}
+
+
 def smooth(units: list[dict]) -> int:
     """Flip lone one-unit speaker islands back to their neighbours.
 

@@ -960,6 +960,7 @@ class TestMeetingRefinement:
         retried = submitted[0]
         assert response.json()["id"] == retried.id
         assert retried.retry_of == job.id
+        assert client.app_state.store._spec(retried)["earlier_out_dir"] == job.out_dir
         assert retried.source == job.source and Path(retried.source).is_file()
         assert retried.language == "de" and retried.mode == "both"
         assert retried.speaker_names == ["Anna", "Ben"]

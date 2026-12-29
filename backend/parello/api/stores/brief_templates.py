@@ -48,7 +48,12 @@ BUILTINS: tuple[dict, ...] = (
     _t(PROTOCOL_ID, "Meeting protocol",
        ("Summary", "Summarize what the meeting was about and its outcome."),
        ("Decisions", "List decisions the speakers made."),
-       ("Action items", "List agreed actions with owners and due dates when stated.")),
+       ("Action items", "List agreed actions with owners and due dates when stated."),
+       ("Topics", "The topics that were discussed, each with its outcome."),
+       ("Open questions and risks", "Questions that were left open, and risks that were raised."),
+       ("Next steps", "What happens next, and who does it if a speaker said so."),
+       ("Next meeting", "Its date, its purpose and what to bring, if a speaker said so."),
+       ("References", "Documents, tickets or links that were named.")),
     _t("short-summary", "Short summary",
        ("Summary", "Two to four sentences on what the meeting was about and its outcome."),
        ("Key points", "The most important points that were made."),
@@ -74,6 +79,8 @@ BUILTINS: tuple[dict, ...] = (
        ("Questions raised", "Questions asked by the audience or left open.")),
 )
 BUILTIN_IDS = {b["id"] for b in BUILTINS}
+# What the protocol listed until 0.1.2. Stored with this text, it was only renamed.
+_OLD_PROTOCOL = prompt_from_sections(sections_from_prompt(BUILTINS[0]["prompt"])[1][:3])
 
 
 class TemplateNotFound(LookupError):
@@ -131,7 +138,8 @@ class BriefTemplateStore:
         for bid, item in (saved.items() if isinstance(saved, dict) else ()):
             ok = clean(item)
             if ok and bid in BUILTIN_IDS:
-                overrides[bid] = {"name": ok[0], "prompt": ok[1]}
+                renamed = bid == PROTOCOL_ID and ok[1] == _OLD_PROTOCOL
+                overrides[bid] = {"name": ok[0], "prompt": BUILTINS[0]["prompt"] if renamed else ok[1]}
         return custom, overrides
 
     def _save(self, custom: list[dict], overrides: dict[str, dict]) -> None:

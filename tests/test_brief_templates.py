@@ -116,7 +116,35 @@ def test_store_crud_persists_and_protects_builtins(tmp_path):
 def test_builtin_default_prompt_follows_the_prototype_format():
     short = BriefTemplateStore(None).get("short-summary")
     assert short["prompt"].startswith("## Summary\nTwo to four sentences")
-    assert BriefTemplateStore(None).get("protocol")["prompt"].count("## ") == 3
+
+
+def test_the_protocol_lists_every_part_its_brief_can_have():
+    # The titles and their order in a finished brief: frontend/src/components/BriefPanel.tsx (Protocol).
+    _, sections = sections_from_prompt(BriefTemplateStore(None).get("protocol")["prompt"])
+    assert [s["title"] for s in sections] == [
+        "Summary", "Decisions", "Action items", "Topics", "Open questions and risks",
+        "Next steps", "Next meeting", "References"]
+    assert all(s["instruction"] for s in sections)
+
+
+def test_a_protocol_that_was_only_renamed_before_still_writes_the_whole_protocol(tmp_path):
+    """Until 0.1.2 the protocol listed three parts, and renaming it stored that text next to the new name."""
+    old = ("## Summary\nSummarize what the meeting was about and its outcome.\n\n"
+           "## Decisions\nList decisions the speakers made.\n\n"
+           "## Action items\nList agreed actions with owners and due dates when stated.")
+    path = tmp_path / "t.json"
+
+    def stored(prompt, template_id="protocol"):
+        path.write_text(json.dumps({"version": 2, "templates": [{"id": "copy", "name": "My copy", "prompt": old}],
+                                    "builtin_overrides": {template_id: {"name": "Team notes", "prompt": prompt}}}))
+        return BriefTemplateStore(path)
+
+    renamed = stored(old).get("protocol")
+    assert (renamed["name"], renamed["edited"]) == ("Team notes", True)
+    assert renamed["prompt"] == renamed["default_prompt"]          # what the brief compares
+    assert stored(old).get("copy")["prompt"] == old                # a copy had these three parts, and keeps them
+    assert stored(old + "\nBe brief.").get("protocol")["prompt"] == old + "\nBe brief."    # so does an edited one
+    assert stored(old, "stand-up").get("stand-up")["prompt"] == old
 
 
 def test_builtin_edit_is_an_override_and_restoring_the_default_drops_it(tmp_path):

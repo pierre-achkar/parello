@@ -78,6 +78,12 @@ def test_a_finished_brief_is_kept_when_later_passes_do_not_finish():
     assert len(calls) == 3
 
 
+def test_a_finished_brief_is_kept_when_the_local_ai_stops_during_the_next_pass():
+    make, calls = passes(BAD, LLMError("Parello's local AI is not running."), GOOD)
+    assert with_negation_check(make, SHIP)["negation_warnings"] == ["Shipping is scheduled for Monday."]
+    assert len(calls) == 2
+
+
 def test_the_message_shows_only_when_no_pass_finishes():
     make, calls = passes(STUCK, STUCK, STUCK)
     with pytest.raises(LLMUnfinished, match="did not finish the brief. Try again please."):

@@ -33,7 +33,7 @@ from datetime import datetime
 from itertools import takewhile
 from typing import Any, Callable, Optional
 
-from .base import LLMProvider, LLMUnfinished
+from .base import LLMError, LLMProvider, LLMUnfinished
 
 log = logging.getLogger(__name__)
 
@@ -576,7 +576,8 @@ def negation_flips(transcript_text: str, record: dict) -> list[str]:
 def with_negation_check(make: Callable[[], dict], transcript_text: str, attempts: int = 3) -> dict:
     """Generate up to `attempts` times until no bullet flips a negation; keep the
     version with the fewest flags and record any that remain. A pass the model did
-    not finish uses up an attempt; its error is raised only if no pass finished."""
+    not finish uses up an attempt, any other failure ends them; the error is raised
+    only if no pass finished."""
     # ponytail: every unfinished pass is tried again, also one the engine cut off at its own
     # limit after minutes (seen only with a tiny GGUF model), so that wait can triple. Stop
     # after a pass that took long if that ever shows.
@@ -589,6 +590,11 @@ def with_negation_check(make: Callable[[], dict], transcript_text: str, attempts
             log.info("Brief pass %d of %d did not finish.", n + 1, attempts)
             unfinished = exc
             continue
+        except LLMError as exc:  # for example, the local AI was closed
+            if best is None:
+                raise
+            log.info("Brief pass %d of %d failed; the finished brief is kept: %s", n + 1, attempts, exc)
+            break
         flags = negation_flips(transcript_text, record)
         if best is None or len(flags) < len(best[0]):
             best = (flags, record)

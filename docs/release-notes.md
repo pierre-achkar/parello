@@ -36,6 +36,7 @@ Your recordings, transcripts, dictations and settings stay as they are.
 - While you record, the live text uses the full width of Transcribe. Import comes back when the recording stops.
 - Live text keeps the space before an amount: “is $12”, not “is$12”.
 - **Templates** shows all eight parts a Meeting protocol can have, not only the first three. A copy of it starts with all of them.
+- Vocabulary and Inserts show the search and the sorting once there is something to search.
 - The Dictation page is simpler: your shortcut in one line, then your dictations. Length, language and cleanup are in the details of each dictation.
 - Dictation cleanup is off in a new installation. Turn it on in **Rewrites**. If you already use Parello, your setting stays as it is.
 - The bar about other dictation apps no longer covers the top of the window. The advice is now where you choose the shortcut: turn off the shortcut of the other app, or both will type.

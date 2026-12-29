@@ -107,9 +107,16 @@ it("edits a saved entry and keeps its stored pin", async () => {
   expect(update).toHaveBeenCalledWith("alpha", "Alpha Team", "First", true);
 });
 
-it("shows separate empty and no-results states", async () => {
-  const { user } = setup([]);
+it("shows no search, count or sorting while there is nothing to search", () => {
+  setup([]);
   expect(screen.getByText("Nothing here yet. Use “New term” to add your first term.")).toBeTruthy();
+  expect(screen.queryByRole("searchbox")).toBeNull();
+  expect(screen.queryByRole("combobox")).toBeNull();
+  expect(screen.queryByText("0 terms")).toBeNull();
+});
+
+it("says so when nothing matches the search", async () => {
+  const { user } = setup();
   await user.type(screen.getByRole("searchbox", { name: "Search your vocabulary" }), "missing");
   expect(screen.getByText("Nothing matches “missing”.")).toBeTruthy();
 });

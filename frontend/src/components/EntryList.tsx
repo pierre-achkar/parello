@@ -187,23 +187,25 @@ export function EntryList({ kind, entries, copy, onAdd, onUpdate, onDelete, onCh
       </div>
       {copy.note}
       <section className="tool-card" aria-label={copy.cardLabel}>
-        <div className="tool-bar">
-          <label className="list-search">
-            <SearchIcon />
-            <input aria-label={copy.searchLabel} placeholder={copy.searchLabel} type="search" value={query}
-                   autoCorrect="off" autoCapitalize="off" spellCheck={false}
-                   onChange={(event) => { setQuery(event.target.value); setReturnTo(""); }} />
-          </label>
-          <span className="tool-count">{copy.count(visible.length)}</span>
-          <label className="list-sort">
-            <span className="list-sr-only">Sort by</span>
-            <select aria-label="Sort by" value={sortOrder}
-                    onChange={(event) => setSortOrder(event.target.value as "a-z" | "z-a")}>
-              <option value="a-z">A–Z</option>
-              <option value="z-a">Z–A</option>
-            </select>
-          </label>
-        </div>
+        {visible.length > 0 && (
+          <div className="tool-bar">
+            <label className="list-search">
+              <SearchIcon />
+              <input aria-label={copy.searchLabel} placeholder={copy.searchLabel} type="search" value={query}
+                     autoCorrect="off" autoCapitalize="off" spellCheck={false}
+                     onChange={(event) => { setQuery(event.target.value); setReturnTo(""); }} />
+            </label>
+            <span className="tool-count">{copy.count(visible.length)}</span>
+            <label className="list-sort">
+              <span className="list-sr-only">Sort by</span>
+              <select aria-label="Sort by" value={sortOrder}
+                      onChange={(event) => setSortOrder(event.target.value as "a-z" | "z-a")}>
+                <option value="a-z">A–Z</option>
+                <option value="z-a">Z–A</option>
+              </select>
+            </label>
+          </div>
+        )}
         <ul className="list-group tool-rows">
           {form && form.id === null && <li className="list-row is-composer">{composer(form, "Add")}</li>}
           {rows.map((entry) => (
@@ -225,7 +227,7 @@ export function EntryList({ kind, entries, copy, onAdd, onUpdate, onDelete, onCh
           ))}
         </ul>
         {rows.length === 0 && (
-          <p className="list-empty">{needle ? `Nothing matches “${query.trim()}”.` : copy.emptyText}</p>
+          <p className="list-empty">{visible.length ? `Nothing matches “${query.trim()}”.` : copy.emptyText}</p>
         )}
       </section>
     </div>

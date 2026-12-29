@@ -119,6 +119,18 @@ it("searches plain text, not a pattern", async () => {
   expect(screen.getByText("Nothing matches “(*”.")).toBeTruthy();
 });
 
+it("takes the search away with the last entry, and undo brings both back", async () => {
+  const { user } = setup("term");
+  await user.click(screen.getByRole("button", { name: "Delete k8s" }));
+  await user.type(screen.getByRole("searchbox"), "helios");
+  await user.click(screen.getByRole("button", { name: "Delete Helios" }));
+  expect(screen.getByText("Nothing here yet.")).toBeTruthy();   // not "Nothing matches", with no search to clear
+  expect(screen.queryByRole("searchbox")).toBeNull();
+  await user.click(screen.getByRole("button", { name: "Undo" }));
+  expect((screen.getByRole("searchbox") as HTMLInputElement).value).toBe("helios");
+  expect(screen.getByText("Helios")).toBeTruthy();
+});
+
 it("hides a deleted row but deletes it only after the undo time", async () => {
   const { user, onDelete } = setup("term");
   await user.click(screen.getByRole("button", { name: "Delete Helios" }));

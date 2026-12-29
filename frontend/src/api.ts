@@ -179,6 +179,7 @@ export const api = {
   fileText: (id: string, name: string) =>
     request<{ text: string }>(`/api/jobs/${id}/text/${encodeURIComponent(name)}`),
   polishTranscript: (id: string) => request<Transcript>(`/api/jobs/${id}/polish`, { method: "POST" }),
+  undoPolish: (id: string) => request<{ ok: boolean }>(`/api/jobs/${id}/polish`, { method: "DELETE" }),
   listBriefTemplates: () => request<{ templates: BriefTemplate[] }>("/api/brief-templates"),
   addBriefTemplate: (name: string, prompt: string) =>
     request<BriefTemplate>("/api/brief-templates", asJson({ name, prompt })),

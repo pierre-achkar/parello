@@ -238,7 +238,8 @@ export function Reader({ jobId, jobs, briefTemplate, onBriefTemplate, openBrief,
   } | null>(null);
   const [transcriptLoadRetry, setTranscriptLoadRetry] = useState(0);
   const [draftTranscriptRetry, setDraftTranscriptRetry] = useState(0);
-  const [transcriptVersion, setTranscriptVersion] = useState<"final" | "draft" | "polished">("final");
+  /** The version to show. Without a polished one, "polished" shows the final transcript. */
+  const [transcriptVersion, setTranscriptVersion] = useState<"final" | "draft" | "polished">("polished");
   const [query, setQuery] = useState("");
   const [speakerFilter, setSpeakerFilter] = useState("");
   const [playing, setPlaying] = useState(-1);
@@ -263,7 +264,7 @@ export function Reader({ jobId, jobs, briefTemplate, onBriefTemplate, openBrief,
   const scriptBox = useRef<HTMLDivElement>(null);
 
   useEffect(() => {
-    setTranscriptVersion("final");
+    setTranscriptVersion("polished");
     setPlaying(-1);
     setPlayhead(0);
     setAudioPlaying(false);
@@ -583,6 +584,20 @@ export function Reader({ jobId, jobs, briefTemplate, onBriefTemplate, openBrief,
     }
   }
 
+  async function undoPolish() {
+    setPolishError("");
+    try {
+      await api.undoPolish(jobId);
+      if (openId.current !== jobId) return;
+      setPolishedLoad(null);
+      setPolishBar(false);
+    } catch (err) {
+      if (openId.current === jobId) setPolishError(err instanceof Error ? err.message : "Could not remove the polished version.");
+    } finally {
+      onRefresh();
+    }
+  }
+
   async function openTranscriptInFinder() {
     try {
       await nativeBridge.openOutputFolder(jobId);
@@ -898,7 +913,7 @@ export function Reader({ jobId, jobs, briefTemplate, onBriefTemplate, openBrief,
             <PolishBar busy={polishing} model={polishModel} original={shownVersion === "final"}
                        changed={polishedScript?.lines.filter((_line, index) => polishedChange(index)).length ?? 0}
                        onToggle={() => setTranscriptVersion(shownVersion === "final" ? "polished" : "final")}
-                       onUndo={() => { setTranscriptVersion("final"); setPolishBar(false); }} />
+                       onUndo={() => void undoPolish()} />
           )}
           {tab === "transcript" && needle && lines.length > 0 && (
             <div className="rt-filter-note" role="status">
@@ -909,7 +924,7 @@ export function Reader({ jobId, jobs, briefTemplate, onBriefTemplate, openBrief,
           <div className="script" ref={scriptBox}>
             {lines.map((line, i) => (!who || line.speaker === who) && (
               <Line key={i} line={line} index={i} needle={needle} playing={playing === i}
-                    changed={shownVersion === "polished" && polishedChange(i)}
+                    changed={polishBar && shownVersion === "polished" && polishedChange(i)}
                     speakers={activeScript?.speakers ?? NO_SPEAKERS} slots={speakerColorSlots.current}
                     onSeek={seekToLine} onSpeaker={setLineSpeaker} />
             ))}

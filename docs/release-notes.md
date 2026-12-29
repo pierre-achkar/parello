@@ -38,6 +38,7 @@ Your recordings, transcripts, dictations and settings stay as they are.
 - The Dictation page is simpler: your shortcut in one line, then your dictations. Length, language and cleanup are in the details of each dictation.
 - Dictation cleanup is off in a new installation. Turn it on in **Rewrites**. If you already use Parello, your setting stays as it is.
 - The Flow Bar has a new, smaller design that matches the app, in light and dark, with shorter messages.
+- A polished transcript opens polished. **Original** is one click away, and **Undo** removes the polished version.
 - Choosing another template or language for a finished brief rewrites it at once.
 - Every brief ends with a note that it is AI-generated and can contain mistakes. It replaces the list of lines that may have lost a "not", which was often wrong.
 - Built-in templates and rewrites cannot be edited. Duplicate one to make your own. Templates you had already changed are kept under **Your templates**.

@@ -12,6 +12,8 @@ from urllib.parse import urlparse
 
 import pytest
 
+from parello.api.stores.dictation_model_setup import DictationModelSetup
+from parello.core import models
 from parello.core.model_preparation import (
     PreparationSpec,
     ProcessPreparationWorker,
@@ -52,7 +54,7 @@ class _FixtureHubHandler(BaseHTTPRequestHandler):
             self.send_response(200)
         self.send_header("Content-Length", str(len(content) - start))
         self.end_headers()
-        if self.server.stall_download and filename == "weights.bin" \
+        if self.server.stall_download and filename != "config.json" \
                 and not self.server.allow_download.is_set():
             self.server.download_started.set()
             try:
@@ -558,3 +560,47 @@ def test_lfs_artifact_is_checked_by_sha256_not_pointer_blob_id():
     weights = build_manifest(model, info)["artifacts"][1]
     assert weights["sha256"] == "a" * 64
     assert weights["git_blob_sha1"] is None
+
+
+def test_cancelling_a_download_removes_it_and_the_next_one_starts_fresh(tmp_path, monkeypatch):
+    files = {"config.json": b"{}", "model.safetensors": b"w" * (20 * 1024 * 1024)}
+    server = _FixtureHub(files, stall_download=True)
+    monkeypatch.setenv("HF_HUB_OFFLINE", "0")
+    monkeypatch.setenv("TRANSFORMERS_OFFLINE", "0")
+    monkeypatch.setenv("HF_ENDPOINT", server.start())
+    monkeypatch.setenv("HF_HUB_CACHE", str(tmp_path / "hub-cache"))
+    repo = tmp_path / "hub-cache" / "models--test--fixture"
+    setup = DictationModelSetup(
+        state_file=tmp_path / "state" / "model-preparation.json", model_ready=lambda _backend: True,
+    )
+
+    def wait_until(done):
+        deadline = time.monotonic() + 20
+        while time.monotonic() < deadline:
+            state = setup.get()
+            assert state["phase"] != "failed", state["error"]
+            if done(state):
+                return
+            time.sleep(0.02)
+        raise AssertionError(f"model preparation did not get there: {setup.get()}")
+
+    try:
+        request = setup.start("parakeet", model="test/fixture")
+        wait_until(lambda _state: any(
+            part.stat().st_size > 0 for part in (repo / "blobs").glob("*.incomplete")
+        ))
+
+        assert setup.cancel(request["request_id"])["phase"] == "cancelled"
+        assert list((repo / "blobs").glob("*.incomplete")) == []
+        assert models.is_cached("test/fixture") is False
+
+        server.allow_download.set()
+        setup.start("parakeet", model="test/fixture")
+        wait_until(lambda state: state["phase"] == "ready")
+
+        assert server.range_requests == []
+        downloaded = repo / "snapshots" / _FIXTURE_REVISION / "model.safetensors"
+        assert downloaded.read_bytes() == files["model.safetensors"]
+    finally:
+        setup.close()
+        server.close()

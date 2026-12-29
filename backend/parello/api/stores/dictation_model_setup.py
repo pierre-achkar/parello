@@ -192,6 +192,7 @@ class DictationModelSetup:
                 raise StaleModelPreparationRequest("That model preparation request is no longer active.")
             if stopped:
                 self._worker = None
+                self._remove_unfinished(worker.spec)
                 self._state.update(
                     status="idle",
                     phase="cancelled",
@@ -590,3 +591,20 @@ class DictationModelSetup:
         except Exception:
             log.exception("Could not stop the owned model preparation worker")
             return False
+
+    @staticmethod
+    def _remove_unfinished(spec: PreparationSpec) -> None:
+        """After Cancel: delete what is unfinished of this model, so that the next download starts fresh.
+
+        The cache is shared with other apps: complete files and other models stay.
+        """
+        repo = Path(spec.cache_dir) / f"models--{spec.model.repo_id.replace('/', '--')}"
+        required = spec.model.required
+        try:
+            # A link to config.json alone would look like a complete model (models.is_cached).
+            links = [link for name in required for link in (repo / "snapshots").glob(f"*/{name}")
+                     if not all((link.parent / other).is_file() for other in required)]
+            for path in [*(repo / "blobs").glob("*.incomplete"), *links]:
+                path.unlink(missing_ok=True)
+        except OSError:
+            log.warning("The cancelled download could not be removed.", exc_info=True)

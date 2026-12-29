@@ -90,7 +90,8 @@ function useProgressText(fraction: number | null) {
   const done = `Downloading… ${Math.floor(fraction * 100)}%`;
   const elapsed = Date.now() - start.current.at, gained = fraction - start.current.fraction;
   if (elapsed < 5000 || gained <= 0) return done;
-  return `${done} · about ${Math.ceil((1 - fraction) / (gained / elapsed) / 60_000)} min left`;
+  const minutes = (1 - fraction) / (gained / elapsed) / 60_000;
+  return `${done} · ${minutes < 1 ? "less than a minute" : `about ${Math.ceil(minutes)} min`} left`;
 }
 
 function PermissionRow({ id, name, why, status, action, label, answersAtOnce, onError }: {

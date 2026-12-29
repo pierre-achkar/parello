@@ -1,3 +1,4 @@
+import AppKit
 import XCTest
 @testable import ParelloDesktopCore
 
@@ -37,7 +38,7 @@ final class FlowBarPresentationTests: XCTestCase {
         XCTAssertEqual(scene(.completed(verified: true)), .inserted(label: "Inserted", warning: nil, offersCopyPaste: false))
         XCTAssertEqual(
             scene(.completed(verified: false)),
-            .inserted(label: "Paste sent", warning: nil, offersCopyPaste: false)
+            .inserted(label: "Pasted (not confirmed)", warning: nil, offersCopyPaste: false)
         )
     }
 
@@ -46,6 +47,20 @@ final class FlowBarPresentationTests: XCTestCase {
             scene(.completed(verified: true, warning: "Cleanup failed.")),
             .inserted(label: "Original transcript inserted", warning: "Cleanup failed.", offersCopyPaste: true)
         )
+        XCTAssertEqual(
+            scene(.completed(verified: false, warning: "Cleanup failed.")),
+            .inserted(label: "Original transcript pasted (not confirmed)", warning: "Cleanup failed.", offersCopyPaste: true)
+        )
+    }
+
+    func testTheMessageAfterADictationFitsItsPanel() {
+        for verified in [true, false] {
+            let done = scene(.completed(verified: verified))
+            guard case .inserted(let label, _, _) = done else { return XCTFail("\(done)") }
+            let text = (label as NSString).size(withAttributes: [.font: NSFont.systemFont(ofSize: 12, weight: .medium)]).width
+            // 44 for the check mark and the gaps inside the card, 14 on each side for its shadow.
+            XCTAssertGreaterThanOrEqual(FlowBarLayout.windowSize(for: done, edge: .bottom).width, text + 44 + 28, label)
+        }
     }
 
     func testErrorsOfferExactlyOneRecovery() {

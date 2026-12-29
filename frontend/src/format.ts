@@ -209,7 +209,7 @@ export function durationLabel(seconds: number): string {
 export function pasteLabel(item: DictationHistoryItem): string {
   switch (item.paste_status) {
     case "verified": return "Inserted (verified)";
-    case "dispatched": return "Sent, unverified";
+    case "dispatched": return "Pasted (not confirmed)";
     case "skipped": return "Not inserted";
     case "failed": return "Insertion failed";
     default: return "Outcome unavailable";

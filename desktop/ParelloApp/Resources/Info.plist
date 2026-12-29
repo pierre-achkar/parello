@@ -33,7 +33,7 @@
 	<key>NSHighResolutionCapable</key>
 	<true/>
 	<key>NSMicrophoneUsageDescription</key>
-	<string>Parello uses your microphone to transcribe dictation locally on this Mac.</string>
+	<string>Parello uses your microphone for dictation and for recording meetings. The audio stays on this Mac.</string>
 	<key>NSAudioCaptureUsageDescription</key>
 	<string>Parello captures meeting audio from selected apps or the system so it can transcribe locally on this Mac.</string>
 	<key>NSScreenCaptureUsageDescription</key>

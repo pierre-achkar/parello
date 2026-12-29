@@ -227,7 +227,7 @@ export function MeetingActions({
             <svg aria-hidden="true" width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.8" strokeLinecap="round" strokeLinejoin="round"><path d="M12 16V4" /><path d="m7 9 5-5 5 5" /><path d="M5 20h14" /></svg>
             <span>
               {rejected.length ? `“${rejected[0]}”${rejected.length > 1 ? ` and ${rejected.length - 1} more` : ""} can’t be transcribed. Click to try another file`
-                : "Click to upload or drop a file here"}
+                : "Choose a file or drop it here"}
             </span>
           </button>
           {rejected.length > 0 && (

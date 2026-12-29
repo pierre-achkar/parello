@@ -51,6 +51,12 @@ def app_bundle(tmp_path: Path) -> Path:
     return bundle
 
 
+def test_the_microphone_question_names_both_uses() -> None:
+    plist = SCRIPTS.parent / "desktop/ParelloApp/Resources/Info.plist"
+    question = plistlib.loads(plist.read_bytes())["NSMicrophoneUsageDescription"]
+    assert "dictation" in question and "recording meetings" in question and "stays on this Mac" in question
+
+
 def test_accepts_complete_developer_bundle(app_bundle: Path) -> None:
     assert validate_bundle(app_bundle) == []
 

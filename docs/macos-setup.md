@@ -157,9 +157,9 @@ The app inserts through the clipboard and Command-V after checking that the
 same editable target remains focused. It skips protected fields such as
 password inputs, uncertain targets, and targets that changed while the
 transcript was being prepared. Some apps do not expose enough accessibility
-information for Parello to verify insertion; the UI may report that a paste was
-dispatched but unverified. Test in a disposable document before relying on a
-target app. Parello restores the prior clipboard contents only if the clipboard
+information for Parello to verify insertion; Parello then says “Pasted (not
+confirmed)”. Test in a disposable document before relying on a target app.
+Parello restores the prior clipboard contents only if the clipboard
 still contains the text Parello wrote; it will not overwrite a clipboard change
 made by you or another app.
 

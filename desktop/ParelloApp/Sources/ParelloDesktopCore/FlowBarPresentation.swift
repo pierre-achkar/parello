@@ -253,7 +253,7 @@ public enum FlowBarLayout {
             case .listening: size = CGSize(width: 240, height: 56)
             case .working: size = CGSize(width: 190, height: 56)
             case .recording: size = CGSize(width: 190, height: 56)
-            case .inserted(_, let warning, _): size = warning == nil ? CGSize(width: 170, height: 56) : CGSize(width: 460, height: 68)
+            case .inserted(_, let warning, _): size = warning == nil ? CGSize(width: 230, height: 56) : CGSize(width: 460, height: 68)
             case .error: size = CGSize(width: 480, height: 68)
             case .suggestion: size = CGSize(width: 310, height: 56)
             }

@@ -153,6 +153,7 @@ def write_speaker_text(path: Path, utterances: list[dict], timestamps: bool = Fa
 
 
 def write_rttm(path: Path, turns: list[dict], uri: str) -> Path:
+    uri = "_".join(uri.split())   # spaces separate the columns
     lines = [
         f"SPEAKER {uri} 1 {t['start']:.3f} {t['end'] - t['start']:.3f} "
         f"<NA> <NA> {t['speaker']} <NA> <NA>"

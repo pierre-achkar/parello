@@ -2,6 +2,7 @@ import json
 import threading
 import time
 from concurrent.futures import ThreadPoolExecutor
+from datetime import datetime, timezone
 
 import pytest
 
@@ -262,12 +263,19 @@ class TestStore:
         parent = tmp_path / "custom"
         third = jobs.new_job(source=tmp_path / "in" / "live.wav", filename="live.wav",
                              mode="transcribe", language="auto", title="Weekly Team Sync", origin="live")
-        store.submit(third)
+        started = datetime(2026, 12, 3, 9, 5, 59).timestamp()
+        fourth, fifth = (jobs.new_job(source=tmp_path / "in" / "live.wav", filename="live.wav", mode="transcribe",
+                                      language="auto", origin="live", recorded_at=started) for _ in range(2))
+        for job in (third, fourth, fifth):
+            store.submit(job)
         deadline = time.monotonic() + 5
-        while any(job.status != "done" for job in (first, second, third)) and time.monotonic() < deadline:
+        while any(job.status != "done" for job in (first, second, third, fourth, fifth)) and time.monotonic() < deadline:
             time.sleep(.01)
 
         assert Path(third.out_dir) == parent / "weekly_team_sync"
+        assert fourth.title == fifth.title == "Recording 3 Dec 2026, 09:05"
+        assert Path(fourth.out_dir) == parent / "Recording 3 Dec 2026, 09.05"      # Finder allows no colon
+        assert Path(fifth.out_dir) == parent / "Recording 3 Dec 2026, 09.05 (2)"
         assert Path(first.out_dir).parent == tmp_path / "out"
         assert Path(first.out_dir).name == "client_call"
         assert Path(second.out_dir).name == "client_call_2"
@@ -725,6 +733,27 @@ class TestTranscriptLanguage:
         assert loaded.out_dir == str(out)
         assert loaded.source == str(tmp_path / "in" / "meeting.wav")
         assert loaded.transcript_language == "de"
+
+    def test_older_live_recordings_get_a_name_and_keep_their_files(self, tmp_path):
+        started = datetime(2026, 12, 3, 9, 5, 59)
+        as_text = started.astimezone(timezone.utc).isoformat(timespec="milliseconds")   # recovered ones, up to 0.1.2
+        live = {**self._done_job(tmp_path, self.DE).persistable(), "origin": "live", "recorded_at": started.timestamp()}
+        entries = [{**live, "id": str(n), **changes} for n, changes in enumerate([
+            {},
+            {"title": "Weekly Team Sync"},
+            {"recorded_at": as_text},
+            {"recorded_at": None, "created_at": started.timestamp()},
+            {"recorded_at": "broken", "created_at": started.timestamp()},
+            {"recorded_at": None, "origin": "upload"},
+        ])]
+        state = tmp_path / "state.json"
+        state.write_text(json.dumps(entries), encoding="utf-8")
+        store = jobs.JobStore(output_root=tmp_path / "out", input_root=tmp_path / "in", state_file=state)
+        loaded = [store.get(e["id"]) for e in entries]
+        named = "Recording 3 Dec 2026, 09:05"
+        assert [job.title for job in loaded] == [named, "Weekly Team Sync", named, named, named, None]
+        assert {(job.source, job.out_dir) for job in loaded} == {(live["source"], live["out_dir"])}
+        assert loaded[2].recorded_at == started.timestamp()
 
     def test_missing_transcript_leaves_none(self, tmp_path):
         job = self._done_job(tmp_path, self.DE)

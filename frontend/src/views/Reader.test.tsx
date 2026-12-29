@@ -218,9 +218,9 @@ it("keeps a live draft visible until the refined transcript replaces it", async 
 
   expect(await screen.findByText("Live draft stays here.")).toBeTruthy();
   expect(view.container.querySelector(".reader-state strong")?.textContent).toBe("Refining the transcript…");
-  expect(view.container.querySelector(".col.wide > .provenance")).not.toBeNull();
+  expect(view.container.querySelector(".col.wide > .provenance")).toBeNull();
   expect(view.container.querySelector(".log-details")?.hasAttribute("open")).toBe(false);
-  expect(view.container.querySelector(".log-details .provenance")).toBeNull();
+  expect(view.container.querySelector(".log-details .provenance")?.textContent).toContain(job.id);
   expect(screen.queryByText(/check the terminal/i)).toBeNull();
   expect(screen.queryByText(/Live transcript \(JSON\)/)).toBeNull();
   expect(view.container.querySelector(".tabs")).toBeNull();
@@ -242,6 +242,26 @@ it("keeps a live draft visible until the refined transcript replaces it", async 
   expect(view.container.querySelector(".reader-state strong")?.textContent).toBe("Final");
   expect(screen.queryByText("Live draft stays here.")).toBeNull();
   expect(view.container.querySelector(".script")?.scrollTop).toBe(37);
+});
+
+it("keeps the technical line of a finished recording without a log inside Details", async () => {
+  const job = makeReaderJob();
+  vi.mocked(api.getJob).mockResolvedValue(job);
+  vi.mocked(api.transcript).mockResolvedValue({ kind: "plain", lines: [
+    { start: 0, end: 2, speaker: null, text: "Finished transcript." },
+  ], speakers: [] });
+
+  const view = render(<Reader jobId={job.id} jobs={[job]}
+    onBack={vi.fn()} onRefresh={vi.fn()} />);
+
+  expect(await screen.findByText("Finished transcript.")).toBeTruthy();
+  const details = view.container.querySelector(".log-details");
+  expect(details?.hasAttribute("open")).toBe(false);
+  const line = details?.querySelector(".provenance");
+  expect(line?.textContent).toContain(job.id);
+  expect(line?.textContent).toContain("live-model");
+  expect(line?.textContent).toContain("final-model");
+  expect(view.container.querySelectorAll(".provenance")).toHaveLength(1);
 });
 
 it("shows speaker-identification progress while keeping the live draft visible", async () => {

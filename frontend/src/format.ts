@@ -40,6 +40,9 @@ export function jobDisplayTitle(job: Job): string {
   return job.title?.trim() || job.filename;
 }
 
+/** The time a row shows: when a recording started, as in its name; when an import or a later version was added. */
+export const shownAt = (job: Job): number => ((!job.retry_of && job.recorded_at) || job.created_at || 0) * 1000;
+
 function fmtCaptureTimestamp(seconds: number): string {
   const milliseconds = Math.round(seconds * 1_000);
   const hours = Math.floor(milliseconds / 3_600_000);

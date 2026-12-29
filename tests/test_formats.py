@@ -85,6 +85,11 @@ class TestWriters:
         field = formats.write_rttm(tmp_path / "x.rttm", turns, "rec").read_text().split()
         assert field[3] == "1.500" and field[4] == "2.500"
 
+    def test_rttm_keeps_its_columns_when_the_recording_has_spaces_in_its_name(self, tmp_path):
+        turns = [{"start": 1.5, "end": 4.0, "speaker": "Anna"}]
+        field = formats.write_rttm(tmp_path / "x.rttm", turns, "Recording 3 Dec 2026, 09.05").read_text().split()
+        assert field[1] == "Recording_3_Dec_2026,_09.05" and field[3] == "1.500"
+
     def test_json_round_trips_unicode(self, tmp_path):
         p = formats.write_json(tmp_path / "x.json", {"t": "grüß dich"})
         assert json.loads(p.read_text(encoding="utf-8"))["t"] == "grüß dich"

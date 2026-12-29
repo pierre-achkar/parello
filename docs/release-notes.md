@@ -20,6 +20,8 @@
 **What is different**
 
 - **Removing a recording now deletes all of its audio.** Before, **Also delete its audio and results from disk** left hidden copies in Parello's data folder. This version deletes those leftovers when it first starts. A finished recording now keeps one audio file instead of three or more, so it takes a third of the space or less.
+- **Recordings have readable names.** A new recording is called “Recording 27 Dec 2026, 13:31”, after the time it started, until you rename it. Its folder and files in Finder have the same name, with a dot in the time. Older recordings get such a name in Parello; their files stay as they are. The line with the version and the models is now under **Details**, at the end of the page.
+- Lists and briefs show when a recording started, not when it ended.
 - Transcribe has one list with all recordings, and one language for recording and importing.
 - Speaker labels are not ticked in advance any more. They have their own **Download** button, also in **Settings › Models**, and **Not now** on Home takes the offer away.
 - While you record, the live text uses the full width of Transcribe. Import comes back when the recording stops.

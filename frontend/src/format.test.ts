@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { fmtHours, formatCaptureGap, latestPerRecording, recency } from "./format";
+import { fmtHours, formatCaptureGap, latestPerRecording, recency, shownAt } from "./format";
 import type { Job } from "./types";
 
 const job = (id: string, created_at: number, status: Job["status"], retry_of: string | null = null) =>
@@ -16,6 +16,13 @@ describe("latestPerRecording", () => {
     ]);
     expect(rows.map((r) => [r.job.id, r.versions])).toEqual([["a2", 3], ["b1", 1], ["c1", 1]]);
   });
+});
+
+it("shows a recording at the time it started, and an import or a later version at the time it was added", () => {
+  const at = (changes: Partial<Job>) => shownAt({ ...job("a", 7200, "done"), ...changes });
+  expect(at({ recorded_at: 3600 })).toBe(3_600_000);
+  expect(at({ recorded_at: null })).toBe(7_200_000);
+  expect(at({ recorded_at: 3600, retry_of: "b" })).toBe(7_200_000);
 });
 
 describe("fmtHours", () => {

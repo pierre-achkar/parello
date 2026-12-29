@@ -154,7 +154,7 @@
 
 
   /* ---- reader ------------------------------------------------------------ */
-  .provenance { color: var(--muted); font-size: 12.5px; margin: -10px 0 20px; }
+  .provenance { color: var(--muted); font-size: 12.5px; margin: 0 0 9px; overflow-wrap: anywhere; }
   .reader-state { display: flex; align-items: baseline; gap: 10px; color: var(--muted);
     font-size: 12.5px; margin: -10px 0 16px; }
   .reader-state strong { color: var(--ink); font-weight: 600; }
@@ -163,7 +163,6 @@
   .reader-version select { min-width: 0; max-width: 100%; padding: 7px 10px; border: 1px solid var(--line);
     border-radius: var(--radius-sm); color: var(--ink); background: var(--white); font: inherit; }
   .reader-version select:focus-visible { outline: none; border-color: var(--accent); box-shadow: var(--shadow-focus); }
-  .reader-provenance { margin: 0 0 16px; overflow-wrap: anywhere; }
 
   .shell:has([data-reader]) > main { scrollbar-gutter: stable both-edges; }
   .col.wide[data-reader] { max-width: none; width: min(100%, 1080px); padding: 42px clamp(24px, 6vw, 76px) 72px; }

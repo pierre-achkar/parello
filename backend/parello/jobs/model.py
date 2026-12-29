@@ -10,6 +10,7 @@ from __future__ import annotations
 import time
 import uuid
 from dataclasses import dataclass, field
+from datetime import datetime
 from pathlib import Path
 from typing import Any, Optional
 
@@ -199,6 +200,20 @@ class Job:
         return data
 
 
+def start_time(value: Any) -> Optional[float]:
+    """When a recording started. The recovery journal keeps it as text, and so did recovered jobs up to 0.1.2."""
+    try:
+        return datetime.fromisoformat(value).timestamp() if isinstance(value, str) else value
+    except (ValueError, OverflowError):
+        return None
+
+
+def recording_title(started_at: float) -> str:
+    """What a live recording is called until someone renames it."""
+    when = datetime.fromtimestamp(started_at)
+    return f"Recording {when.day} {when:%b %Y, %H:%M}"
+
+
 def new_job(source: Path, filename: str, mode: str, language: str,
             num_speakers: Optional[int] = None, min_speakers: Optional[int] = None,
             max_speakers: Optional[int] = None, speaker_names: Optional[list[str]] = None,
@@ -213,7 +228,7 @@ def new_job(source: Path, filename: str, mode: str, language: str,
         raise ValueError(f"mode must be one of {', '.join(MODES)}")
     return Job(
         id=uuid.uuid4().hex[:12], filename=filename, source=str(source), mode=mode,
-        title=title,
+        title=title or (recording_title(recorded_at or time.time()) if origin == "live" else None),
         language=language, num_speakers=num_speakers, min_speakers=min_speakers,
         max_speakers=max_speakers, speaker_names=speaker_names or [],
         initial_prompt=initial_prompt, timestamps=timestamps,

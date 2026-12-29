@@ -7,7 +7,7 @@ import { api } from "../api";
 import { JobRow } from "../components/JobRow";
 import { ConfirmModal } from "../components/ui/ConfirmModal";
 import { toast } from "../components/ui/Toast";
-import { isActive, jobDisplayTitle, latestPerRecording, RECENCY_LABEL, recency, type Recency } from "../format";
+import { isActive, jobDisplayTitle, latestPerRecording, RECENCY_LABEL, recency, shownAt, type Recency } from "../format";
 import type { Job } from "../types";
 
 interface Props {
@@ -116,9 +116,9 @@ export const History = memo(function History({ jobs, onOpen, onRefresh, loading 
   const q = query.trim().toLowerCase();
   const rows = [...visibleJobs.filter(isActive), ...finished.map((entry) => entry.job)]
     .filter((job) => !q || jobDisplayTitle(job).toLowerCase().includes(q) || job.filename.toLowerCase().includes(q))
-    .sort((a, b) => (b.created_at || 0) - (a.created_at || 0));
+    .sort((a, b) => shownAt(b) - shownAt(a));
   const groups: Record<Recency, Job[]> = { today: [], yesterday: [], older: [] };
-  for (const job of rows) groups[recency((job.created_at || 0) * 1000)].push(job);
+  for (const job of rows) groups[recency(shownAt(job))].push(job);
   const initialLoading = loading && jobs.length === 0;
 
   return (

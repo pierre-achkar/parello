@@ -679,10 +679,6 @@ export function Reader({ jobId, jobs, briefTemplate, onBriefTemplate, openBrief,
         </div>
       )}
 
-      <div className="provenance reader-provenance">
-        Version {versionNumber} · {job.id} · {provenance || `Source: ${job.filename}`}
-      </div>
-
       {versions.length > 1 && (
         <label className="reader-version">
           <span>Transcript version</span>
@@ -934,16 +930,17 @@ export function Reader({ jobId, jobs, briefTemplate, onBriefTemplate, openBrief,
         </div>
       )}
 
-      {(job.log?.length || (job.cancellable && job.origin === "live" && active && transcriptVisible)) ? (
-        <details className="log-details"
-                 open={job.status === "error" && !(job.origin === "live" && transcriptVisible)}>
-          <summary>Details</summary>
-          {job.cancellable && job.origin === "live" && active && transcriptVisible && (
-            <button className="btn ghost danger sm" onClick={cancel}>Cancel</button>
-          )}
-          {job.log && job.log.length > 0 && <pre className="log">{job.log.join("\n")}</pre>}
-        </details>
-      ) : null}
+      <details className="log-details"
+               open={job.status === "error" && !(job.origin === "live" && transcriptVisible)}>
+        <summary>Details</summary>
+        <div className="provenance">
+          Version {versionNumber} · {job.id} · {provenance || `Source: ${job.filename}`}
+        </div>
+        {job.cancellable && job.origin === "live" && active && transcriptVisible && (
+          <button className="btn ghost danger sm" onClick={cancel}>Cancel</button>
+        )}
+        {job.log && job.log.length > 0 && <pre className="log">{job.log.join("\n")}</pre>}
+      </details>
     </div>
   );
 }

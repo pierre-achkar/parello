@@ -219,6 +219,11 @@ def list_live_recoveries(ctx: Ctx):
     return {"sessions": sessions}
 
 
+def _reserve_recording(input_dir: Path, started_at: float) -> Path:
+    """The audio, and with it every result file, is named like the recording; Finder allows no colon."""
+    return reserve_path(input_dir, jobs_mod.recording_title(started_at).replace(":", ".") + ".wav")
+
+
 @router.post("/api/live/recoveries/{session_id}")
 def recover_live_session(session_id: str, ctx: Ctx):
     """Materialize committed audio and submit it to the shared refinement queue."""
@@ -246,8 +251,8 @@ def recover_live_session(session_id: str, ctx: Ctx):
         except (JournalError, FileNotFoundError) as exc:
             raise HTTPException(status_code=404, detail="Interrupted recording was not found.") from exc
 
-    timestamp = datetime.now().strftime("%Y%m%d_%H%M%S")
-    recording_path = reserve_path(ctx.input_dir, f"live-recovered-{timestamp}.wav")
+    recorded_at = jobs_mod.start_time(summary["created_at"]) or time.time()
+    recording_path = _reserve_recording(ctx.input_dir, recorded_at)
     job_submitted = False
     try:
         materialized = ctx.recording_journal.materialize(
@@ -267,7 +272,7 @@ def recover_live_session(session_id: str, ctx: Ctx):
                 "journal_id": session_id,
                 "gaps": materialized["gaps"],
             },
-            recorded_at=summary["created_at"],
+            recorded_at=recorded_at,
             **preferred_models("transcribe"),
         )
         job.duration = materialized["duration"]
@@ -568,10 +573,7 @@ async def live_socket(ws: WebSocket) -> None:
             saved_capture = metadata.get("capture") if isinstance(metadata, dict) else None
             capture = saved_capture if isinstance(saved_capture, dict) else capture
             language = metadata.get("language", language) if isinstance(metadata, dict) else language
-            try:
-                recorded_at = datetime.fromisoformat(summary["created_at"]).timestamp()
-            except (KeyError, TypeError, ValueError, OverflowError):
-                recorded_at = time.time()
+            recorded_at = jobs_mod.start_time(summary["created_at"]) or time.time()
             source_counts = {
                 source["id"]: max(source["committed_sequences"], default=-1) + 1
                 for source in summary["sources"]
@@ -824,8 +826,7 @@ async def live_socket(ws: WebSocket) -> None:
                 startup_future.cancel()
             startup_future = None
 
-        timestamp = datetime.now().strftime("%Y%m%d_%H%M%S")
-        recording_path = reserve_path(input_dir, f"live-{timestamp}.wav")
+        recording_path = _reserve_recording(input_dir, recorded_at)
         materialized = ctx.recording_journal.materialize(
             journal_session.id, recording_path, replace_empty_destination=True,
         )

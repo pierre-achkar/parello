@@ -1431,7 +1431,7 @@ test("keeps a live transcript visible until final refinement is ready", async ({
   await page.goto("/?view=reader&job=meeting-live");
   await expect(page.getByText("The live draft stays visible.")).toBeVisible();
   await expect(page.locator(".waiting")).toHaveCount(0);
-  await expect(page.locator(".col.wide > .provenance")).toContainText("meeting-live");
+  await expect(page.locator(".log-details .provenance")).toContainText("meeting-live");
   await expect(page.locator(".log-details")).not.toHaveAttribute("open", "");
   await expect(page.locator(".page-head .danger")).toHaveCount(0);
   await expect(page.getByText("Live transcript (JSON)")).toHaveCount(0);

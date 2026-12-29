@@ -34,6 +34,8 @@ export interface Job {
   duration: number | null;
   speakers: string[];
   created_at: number;
+  /** Epoch seconds when a live recording started. */
+  recorded_at?: number | null;
   elapsed: number;
   eta: number | null;
   progress: number;

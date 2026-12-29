@@ -1,7 +1,7 @@
 import { useRef, useState } from "react";
 import { flushSync } from "react-dom";
 
-import { isActive, jobDisplayTitle, metaLine, olderDate, recency } from "../format";
+import { isActive, jobDisplayTitle, metaLine, olderDate, recency, shownAt } from "../format";
 import type { Job } from "../types";
 
 interface Props {
@@ -41,7 +41,7 @@ export function JobRow({ job, versions = 1, onOpen, onRemove, onRename, onCancel
   const active = isActive(job);
   const running = job.status === "running";
   const percent = running && !job.indeterminate ? Math.round(job.progress * 100) : null;
-  const created = (job.created_at || 0) * 1000;
+  const at = shownAt(job);
   const retryable = !active && job.retryable;
   const failed = !active && job.status !== "done";
 
@@ -122,8 +122,8 @@ export function JobRow({ job, versions = 1, onOpen, onRemove, onRename, onCancel
           )}
         </span>
         {job.status === "error" && <span className="pill pill--error">Failed</span>}
-        <span className="time" title={fullDate.format(created)}>
-          {recency(created) === "older" ? olderDate(created) : clock.format(created)}
+        <span className="time" title={fullDate.format(at)}>
+          {recency(at) === "older" ? olderDate(at) : clock.format(at)}
         </span>
         {!active && (
           <span className="chev">

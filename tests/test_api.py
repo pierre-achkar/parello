@@ -11,6 +11,7 @@ import shutil
 import threading
 import time
 from concurrent.futures import ThreadPoolExecutor
+from datetime import datetime, timezone
 
 import numpy as np
 import pytest
@@ -352,6 +353,18 @@ class TestBriefInference:
         client.post(f"/api/jobs/{finished.id}/title", json={"title": "Q4 v1.2 planning"})
         client.post(f"/api/jobs/{finished.id}/brief")
         assert titles == ["Q4 v1.2 planning"]
+
+    def test_brief_tells_when_the_recording_started(self, client, finished, monkeypatch):
+        from types import SimpleNamespace
+
+        finished.recorded_at = datetime(2026, 12, 3, 9, 5).timestamp()   # written up later, or transcribed again
+        times = []
+        monkeypatch.setattr("parello.api.routes.brief.build_provider", lambda _opts: SimpleNamespace(model="x"))
+        monkeypatch.setattr("parello.api.routes.brief.generate", lambda _p, _s, context, *_a, **_k: (
+            times.append((context.date, context.time)), (_ for _ in ()).throw(
+                __import__("parello.llm", fromlist=["LLMError"]).LLMError("stop")))[1])
+        client.post(f"/api/jobs/{finished.id}/brief")
+        assert times == [("2026-12-03", "09:05")]
 
     def test_legacy_brief_source_is_unknown_and_artifact_is_not_rewritten(self, client, finished):
         path = Path(finished.out_dir) / "meeting.brief.json"
@@ -1190,6 +1203,10 @@ class TestLiveSocket:
             samples=np.ones(16_000, dtype=np.float32) * 0.2,
         )
         journal.mark_status("recovered-meeting", "interrupted")
+        started = datetime(2026, 12, 3, 9, 5, 59)
+        manifest = journal.root / "recovered-meeting" / "manifest.json"
+        manifest.write_text(json.dumps({**json.loads(manifest.read_text()),
+                                        "created_at": started.astimezone(timezone.utc).isoformat()}))
 
         listed = client.get("/api/live/recoveries").json()["sessions"]
         assert [row["id"] for row in listed] == ["recovered-meeting"]
@@ -1199,9 +1216,11 @@ class TestLiveSocket:
         job = recovered.json()
         assert job["type"] == "job"
         assert job["capture"]["recovered"] is True
-        source = client.app_state.store.get(job["id"]).source
-        assert Path(source).is_file()
-        assert Path(source).name.endswith(".wav")
+        assert job["title"] == "Recording 3 Dec 2026, 09:05"
+        saved = client.app_state.store.get(job["id"])
+        assert saved.recorded_at == started.timestamp()
+        assert Path(saved.source).is_file()
+        assert Path(saved.source).name == saved.filename == "Recording 3 Dec 2026, 09.05.wav"
         assert journal.get_session("recovered-meeting")["status"] == "stopped"
         recovered_again = client.post("/api/live/recoveries/recovered-meeting")
         assert recovered_again.status_code == 200
@@ -1329,7 +1348,9 @@ class TestLiveSocket:
         job = store.get(job_msg["id"])
         assert job is not None
         wav = Path(job.source)
-        assert wav.is_file() and wav.suffix == ".wav"
+        assert wav.is_file()
+        assert job_msg["title"] == jobs.recording_title(job.recorded_at)
+        assert wav.name == job.filename == job.title.replace(":", ".") + ".wav"
         assert job.live_transcript_path is not None
         assert Path(job.live_transcript_path).is_file()
 
@@ -1795,7 +1816,7 @@ class TestLiveSocket:
 
         assert client.app_state.live_active is False
         assert client.app_state.store.list() == []
-        assert list((tmp_path / "in").glob("live-*.wav")) == []
+        assert list((tmp_path / "in").glob("*.wav")) == []
         interrupted = client.app_state.recording_journal.list_sessions(statuses=("interrupted",))
         assert len(interrupted) == 1
         assert interrupted[0]["sources"][0]["committed_chunks"] == 1

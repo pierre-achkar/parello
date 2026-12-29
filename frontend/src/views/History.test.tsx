@@ -263,6 +263,14 @@ it("groups every recording by day and searches all of them", async () => {
   expect(screen.getByText("No recording matches “old 5x”.")).toBeTruthy();
 });
 
+it("sorts by the time the rows show: an import added during a recording stands above it", () => {
+  view([
+    liveJob({ id: "call", title: "Call", recorded_at: 36_000, created_at: 39_600 }),
+    liveJob({ id: "file", title: "File", origin: "upload", created_at: 37_800 }),
+  ]);
+  expect(names()).toEqual(["File", "Call"]);
+});
+
 it("shows running, failed and finished recordings in the same list", async () => {
   const user = userEvent.setup();
   const now = Date.now() / 1000;

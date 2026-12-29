@@ -58,7 +58,7 @@ class _FixtureHubHandler(BaseHTTPRequestHandler):
                 and not self.server.allow_download.is_set():
             self.server.download_started.set()
             try:
-                chunk_end = min(start + 12 * 1024 * 1024, len(content))
+                chunk_end = min(start + self.server.stall_after, len(content))
                 self.wfile.write(content[start:chunk_end])
                 self.wfile.flush()
                 self.server.allow_download.wait(timeout=10)
@@ -84,10 +84,11 @@ class _FixtureHubHandler(BaseHTTPRequestHandler):
 class _FixtureHub(ThreadingHTTPServer):
     daemon_threads = True
 
-    def __init__(self, files, *, stall_download=False):
+    def __init__(self, files, *, stall_download=False, stall_after=12 * 1024 * 1024):
         super().__init__(("127.0.0.1", 0), _FixtureHubHandler)
         self.files = files
         self.stall_download = stall_download
+        self.stall_after = stall_after
         self.download_started = threading.Event()
         self.allow_download = threading.Event()
         self.range_requests = []
@@ -407,6 +408,52 @@ def test_worker_reports_metadata_failure_without_creating_a_receipt(tmp_path, mo
         if worker.is_alive():
             worker.terminate()
             worker.join(2)
+
+
+def test_a_slow_line_counts_as_progress(tmp_path, monkeypatch):
+    """A minute without a new byte counts as a stopped download, and the library itself writes only every 10 MB."""
+    files = {"config.json": b"{}", "weights.bin": b"x" * (4 * 1024 * 1024)}
+    server = _FixtureHub(files, stall_download=True, stall_after=512 * 1024)
+    monkeypatch.setenv("HF_HUB_OFFLINE", "0")
+    monkeypatch.setenv("TRANSFORMERS_OFFLINE", "0")
+    monkeypatch.setenv("HF_ENDPOINT", server.start())
+    worker = ProcessPreparationWorker(_fixture_spec(tmp_path))
+
+    try:
+        worker.start()
+        _wait_for_worker(worker, lambda item: (item.get("bytes_downloaded") or 0) >= 512 * 1024)
+    finally:
+        if worker.is_alive():
+            worker.terminate()
+            worker.join(2)
+        server.close()
+
+
+def test_a_damaged_download_is_fetched_again_by_the_next_attempt(tmp_path, monkeypatch):
+    files = {"config.json": b"{}", "weights.bin": b"test model weights"}
+    server = _FixtureHub(files)
+    monkeypatch.setenv("HF_HUB_OFFLINE", "0")
+    monkeypatch.setenv("TRANSFORMERS_OFFLINE", "0")
+    monkeypatch.setenv("HF_ENDPOINT", server.start())
+    weights = tmp_path / "hub-cache/models--test--fixture/snapshots" / _FIXTURE_REVISION / "weights.bin"
+
+    def attempt():
+        worker = ProcessPreparationWorker(_fixture_spec(tmp_path))
+        try:
+            worker.start()
+            return _wait_for_worker(worker, lambda item: item.get("phase") in {"ready", "failed"})["phase"]
+        finally:
+            if worker.is_alive():
+                worker.terminate()
+                worker.join(2)
+
+    try:
+        assert attempt() == "ready"
+        weights.write_bytes(b"\0" * len(files["weights.bin"]))  # a power cut: the right size, the wrong bytes
+        assert [attempt(), attempt()] == ["failed", "ready"]
+        assert weights.read_bytes() == files["weights.bin"]
+    finally:
+        server.close()
 
 
 def test_spawned_worker_can_be_terminated_during_stalled_hub_transfer(

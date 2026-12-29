@@ -190,10 +190,12 @@ def _preparation_child(spec: PreparationSpec, snapshot) -> None:
                 return
 
         publish("metadata", stage="model-info")
-        from huggingface_hub import HfApi, snapshot_download
+        from huggingface_hub import HfApi, constants, snapshot_download
         from huggingface_hub.utils import disable_progress_bars
 
         disable_progress_bars()
+        # The library writes 10 MB at a time: on a slow line nothing would seem to arrive for a minute.
+        constants.DOWNLOAD_CHUNK_SIZE = 256 * 1024
 
         model_info = HfApi().model_info(
             spec.model.repo_id,
@@ -228,7 +230,11 @@ def _preparation_child(spec: PreparationSpec, snapshot) -> None:
             tqdm_class=_DownloadStageTqdm,
         )
         publish("checking", revision=manifest["revision"])
-        verify_artifacts(Path(snapshot_path), manifest["artifacts"])
+        try:
+            verify_artifacts(Path(snapshot_path), manifest["artifacts"])
+        except ValueError:
+            _remove_damaged(Path(snapshot_path), manifest["artifacts"])
+            raise
         save_manifest(manifest_file, manifest)
         models.record_prepared_revision(spec.cache_dir, spec.model.repo_id, manifest["revision"])
         publish("ready", revision=manifest["revision"], source="download")
@@ -238,6 +244,17 @@ def _preparation_child(spec: PreparationSpec, snapshot) -> None:
             publish("failed", error=message)
         except Exception:
             pass
+
+
+def _remove_damaged(snapshot: Path, artifacts: list[dict]) -> None:
+    """The library keeps every file that has the right size, so a damaged one would fail each new attempt."""
+    for artifact in artifacts:
+        try:
+            verify_artifacts(snapshot, [artifact])
+        except ValueError:
+            link = snapshot / artifact["path"]
+            link.resolve().unlink(missing_ok=True)
+            link.unlink(missing_ok=True)
 
 
 def manifest_path(manifest_dir: str | Path, model: SetupModel) -> Path:

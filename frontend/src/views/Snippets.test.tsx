@@ -95,9 +95,16 @@ it("edits a snippet without changing its ID", async () => {
   expect(update).toHaveBeenCalledWith("alpha", "Alpha response", "First reply");
 });
 
-it("shows separate empty and no-results states", async () => {
-  const { user } = setup([]);
+it("shows no search, count or sorting while there is nothing to search", () => {
+  setup([]);
   expect(screen.getByText("Nothing here yet. Use “New insert” to add your first insert.")).toBeTruthy();
+  expect(screen.queryByRole("searchbox")).toBeNull();
+  expect(screen.queryByRole("combobox")).toBeNull();
+  expect(screen.queryByText("0 inserts")).toBeNull();
+});
+
+it("says so when nothing matches the search", async () => {
+  const { user } = setup();
   await user.type(screen.getByRole("searchbox", { name: "Search phrases and text to insert" }), "missing");
   expect(screen.getByText("Nothing matches “missing”.")).toBeTruthy();
 });

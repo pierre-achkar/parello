@@ -346,6 +346,12 @@ if [[ ! -x "$repo_root/frontend/node_modules/.bin/vite" ]]; then
     exit 1
 fi
 
+if (( notarize )); then
+    # The update window shows it; checked here because the rest takes a while.
+    version="$(/usr/libexec/PlistBuddy -c 'Print :CFBundleShortVersionString' "$package_root/Resources/Info.plist")"
+    update_notes="$(python3 "$repo_root/scripts/update_notes.py" "$version")"
+fi
+
 npm --prefix "$repo_root/frontend" run build
 swift build --package-path "$package_root" --configuration release --product ParelloDesktop
 
@@ -470,7 +476,8 @@ if (( make_zip )); then
         # generate_appcast signs with the private key in the login keychain (account "parello").
         feed="$(mktemp -d)"
         cp "$archive" "$feed/"
-        "$package_root/.build/artifacts/sparkle/Sparkle/bin/generate_appcast" --account parello \
+        printf '%s\n' "$update_notes" > "$feed/Parello-$version.md"
+        "$package_root/.build/artifacts/sparkle/Sparkle/bin/generate_appcast" --account parello --embed-release-notes \
             --download-url-prefix "https://github.com/pierre-achkar/parello/releases/download/v$version/" \
             -o appcast.xml "$feed"
         rm -rf "$feed"

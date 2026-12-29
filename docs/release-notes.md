@@ -2,7 +2,14 @@
 
 ## Next version
 
-> **Make a backup before you update.** Quit Parello and copy the folder `~/Library/Application Support/Parello` to a safe place. This version changes the format of the dictation history when it first starts. After that, Parello 0.1.2 and older do not open at all: they say "Parello could not start", and **Retry** does not help. Your recordings, transcripts and dictations are still there and undamaged. Install this version again to use them, or put the backup back to return to the older one.
+- **A new design** for every screen, and a short tour in **Settings › General**.
+- **Calls:** Parello offers to record both sides. Recordings can be paused.
+- **Readable names** for recordings: “Recording 27 Dec 2026, 13:31”.
+- **AI models** download in the app, with advice on which fits your Mac.
+- **Dictation history** shows what cleanup changed. Deletes can be undone.
+- **One audio file per recording.** Extra copies, and the audio of recordings you removed, are deleted when this version first starts.
+
+Your recordings, transcripts, dictations and settings stay as they are.
 
 **New**
 

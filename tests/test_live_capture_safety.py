@@ -6,6 +6,7 @@ import pytest
 from parello.api.routes.live import (
     _decode_live_frame,
     _live_audio_fetch_limit,
+    _live_audio_until,
     _mix_source_frames,
     _select_live_audio_group,
 )
@@ -51,6 +52,51 @@ def test_live_audio_group_coalesces_offset_consecutive_windows_before_advancing_
     assert segments[0][1][16_000:20_800].mean() == pytest.approx(0.5)
     assert cursor == pytest.approx(2.3)
     assert stale == 0
+
+
+def _goes_out(pending, sent_until, now):
+    """What the live text gets now: source, start and length in seconds."""
+    group, _rest = _select_live_audio_group(pending, _live_audio_until(pending, sent_until, now))
+    return [(frame["source_id"], frame["timestamp_s"], len(frame["samples"]) / 16_000) for frame in group]
+
+
+def test_live_text_takes_only_the_time_that_both_sides_have_sent():
+    microphone, system = (1.0, _frame("microphone", 0, 0.0)), (1.5, _frame("system", 0, 0.5))
+
+    assert _goes_out([microphone], [1.0, 0.0], now=1.2) == []
+    assert _goes_out([microphone, system], [1.0, 1.5], now=1.5) == [("microphone", 0.0, 1.0), ("system", 0.5, 0.5)]
+
+
+def test_live_text_goes_out_in_whole_seconds_with_two_sides():
+    # Half a second costs the model as much time as a whole one.
+    rest, microphone = (1.5, _frame("system", 0, 1.0, np.ones(8_000, np.float32))), (2.0, _frame("microphone", 1, 1.0))
+    system = (2.5, _frame("system", 1, 1.5))
+
+    assert _goes_out([rest, microphone], [2.0, 1.5], now=2.0) == []
+    assert _goes_out([rest, microphone, system], [2.0, 2.5], now=2.5) == [
+        ("system", 1.0, 0.5), ("microphone", 1.0, 1.0), ("system", 1.5, 0.5),
+    ]
+
+
+def test_a_side_that_sends_nothing_holds_back_the_other_for_two_seconds_at_most():
+    microphone = [(1.0, _frame("microphone", 0, 0.0)), (2.0, _frame("microphone", 1, 1.0))]
+
+    assert _goes_out(microphone, [2.0, 0.0], now=2.9) == []
+    assert _goes_out(microphone, [2.0, 0.0], now=3.0) == [("microphone", 0.0, 1.0)]
+
+
+def test_sound_of_a_side_that_failed_waits_for_the_side_that_goes_on():
+    # Only the microphone still counts, and it has not come as far yet.
+    system = (10.5, _frame("system", 9, 9.9, np.ones(8_000, np.float32)))
+
+    assert _goes_out([system], [9.9], now=10.6) == []
+    assert _goes_out([system], [], now=10.6) == [("system", 9.9, 0.5)]
+
+
+def test_a_single_source_goes_to_the_live_text_at_once_however_short():
+    assert _goes_out([(5.0, _frame("microphone", 0, 4.9, np.ones(1_600, np.float32)))], [5.0], now=5.0) == [
+        ("microphone", 4.9, 0.1),
+    ]
 
 
 def test_live_audio_group_splits_a_chunk_at_its_bounded_mix_window():

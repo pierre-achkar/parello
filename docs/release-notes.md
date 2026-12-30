@@ -35,6 +35,7 @@ Your recordings, transcripts, dictations and settings stay as they are.
 - Cancelling the download of the speech model deletes the unfinished part, as for the AI model. The next download starts fresh.
 - Downloads stop less often, and say why. On a slow internet connection, the speech model and the speaker labels no longer give up after a fixed time, and the AI model also finishes while you record. If a download does stop, Parello says what to do instead of showing an error code.
 - While you record, the live text uses the full width of Transcribe. Import comes back when the recording stops.
+- When you record both sides of a call, the live text now has the words of both in full. Before, it often lost many of them. The finished transcript was always complete.
 - Live text keeps the space before an amount: “is $12”, not “is$12”.
 - **Templates** shows all eight parts a Meeting protocol can have, not only the first three. A copy of it starts with all of them.
 - Vocabulary and Inserts show the search and the sorting once there is something to search.

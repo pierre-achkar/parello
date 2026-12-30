@@ -1702,6 +1702,71 @@ class TestLiveSocket:
         recording = Path(client.app_state.store.get(job["id"]).source)
         assert [p.name for p in recording.parent.glob("**/*.wav")] == [recording.name]
 
+    def test_live_text_gets_both_sides_in_full_although_one_starts_later(self, client, live_ready, monkeypatch):
+        """Each source sends a second when it is over, so one is always ahead. That must not cost the other its words."""
+        heard = []
+        monkeypatch.setattr(FakeLiveSession, "feed", lambda self, chunk, *, audio_end_s=None: heard.append(chunk) or True)
+        with client.websocket_connect("/api/live", headers=self.LOOPBACK) as ws:
+            ws.send_json({"type": "start", "sample_rate": 16_000, "sources": [
+                {"id": "microphone", "label": "Microphone", "sample_rate": 16_000},
+                {"id": "system", "label": "System audio", "sample_rate": 16_000},
+            ]})
+            assert ws.receive_json()["type"] == "capture_ready"
+            assert ws.receive_json()["type"] == "ready"
+            for source, sequence, start, loudness in (
+                ("microphone", 0, 0.0, 0.5), ("system", 0, 0.5, 0.25), ("microphone", 1, 1.0, 0.5), ("system", 1, 1.5, 0.25),
+            ):
+                ws.send_json({"type": "audio", "source_id": source, "sequence": sequence,
+                              "timestamp_s": start, "sample_rate": 16_000})
+                ws.send_bytes(np.full(16_000, loudness, dtype="float32").tobytes())
+                assert ws.receive_json()["type"] == "ack"
+                time.sleep(0.4)  # in a call the next one comes half a second later
+            ws.send_json({"type": "stop", "mode": "transcribe", "last_sequences": {"microphone": 2, "system": 2}})
+            job = ws.receive_json()
+
+        client.app_state.store._queue.queue.clear()
+        assert job["type"] == "job"
+        sound = np.concatenate(heard)
+        assert len(sound) == 40_000
+        # Where both speak the live text gets the mean of the two.
+        assert [round(float(half.mean()), 3) for half in np.split(sound, 5)] == [0.5, 0.375, 0.375, 0.375, 0.25]
+
+    def test_live_text_goes_on_without_a_side_that_fails_while_it_is_ahead(self, client, live_ready, monkeypatch):
+        heard, more = [], threading.Event()
+
+        def feed(self, chunk, *, audio_end_s=None):
+            heard.append(audio_end_s)
+            more.set()
+            return True
+
+        def send(source, sequence, start):
+            ws.send_json({"type": "audio", "source_id": source, "sequence": sequence,
+                          "timestamp_s": start, "sample_rate": 16_000})
+            ws.send_bytes(_pcm(seconds=1))
+            assert ws.receive_json()["type"] == "ack"
+
+        monkeypatch.setattr(FakeLiveSession, "feed", feed)
+        with client.websocket_connect("/api/live", headers=self.LOOPBACK) as ws:
+            ws.send_json({"type": "start", "sample_rate": 16_000, "sources": [
+                {"id": "microphone", "label": "Microphone", "sample_rate": 16_000},
+                {"id": "system", "label": "System audio", "sample_rate": 16_000},
+            ]})
+            assert ws.receive_json()["type"] == "capture_ready"
+            assert ws.receive_json()["type"] == "ready"
+            send("microphone", 0, 0.0)
+            send("system", 0, 0.5)
+            assert more.wait(1)
+            more.clear()
+            ws.send_json({"type": "source_failure", "source_id": "system", "timestamp_s": 1.5, "message": "It went away."})
+            time.sleep(0.2)
+            send("microphone", 1, 1.0)
+            assert more.wait(1), "the microphone waited for system audio that never comes"
+            ws.send_json({"type": "stop", "mode": "transcribe", "last_sequences": {"microphone": 2, "system": 1}})
+            job = ws.receive_json()
+        client.app_state.store._queue.queue.clear()
+        assert job["type"] == "job"
+        assert heard == pytest.approx([1.0, 2.0])
+
     def test_live_session_uses_the_live_language_not_the_file_language(self, client, live_ready):
         client.app_state.settings.set({**client.app_state.settings.get(), "language": "en", "live_language": "fr"})
         sources = [{"id": "microphone", "label": "Built-in microphone", "sample_rate": 16_000}]

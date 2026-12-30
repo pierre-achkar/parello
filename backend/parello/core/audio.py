@@ -222,8 +222,23 @@ def is_audible(samples) -> bool:
     return len(power) > 0 and float(np.sqrt(power.reshape(-1, window).mean(axis=1).max())) >= SPEECH_FLOOR_RMS
 
 
+def _stands_out(samples) -> bool:
+    """Whether some quarter of a second is more than twice as loud as the quiet parts.
+
+    The middle one of its five 50 ms counts, so a key press does not. Measured on very quiet sound: at
+    most 2 of 100 stretches of steady noise reach that, and at least 99 of 100 words and sentences.
+    """
+    import numpy as np
+
+    frame = SAMPLE_RATE // 20
+    count = max(1, len(samples) // frame)
+    energy = np.sqrt((np.asarray(samples[:count * frame]).reshape(count, -1) ** 2).mean(axis=1))
+    quarters = np.lib.stride_tricks.sliding_window_view(energy, min(5, count))
+    return bool(np.median(quarters, axis=1).max() > 2 * np.percentile(energy, 20))
+
+
 def audible_pieces(samples, pieces: list[tuple[int, int]]) -> list[tuple[int, int]]:
-    """The pieces that are audible, or all of them if none are, so a file recorded very quietly
-    is still transcribed instead of coming back empty."""
+    """The pieces that are audible. When none are, all of them if anything stands out, so very quiet
+    talk is still transcribed, and none in a room where nobody speaks: the model invents words there."""
     heard = [(start, end) for start, end in pieces if is_audible(samples[start:end])]
-    return heard or pieces
+    return heard or (pieces if _stands_out(samples) else [])

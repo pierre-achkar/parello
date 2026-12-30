@@ -46,6 +46,7 @@ Your recordings, transcripts, dictations and settings stay as they are.
 - The bar about other dictation apps no longer covers the top of the window. The advice is now where you choose the shortcut: turn off the shortcut of the other app, or both will type.
 - The Flow Bar has a new, smaller design that matches the app, in light and dark, with shorter messages.
 - Dictating for more than two minutes no longer loses your words. At two minutes Parello stops, writes what you said and says so.
+- Dictation no longer types an invented “Yeah.” or “Okay.” when you press the shortcut and say nothing.
 - When the other app does not confirm that your words arrived, Parello says “Pasted (not confirmed)” instead of “Paste sent” or “Sent, unverified”.
 - A polished transcript opens polished. **Original** is one click away, and **Undo** removes the polished version.
 - Choosing another template or language for a finished brief rewrites it at once.
@@ -70,6 +71,7 @@ Your recordings, transcripts, dictations and settings stay as they are.
 - Names stay with the right person when you press **Transcribe again**, also after you corrected a line or merged two speakers. Before, names could be swapped, and a cough at the start could make a transcript begin with “Speaker 2”.
 - A recording goes on when you put headphones on, when they run empty or when you unplug a monitor. Before, that could end your microphone or the other side for the rest of the meeting. If a source cannot be started again, the page keeps saying so.
 - A recording no longer stops by itself while people speak quietly, for example far from the Mac in a meeting room. Before Parello says “No speech for 2 minutes”, it now also looks at the live text.
+- A recording in which nobody speaks now says so. Before, its transcript could show a few invented words.
 - If your Mac’s disk fills up during a recording, Parello says so and keeps everything recorded until then. Recover it when there is space again. Before, the recording could disappear from the page without a word.
 - Parello notices when you are on a call. **Transcribe** then offers **Record both**, and **Record** on the Flow Bar's “Record this meeting?” records both sides too. It only asks; nothing is recorded without your click.
 - If macOS has not allowed Parello to record system audio, a recording of both sides goes on with your microphone and says so. Before, it did not start at all.

@@ -26,10 +26,17 @@ def test_a_short_word_at_the_very_end_keeps_the_piece():
     assert audible_pieces(np.concatenate([talk, word]), pieces) == pieces
 
 
-def test_an_entirely_quiet_file_is_still_transcribed():
-    samples = tone(10, 0.001)
+def test_an_entirely_quiet_talk_is_still_transcribed():
+    samples = np.concatenate([tone(3, 0.001), tone(2, 0.0002)] * 2)
     pieces = [(0, 5 * SAMPLE_RATE), (5 * SAMPLE_RATE, 10 * SAMPLE_RATE)]
     assert audible_pieces(samples, pieces) == pieces
+
+
+def test_a_room_in_which_nobody_speaks_has_nothing_to_transcribe():
+    room = np.random.default_rng(0).normal(0, 0.0005, 10 * SAMPLE_RATE)
+    room[4 * SAMPLE_RATE:][:480] += tone(0.03, 0.005)  # a key is pressed
+    pieces = [(0, 5 * SAMPLE_RATE), (5 * SAMPLE_RATE, 10 * SAMPLE_RATE)]
+    assert audible_pieces(room, pieces) == []
 
 
 def test_no_speech_writes_an_empty_transcript_instead_of_raising(tmp_path, monkeypatch):

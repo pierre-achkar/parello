@@ -1,5 +1,6 @@
 """Crash-safe local meeting recording journal tests."""
 
+import errno
 import subprocess
 import sys
 import hashlib
@@ -16,6 +17,7 @@ import pytest
 from parello.core.recording_journal import (
     InvalidChunk,
     JournalError,
+    JournalNotice,
     JournalQuotaExceeded,
     RecordingJournal,
     SequenceConflict,
@@ -295,11 +297,28 @@ def test_chunk_duration_and_meeting_timeline_are_bounded(tmp_path):
     with pytest.raises(InvalidChunk, match="five-second"):
         session.append(source_id="microphone", sequence=0, timestamp_s=0,
                        samples=np.zeros(16_000 * 6, np.float32))
-    with pytest.raises(InvalidChunk, match="12-hour"):
+    with pytest.raises(JournalQuotaExceeded) as too_long:
         session.append(source_id="microphone", sequence=0, timestamp_s=12 * 60 * 60,
                        samples=np.zeros(1, np.float32))
+    assert isinstance(too_long.value, JournalNotice)
+    assert str(too_long.value) == "The recording reached its longest possible length."
 
     assert journal.get_session("bounded")["bytes_committed"] == 0
+
+
+def test_a_full_disk_at_startup_does_not_make_a_good_recording_unreadable(tmp_path, monkeypatch):
+    journal = RecordingJournal(tmp_path / "journals")
+    session = journal.create_session([_source()], session_id="full-disk")
+    session.append(source_id="microphone", sequence=0, timestamp_s=0,
+                   samples=np.zeros(16_000, np.float32))
+
+    def full(*_args):
+        raise OSError(errno.ENOSPC, "No space left on device")
+
+    monkeypatch.setattr(journal, "_write_manifest", full)
+
+    assert [(row["id"], row["status"]) for row in journal.recover_interrupted()] == [
+        ("full-disk", "interrupted")]
 
 
 def test_materialization_checks_disk_space_before_creating_partial_outputs(tmp_path, monkeypatch):
@@ -312,7 +331,7 @@ def test_materialization_checks_disk_space_before_creating_partial_outputs(tmp_p
     monkeypatch.setattr(journal_module.shutil, "disk_usage", lambda _path: SimpleNamespace(free=1))
     destination = tmp_path / "recovered.wav"
 
-    with pytest.raises(JournalError, match="free disk space"):
+    with pytest.raises(JournalNotice, match="free disk space"):
         journal.materialize("low-disk", destination)
 
     assert [p.name for p in tmp_path.iterdir()] == ["journals"]

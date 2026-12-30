@@ -5,6 +5,7 @@ by hand, so these stay fast and deterministic.
 """
 
 import asyncio
+import errno
 import json
 import os
 import shutil
@@ -1024,6 +1025,38 @@ class TestMeetingRefinement:
         assert list((tmp_path / "in").glob("*.live.json")) == []
 
 
+def _disk_full(*_args, **_kwargs):
+    raise OSError(errno.ENOSPC, "No space left on device", "/somewhere/private")
+
+
+class TestFullDiskImport:
+    def _import(self, client):
+        return client.post("/api/jobs", files={"file": ("a.wav", b"x")}, data={"mode": "transcribe"})
+
+    @pytest.mark.parametrize("call", [
+        "starlette.formparsers.MultiPartParser.parse",  # the upload itself
+        "parello.api.routes.jobs.reserve_path",
+    ])
+    def test_an_import_on_a_full_disk_says_so(self, client, monkeypatch, call):
+        from parello.core.model_preparation import DISK_FULL
+
+        async def full_upload(_self):
+            _disk_full()
+
+        monkeypatch.setattr("parello.core.audio.require_ffprobe", lambda: None)
+        monkeypatch.setattr(call, full_upload if call.endswith("parse") else _disk_full)
+
+        response = self._import(client)
+
+        assert (response.status_code, response.json()) == (507, {"detail": DISK_FULL})
+
+    def test_other_errors_keep_their_own_message(self, client):
+        response = client.get("/api/jobs/nope")
+
+        assert response.status_code == 404
+        assert response.json()["detail"] != "Not Found"
+
+
 class TestUploadNaming:
     def test_same_name_twice_does_not_overwrite(self, client, tmp_path, tone_wav):
         content = tone_wav.read_bytes()
@@ -1216,6 +1249,159 @@ class TestLiveSocket:
 
         store._queue.queue.clear()
         assert active_at_job_announcement == [False]
+
+    @pytest.mark.parametrize("where", ["header", "audio", "source failure", "end", "draft"])
+    def test_a_full_disk_ends_the_recording_with_one_plain_sentence(
+        self, client, live_ready, monkeypatch, where,
+    ):
+        from starlette.websockets import WebSocket
+
+        from parello.api.routes.live import list_live_recoveries
+        from parello.core import recording_journal
+
+        # The page asks for the interrupted recordings as soon as it hears the message.
+        listed_then = []
+        send_json = WebSocket.send_json
+
+        async def observe(ws, data, mode="text"):
+            if data.get("type") == "capture_error":
+                listed_then.extend(list_live_recoveries(client.app_state)["sessions"])
+            await send_json(ws, data, mode=mode)
+
+        monkeypatch.setattr(WebSocket, "send_json", observe)
+        journal = client.app_state.recording_journal
+        no_room = ("There is not enough free disk space to finish this recording. "
+                   "Free some space, then try again.")
+        with client.websocket_connect("/api/live", headers=self.LOOPBACK) as ws:
+            ws.send_json({"type": "start", "sample_rate": 16_000})
+            session_id = ws.receive_json()["session_id"]
+            assert ws.receive_json()["type"] == "ready"
+            ws.send_bytes(_pcm())
+            assert ws.receive_json()["type"] == "ack"
+
+            if where == "end":
+                def no_space(*_args, **_kwargs):
+                    raise recording_journal.JournalNotice(no_room)
+
+                monkeypatch.setattr(journal, "materialize", no_space)
+                ws.send_json({"type": "stop", "mode": "transcribe"})
+            elif where == "draft":
+                def half_written(path, _data):
+                    path.write_text('{"segments": [{"text": "what the person sa')
+                    _disk_full()
+
+                monkeypatch.setattr("parello.core.formats.write_json", half_written)
+                ws.send_json({"type": "stop", "mode": "transcribe"})
+            else:
+                write, failed = recording_journal._atomic_json, []
+
+                def full_once(path, value):
+                    if not failed:
+                        failed.append(path)
+                        _disk_full()
+                    write(path, value)
+
+                monkeypatch.setattr(recording_journal, "_atomic_json", full_once)
+                if where == "header":
+                    ws.send_json({"type": "audio", "source_id": "microphone", "sequence": 1,
+                                  "timestamp_s": 0.1, "sample_rate": 16_000})
+                elif where == "audio":
+                    ws.send_bytes(_pcm())
+                else:
+                    ws.send_json({"type": "source_failure", "source_id": "microphone",
+                                  "timestamp_s": 0.1, "message": "Microphone disconnected"})
+
+            message = ws.receive_json()
+            assert ws.receive()["type"] == "websocket.close"
+
+        expected = {"type": "capture_error", "message": no_room if where == "end" else
+                    "The disk of this Mac is full, so the recording was stopped."}
+        listed = client.get("/api/live/recoveries").json()["sessions"]
+        for rows in (listed_then, listed):
+            assert [(row["id"], row["status"]) for row in rows] == [(session_id, "interrupted")]
+        assert message == expected
+        assert list(client.app_state.input_dir.glob("*.wav")) == []
+        assert list(client.app_state.input_dir.glob("*.live.json")) == []
+
+    def test_after_an_unexpected_error_the_recording_can_be_continued(
+        self, client, live_ready, monkeypatch,
+    ):
+        def fail(*_args, **_kwargs):
+            raise RuntimeError("/private/detail")
+
+        monkeypatch.setattr(client.app_state.recording_journal, "materialize", fail)
+        start = {"type": "start", "protocol": 2, "sample_rate": 16_000}
+        with client.websocket_connect("/api/live", headers=self.LOOPBACK) as ws:
+            ws.send_json(start)
+            initial = ws.receive_json()
+            assert ws.receive_json()["type"] == "ready"
+            ws.send_json({"type": "audio", "source_id": "microphone", "sequence": 0,
+                          "timestamp_s": 0.0, "sample_rate": 16_000,
+                          "capture_epoch": initial["capture_epoch"]})
+            ws.send_bytes(_pcm())
+            assert ws.receive_json()["type"] == "ack"
+            ws.send_json({"type": "stop", "mode": "transcribe",
+                          "capture_epoch": initial["capture_epoch"]})
+            assert ws.receive_json() == {"type": "error", "message": "The recording was interrupted."}
+
+        with client.websocket_connect("/api/live", headers=self.LOOPBACK) as ws:
+            ws.send_json({**start, "resume_session_id": initial["session_id"]})
+            resumed = ws.receive_json()
+        assert resumed["type"] == "capture_ready" and resumed["resumed"] is True
+
+    @pytest.mark.parametrize(("error", "message"), [
+        (OSError(errno.ENOSPC, "No space left on device"),
+         "There is not enough free disk space. Free some space, then try again."),
+        (RuntimeError("/private/detail"), "The recording could not start. Try again. "
+         "If it keeps happening, quit Parello and open it again."),
+    ])
+    def test_a_recording_that_cannot_start_says_so_plainly(
+        self, client, live_ready, monkeypatch, error, message,
+    ):
+        def fail(*_args, **_kwargs):
+            raise error
+
+        monkeypatch.setattr(client.app_state.recording_journal, "create_session", fail)
+        with client.websocket_connect("/api/live", headers=self.LOOPBACK) as ws:
+            ws.send_json({"type": "start", "sample_rate": 16_000})
+            assert ws.receive_json() == {"type": "error", "message": message}
+
+    @pytest.mark.parametrize(("call", "error", "status", "detail"), [
+        ("reserve", OSError(errno.ENOSPC, "No space left on device"), 507,
+         "There is not enough free disk space. Free some space, then try again."),
+        ("materialize", OSError(errno.ENOSPC, "No space left on device"), 507,
+         "There is not enough free disk space. Free some space, then try again."),
+        ("materialize", "notice", 409, "No audio could be recovered."),
+        ("materialize", RuntimeError("/private/detail"), 500,
+         "This recording could not be recovered. Its audio is still on this Mac. Try again."),
+    ])
+    def test_a_failed_recovery_says_why_and_keeps_the_recording(
+        self, client, monkeypatch, call, error, status, detail,
+    ):
+        from parello.core.recording_journal import JournalNotice
+
+        journal = client.app_state.recording_journal
+        session = journal.create_session([
+            {"id": "microphone", "label": "Microphone", "sample_rate": 16_000}
+        ], session_id="kept-meeting")
+        session.append(source_id="microphone", sequence=0, timestamp_s=0,
+                       samples=np.zeros(16_000, dtype=np.float32))
+        journal.mark_status("kept-meeting", "interrupted")
+
+        def fail(*_args, **_kwargs):
+            raise JournalNotice(detail) if error == "notice" else error
+
+        if call == "reserve":
+            monkeypatch.setattr("parello.api.routes.live.reserve_path", fail)
+        else:
+            monkeypatch.setattr(journal, "materialize", fail)
+
+        response = client.post("/api/live/recoveries/kept-meeting")
+
+        assert (response.status_code, response.json()) == (status, {"detail": detail})
+        listed = client.get("/api/live/recoveries").json()["sessions"]
+        assert [(row["id"], row["status"]) for row in listed] == [("kept-meeting", "interrupted")]
+        assert list(client.app_state.input_dir.glob("*.wav")) == []
 
     def test_interrupted_recording_is_listed_and_submitted_for_refinement(self, client):
         journal = client.app_state.recording_journal

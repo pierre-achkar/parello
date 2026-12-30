@@ -10,6 +10,7 @@ from __future__ import annotations
 import hashlib
 import heapq
 import json
+import logging
 import math
 import os
 import re
@@ -35,14 +36,21 @@ TIMESTAMP_GAP_TOLERANCE_SECONDS = 0.05
 _SESSION_ID = re.compile(r"^[A-Za-z0-9_-]{1,64}$")
 _SOURCE_ID = re.compile(r"^[A-Za-z0-9][A-Za-z0-9._-]{0,63}$")
 _SHA256 = re.compile(r"^[0-9a-f]{64}$")
+_TOO_LONG = "The recording reached its longest possible length."
+
+log = logging.getLogger(__name__)
 
 
 class JournalError(RuntimeError):
     """Base class for invalid or unavailable journal operations."""
 
 
-class JournalQuotaExceeded(JournalError):
-    """The per-session storage limit would be exceeded by this chunk."""
+class JournalNotice(JournalError):
+    """Its message is a sentence for the person who records."""
+
+
+class JournalQuotaExceeded(JournalNotice):
+    """The recording reached its longest possible length."""
 
 
 class InvalidChunk(JournalError):
@@ -185,12 +193,19 @@ class RecordingJournal:
                 identifier = _validate_session_id(path.name)
                 with self._lock:
                     manifest = self._read_manifest(identifier)
-                    self._cleanup_uncommitted_files(identifier, manifest)
+                    # A full disk refuses these writes; the recording is still good.
+                    try:
+                        self._cleanup_uncommitted_files(identifier, manifest)
+                    except OSError:
+                        log.warning("Could not clean up recording %s", identifier, exc_info=True)
                     if manifest["status"] in ("recording", "recovering"):
                         manifest["status"] = "interrupted"
                         manifest["interrupted_at"] = _utc_now()
                         manifest["updated_at"] = _utc_now()
-                        self._write_manifest(identifier, manifest)
+                        try:
+                            self._write_manifest(identifier, manifest)
+                        except OSError:
+                            log.warning("Could not mark recording %s interrupted", identifier, exc_info=True)
                     if manifest["status"] == "interrupted":
                         recovered.append(self._summarize(identifier, manifest, verify=True))
             except (OSError, ValueError, KeyError, TypeError, AttributeError, OverflowError, JournalError) as exc:
@@ -330,7 +345,7 @@ class RecordingJournal:
         manifest = self._read_manifest(identifier)
         summary = self._summarize(identifier, manifest, verify=True)
         if summary["status"] == "unreadable" or not any(s["committed_chunks"] for s in summary["sources"]):
-            raise JournalError("No audio could be recovered.")
+            raise JournalNotice("No audio could be recovered.")
 
         if os.path.lexists(destination):
             info = destination.lstat()
@@ -355,7 +370,7 @@ class RecordingJournal:
         estimated_output_bytes = 2 * (sum(source_ends) + max(source_ends, default=0))
         safety_margin = 8 * 1024 * 1024
         if shutil.disk_usage(destination.parent).free < estimated_output_bytes + safety_margin:
-            raise JournalError("There is not enough free disk space to finish this recording. Free some space, then try again.")
+            raise JournalNotice("There is not enough free disk space to finish this recording. Free some space, then try again.")
 
         # Both are gone again on return; `JobStore` removes what a killed process leaves of them.
         temp_tracks = destination.with_name(f".{destination.stem}.{uuid.uuid4().hex}.tmp")
@@ -370,7 +385,7 @@ class RecordingJournal:
                 if target.is_file():
                     track_paths.append(target)
             if not track_paths:
-                raise JournalError("No audio could be recovered.")
+                raise JournalNotice("No audio could be recovered.")
             self._mix_wavs(track_paths, temp_mix)
             os.replace(temp_mix, destination)
             published_destination = True
@@ -906,7 +921,7 @@ class JournalSession:
         if not math.isfinite(stamp) or stamp < 0:
             raise InvalidChunk("Invalid audio timestamp.")
         if stamp > MAX_SESSION_SECONDS:
-            raise InvalidChunk("Audio timestamp exceeds the 12-hour meeting limit.")
+            raise JournalQuotaExceeded(_TOO_LONG)
         with self.journal._lock:
             manifest = self.journal._read_manifest(self.id, include_records=False)
             if manifest["status"] != "recording":
@@ -945,7 +960,7 @@ class JournalSession:
         if not math.isfinite(stamp) or stamp < 0:
             raise InvalidChunk("Invalid audio timestamp.")
         if stamp > MAX_SESSION_SECONDS:
-            raise InvalidChunk("Audio timestamp exceeds the 12-hour meeting limit.")
+            raise JournalQuotaExceeded(_TOO_LONG)
         values = np.asarray(samples)
         if values.ndim != 1 or values.size == 0:
             raise InvalidChunk("Audio frame is empty or exceeds the bounded chunk size.")
@@ -968,7 +983,7 @@ class JournalSession:
             payload = (np.clip(values.astype(np.float32), -1.0, 1.0) * 32767.0).astype("<i2").tobytes()
             digest = hashlib.sha256(payload).hexdigest()
             if stamp + values.size / int(source["sample_rate"]) > MAX_SESSION_SECONDS:
-                raise InvalidChunk("Audio chunk exceeds the 12-hour meeting limit.")
+                raise JournalQuotaExceeded(_TOO_LONG)
             records = self.journal._records_for(self.id, source_id)
             existing = records.get(sequence)
             if existing is not None:
@@ -995,7 +1010,7 @@ class JournalSession:
                 }
                 manifest["updated_at"] = _utc_now()
                 self.journal._write_manifest(self.id, manifest)
-                raise JournalQuotaExceeded("The recording reached its longest possible length; everything until then is saved.")
+                raise JournalQuotaExceeded(_TOO_LONG)
 
             pending = {
                 "sequence": sequence,

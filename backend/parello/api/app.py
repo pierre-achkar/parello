@@ -17,10 +17,14 @@ from pathlib import Path
 from typing import Optional
 
 from fastapi import FastAPI
+from fastapi.exception_handlers import http_exception_handler
+from fastapi.responses import JSONResponse
+from starlette.exceptions import HTTPException
 from starlette.middleware.trustedhost import TrustedHostMiddleware
 
 from .. import __version__
 from ..core.inference import InferenceCoordinator
+from ..core.model_preparation import DISK_FULL, is_disk_full
 from ..core.recording_journal import RecordingJournal
 from ..core.speaker_pack import SpeakerPack
 from ..jobs import JobStore
@@ -122,6 +126,17 @@ def create_app(input_dir: Path, output_dir: Path, state_file: Optional[Path] = N
         else None
     )
     app.state.ctx.dictation_history_update = app.state.ctx.dictation_history.update_cleanup
+
+    @app.exception_handler(OSError)
+    @app.exception_handler(HTTPException)
+    async def full_disk(request, exc):
+        # FastAPI hides a full disk during an upload behind a 400 about the body, with it as the cause.
+        if is_disk_full(exc) or is_disk_full(exc.__cause__):
+            log.warning("The disk is full.", exc_info=exc)
+            return JSONResponse({"detail": DISK_FULL}, status_code=507)
+        if isinstance(exc, HTTPException):
+            return await http_exception_handler(request, exc)
+        raise exc
 
     # Binding to loopback is not on its own enough to keep a browser out. Any
     # page you visit can resolve its own domain to 127.0.0.1 and then talk to

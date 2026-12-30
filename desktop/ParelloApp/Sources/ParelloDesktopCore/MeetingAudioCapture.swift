@@ -452,7 +452,7 @@ final class SystemAudioCapture: NSObject, SCStreamOutput, SCStreamDelegate, @unc
     private let firstSequence: Int
     private(set) var sequence: Int
     private(set) var stoppedByUser = false
-    private var startOffsetSeconds = 0.0
+    private let startOffsetSeconds: Double
     private var lastInputEndTimestamp: Double?
 
     init(
@@ -465,6 +465,8 @@ final class SystemAudioCapture: NSObject, SCStreamOutput, SCStreamDelegate, @unc
         self.sessionStartUptime = sessionStartUptime
         self.firstSequence = firstSequence
         sequence = firstSequence
+        // Set before the start: sound can arrive before macOS hands over the clock of the stream.
+        startOffsetSeconds = max(0, ProcessInfo.processInfo.systemUptime - sessionStartUptime)
         self.onFrame = onFrame
         self.onMeter = onMeter
         self.onFailure = onFailure
@@ -491,7 +493,6 @@ final class SystemAudioCapture: NSObject, SCStreamOutput, SCStreamDelegate, @unc
         stream = newStream
         try await newStream.startCapture()
         streamClock = newStream.synchronizationClock
-        startOffsetSeconds = max(0, ProcessInfo.processInfo.systemUptime - sessionStartUptime)
     }
 
     func stop() async {

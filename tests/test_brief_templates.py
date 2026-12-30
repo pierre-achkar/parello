@@ -8,7 +8,7 @@ import pytest
 from parello.api.stores.brief_templates import BUILTIN_IDS, BriefTemplateStore, sections_from_prompt
 from parello.api.stores.prefs import clean
 from parello.llm import brief
-from parello.llm.render import render_sections_markdown
+from parello.llm.render import render_markdown, render_sections_markdown
 
 TEMPLATE = {"id": "t", "name": "Mine", "sections": [
     {"title": "Done", "instruction": "what was done"},
@@ -105,6 +105,15 @@ def test_sections_markdown():
     md = render_sections_markdown(record)
     assert md.startswith("# Mine") and "## Done\n\n- A" in md
     assert "## Blockers\n\n*Nothing reported.*" in md
+
+
+@pytest.mark.parametrize(("recorded_at", "shown"), [(0, True), (None, False)])
+def test_markdown_names_the_day_only_when_it_is_known(recorded_at, shown):
+    context = brief.build_context("meeting.wav", recorded_at, ["Ann"])
+    for text in (render_markdown(brief.generate(Fake("{}"), "t", context)),
+                 render_sections_markdown(brief.generate_sections(Fake("{}"), "t", context, TEMPLATE))):
+        assert ("| **Date** |" in text, "| **Time** |" in text) == (shown, shown)
+        assert "| **Participants** | Ann |" in text
 
 
 def test_prefs_clean_brief_settings():

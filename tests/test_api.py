@@ -355,17 +355,23 @@ class TestBriefInference:
         client.post(f"/api/jobs/{finished.id}/brief")
         assert titles == ["Q4 v1.2 planning"]
 
-    def test_brief_tells_when_the_recording_started(self, client, finished, monkeypatch):
+    @pytest.mark.parametrize(("origin", "expected"), [
+        ("live", ("2026-12-03", "09:05")),
+        ("upload", ("", "")),   # nobody knows when an imported file was recorded
+    ])
+    def test_brief_tells_when_the_recording_started(self, client, finished, monkeypatch, origin, expected):
         from types import SimpleNamespace
 
-        finished.recorded_at = datetime(2026, 12, 3, 9, 5).timestamp()   # written up later, or transcribed again
+        finished.origin = origin
+        if origin == "live":
+            finished.recorded_at = datetime(2026, 12, 3, 9, 5).timestamp()   # written up later, or transcribed again
         times = []
         monkeypatch.setattr("parello.api.routes.brief.build_provider", lambda _opts: SimpleNamespace(model="x"))
         monkeypatch.setattr("parello.api.routes.brief.generate", lambda _p, _s, context, *_a, **_k: (
             times.append((context.date, context.time)), (_ for _ in ()).throw(
                 __import__("parello.llm", fromlist=["LLMError"]).LLMError("stop")))[1])
         client.post(f"/api/jobs/{finished.id}/brief")
-        assert times == [("2026-12-03", "09:05")]
+        assert times == [expected]
 
     def test_legacy_brief_source_is_unknown_and_artifact_is_not_rewritten(self, client, finished):
         path = Path(finished.out_dir) / "meeting.brief.json"

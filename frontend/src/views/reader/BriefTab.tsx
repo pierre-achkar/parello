@@ -369,7 +369,7 @@ export function BriefTab({ job, onRefresh, speakerSlots, model, missingModel, de
               {noMatches && <p className="brief-empty" role="status">No matches. Try a different search.</p>}
               <div ref={panel} aria-busy={generating}>
                 <BriefPanel brief={ticked(brief)} speakerSlots={speakerSlots} duration={job.duration}
-                            onTick={generating ? undefined : tick} />
+                            imported={job.origin === "upload"} onTick={generating ? undefined : tick} />
               </div>
             </>
           ) : generating ? (

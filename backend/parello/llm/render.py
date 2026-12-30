@@ -11,35 +11,35 @@ from __future__ import annotations
 from typing import Any
 
 
+NOTHING = "*Nothing noted.*"   # the page's words for an empty part
+
+
 def _bullets(items: list[str]) -> str:
-    return "\n".join(f"- {item}" for item in items) if items else "- "
+    return "\n".join(f"- {item}" for item in items) or NOTHING
 
 
-def _table(rows: list[list[str]], header: list[str], empty_note: str = "") -> str:
-    lines = ["| " + " | ".join(header) + " |", "|" + "|".join(["---"] * len(header)) + "|"]
+def _table(rows: list[list[str]], header: list[str]) -> str:
     if not rows:
-        table = "\n".join(lines)
-        return f"{table}\n\n{empty_note}" if empty_note else table
+        return NOTHING
+    lines = ["| " + " | ".join(header) + " |", "|" + "|".join(["---"] * len(header)) + "|"]
     lines += ["| " + " | ".join(cells) + " |" for cells in rows]
     return "\n".join(lines)
 
 
+def _meeting(m: dict[str, Any]) -> str:
+    """What is known about the meeting, one row each."""
+    known = {"Meeting": m["title"], "Date": m["date"], "Time": m["time"],
+             "Location / Call": m.get("location"), "Purpose": m.get("purpose"),
+             "Participants": ", ".join(m["participants"]),
+             "Absent / Optional": ", ".join(m.get("absent") or [])}
+    return _table([[f"**{name}**", value] for name, value in known.items() if value], ["Field", "Details"])
+
+
 def render_markdown(brief: dict[str, Any]) -> str:
-    m = brief["meeting"]
     parts: list[str] = ["# Meeting Protocol", ""]
 
     # 1. Meeting Information
-    parts += [
-        "## 1. Meeting Information", "",
-        "| Field | Details |", "|---|---|",
-        f"| **Meeting** | {m['title']} |",
-        *([f"| **Date** | {m['date']} |", f"| **Time** | {m['time']} |"] if m["date"] else []),
-        f"| **Location / Call** | {m.get('location') or ''} |",
-        f"| **Purpose** | {m.get('purpose') or ''} |",
-        f"| **Participants** | {', '.join(m['participants']) if m['participants'] else ''} |",
-        f"| **Absent / Optional** | {', '.join(m.get('absent') or [])} |",
-        "", "---", "",
-    ]
+    parts += ["## 1. Meeting Information", "", _meeting(brief["meeting"]), "", "---", ""]
 
     # 2. Executive Summary
     parts += ["## 2. Executive Summary", "", _bullets(brief["summary"]), "", "---", ""]
@@ -47,22 +47,21 @@ def render_markdown(brief: dict[str, Any]) -> str:
     # 3. Topics Discussed
     parts += ["## 3. Topics Discussed", ""]
     if not brief["topics"]:
-        parts += ["*No distinct topics were identified.*", ""]
+        parts += [NOTHING, ""]
     for i, topic in enumerate(brief["topics"], start=1):
         parts += [
             f"### 3.{i} {topic['title']}", "",
             "**Context / Discussion**", "",
             _bullets(topic["discussion"]), "",
-            "**Outcome**", "",
-            _bullets(topic["outcome"]) if topic["outcome"] else "- ", "",
         ]
+        if topic["outcome"]:
+            parts += ["**Outcome**", "", _bullets(topic["outcome"]), ""]
     parts += ["---", ""]
 
     # 4. Decisions
     parts += ["## 4. Decisions", ""]
     rows = [[d["id"], d["decision"], d["rationale"], d["status"]] for d in brief["decisions"]]
-    parts += [_table(rows, ["ID", "Decision", "Rationale / Context", "Status"],
-                      "**None.**"), "", "---", ""]
+    parts += [_table(rows, ["ID", "Decision", "Rationale / Context", "Status"]), "", "---", ""]
 
     # 5. Action Items
     parts += ["## 5. Action Items", ""]
@@ -76,22 +75,17 @@ def render_markdown(brief: dict[str, Any]) -> str:
     # 6. Open Questions / Risks
     parts += ["## 6. Open Questions / Risks", ""]
     rows = [[r["id"], r["question"], r["owner"] or "", r["follow_up"] or ""] for r in brief["risks"]]
-    parts += [_table(rows, ["ID", "Open Question / Risk", "Owner", "Follow-up"],
-                      "**None.**"), "", "---", ""]
+    parts += [_table(rows, ["ID", "Open Question / Risk", "Owner", "Follow-up"]), "", "---", ""]
 
     # 7. Next Steps
     parts += ["## 7. Next Steps", "", _bullets(brief["next_steps"]), "", "---", ""]
 
     # 8. Next Meeting
     nm = brief["next_meeting"]
-    parts += [
-        "## 8. Next Meeting", "",
-        f"- **Date:** {nm['date'] or 'TBD'}",
-        f"- **Purpose:** {nm['purpose'] or ''}",
-        "- **Expected inputs / deliverables:**",
-    ]
-    parts += [f"  - {item}" for item in nm["expected_inputs"]] if nm["expected_inputs"] else ["  - "]
-    parts += ["", "---", ""]
+    lines = [f"- **{name}:** {nm[name.lower()]}" for name in ("Date", "Purpose") if nm[name.lower()]]
+    if nm["expected_inputs"]:
+        lines += ["- **Expected inputs / deliverables:**", *(f"  - {item}" for item in nm["expected_inputs"])]
+    parts += ["## 8. Next Meeting", "", "\n".join(lines) or NOTHING, "", "---", ""]
 
     # 9. References
     parts += ["## 9. References", "", _bullets(brief["references"]), ""]
@@ -101,16 +95,7 @@ def render_markdown(brief: dict[str, Any]) -> str:
 
 def render_sections_markdown(brief: dict[str, Any]) -> str:
     """The generic template record (`brief/sections-v1`): name, meeting info, one bullet list per section."""
-    m = brief["meeting"]
-    parts = [
-        f"# {brief['template']['name']}", "",
-        "| Field | Details |", "|---|---|",
-        f"| **Meeting** | {m['title']} |",
-        *([f"| **Date** | {m['date']} |", f"| **Time** | {m['time']} |"] if m["date"] else []),
-        f"| **Participants** | {', '.join(m['participants'])} |",
-        "",
-    ]
+    parts = [f"# {brief['template']['name']}", "", _meeting(brief["meeting"]), ""]
     for section in brief["sections"]:
-        parts += [f"## {section['title']}", "",
-                  "\n".join(f"- {i}" for i in section["items"]) or "*Nothing reported.*", ""]
+        parts += [f"## {section['title']}", "", _bullets(section["items"]), ""]
     return "\n".join(parts)

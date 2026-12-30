@@ -58,6 +58,7 @@ Your recordings, transcripts, dictations and settings stay as they are.
 - The brief of a longer meeting is ready in about half the time. Parello used to write most briefs three times to look for a lost “not”, which only helps with recordings of a few minutes. Longer ones are now written once.
 - A brief that gets stuck now stops by itself. A local AI model sometimes repeats a word or whole topics without end, or falls silent, and Parello used to wait up to 15 minutes. Now it notices this and tries again by itself, up to three attempts in all. Only if none of them finishes does it say so and offer **Try again**.
 - Briefs written by the smaller AI models no longer show leftover words such as “outcome” or the same line twice.
+- **Copy brief** says “Nothing noted.” where the meeting said nothing, instead of empty tables and lone dashes.
 - Briefs work on a Mac with a web proxy in its network settings, as some companies use. Earlier versions sent the text of the meeting to that proxy, and the brief failed. Now it goes straight to the local AI on your Mac.
 - **Vocabulary** now says what it does: it fixes words that dictation gets wrong. A new term needs both what Parello writes and what to change it to. Terms you added alone are kept and marked “No effect yet”.
 - **Record from** on Transcribe keeps your choice. Parello remembers whether you record the microphone, system audio or both, also after you quit it, and the Flow Bar's record button uses the same choice.

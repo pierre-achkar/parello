@@ -1,7 +1,9 @@
 """Local meeting summaries must not let thinking models swallow the answer."""
 
 import json
+import threading
 import urllib.error
+from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 
 import pytest
 
@@ -185,10 +187,21 @@ def test_an_answer_that_only_repeats_itself_is_stopped_at_once(monkeypatch):
     assert stream.closed       # which is what stops the model
 
 
+# qwen3.5:2b wrote three topics of a real meeting round and round, 1,883 characters each time.
+TOPICS = "".join(f'{{"title": "{title}", "discussion": ["{words}"], "outcome": ["Agreed."]}},\n    ' for title, words in (
+    ("Risks", " ".join(f"risk {n}" for n in range(100))), ("Next steps", " ".join(f"step {n}" for n in range(50))),
+    ("Meeting", " ".join(f"date {n}" for n in range(60)))))
+
+
 @pytest.mark.parametrize("stuck", [" statt", "\n", "\n      ", "Wir schreiben den Teil neu, sonst dauert es noch ein Jahr. ",
-                                   '{"decision": "Verschoben", "rationale": "Kein Budget", "status": "Final"},\n    '])
-def test_a_repeated_word_sentence_entry_or_blank_line_counts_as_stuck(stuck):
+                                   '{"decision": "Verschoben", "rationale": "Kein Budget", "status": "Final"},\n    ', TOPICS])
+def test_a_repeated_word_sentence_entry_blank_line_or_group_of_topics_counts_as_stuck(stuck):
     assert ollama._repeats('{"summary": ["ok"], "decisions": [' + stuck * 400)
+
+
+def test_topics_said_three_times_are_enough_and_twice_is_not():
+    assert ollama._repeats('{"topics": [' + TOPICS * 3)
+    assert not ollama._repeats('{"topics": [' + TOPICS * 2)
 
 
 def test_a_long_real_answer_is_not_taken_for_a_stuck_one():
@@ -198,6 +211,34 @@ def test_a_long_real_answer_is_not_taken_for_a_stuck_one():
         for n in range(1, 91))
     answer += '{"decision": "Verschoben", "rationale": "", "status": "Final"},\n    ' * 12 + "-" * 300 + '"Verschoben",\n    ' * 19
     assert not any(ollama._repeats(answer[:end]) for end in range(1, len(answer) + 1, 7))
+
+
+def test_an_answer_that_goes_silent_counts_as_not_finished(monkeypatch):
+    # qwen3.5:2b wrote blank space without end about a real meeting. The engine holds that back.
+    hung_up = threading.Event()
+
+    class Silent(BaseHTTPRequestHandler):
+        def do_POST(self):
+            self.rfile.read(int(self.headers["Content-Length"]))
+            self.send_response(200)
+            self.end_headers()
+            self.wfile.write(json.dumps(pieces('{"summary": ["We move."]')[0]).encode() + b"\n")
+            self.rfile.read(1)     # returns when the reader hangs up, which is what stops the model
+            hung_up.set()
+
+        def log_message(self, *_):
+            pass
+
+    monkeypatch.setattr(ollama, "SILENCE", 0.2)
+    monkeypatch.setattr(ollama, "_show", lambda *_: {"capabilities": ["completion"]})
+    with ThreadingHTTPServer(("127.0.0.1", 0), Silent) as server:
+        threading.Thread(target=server.serve_forever, daemon=True).start()
+        try:
+            with pytest.raises(ollama.LLMUnfinished, match="did not finish the brief"):
+                ollama.OllamaProvider(f"http://127.0.0.1:{server.server_port}").complete("sys", "Speaker 1: hi")
+            assert hung_up.wait(5)
+        finally:
+            server.shutdown()
 
 
 def test_a_stream_that_ends_early_or_reports_an_error_is_a_plain_failure(monkeypatch):

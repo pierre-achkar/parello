@@ -196,10 +196,9 @@ export function dayLabel(time: number): string {
 
 export function durationLabel(seconds: number): string {
   if (!Number.isFinite(seconds) || seconds < 0) return "";
-  if (seconds < 60) return `${Math.round(seconds)} sec`;
-  const minutes = Math.floor(seconds / 60);
-  const remainder = Math.round(seconds % 60);
-  return remainder ? `${minutes} min ${remainder} sec` : `${minutes} min`;
+  const whole = Math.round(seconds), h = Math.floor(whole / 3600), min = Math.floor(whole / 60) % 60, sec = whole % 60;
+  const parts = h ? [[h, "h"], [min, "min"]] : [[min, "min"], [sec, "sec"]];
+  return parts.filter(([n]) => n).map(([n, unit]) => `${n} ${unit}`).join(" ") || "0 sec";
 }
 
 export function pasteLabel(item: DictationHistoryItem): string {

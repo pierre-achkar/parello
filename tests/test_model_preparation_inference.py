@@ -1,13 +1,23 @@
+import queue
 import sys
 from types import SimpleNamespace
 
 import pytest
 
-from parello.core import asr, models
+from parello.core import asr, live, models
 from parello.core.pipeline import TranscribeOptions
+from parello.dictation import stt
 from parello.dictation.stt import MODEL_IDS, _required_files
 
 BACKEND = "parakeet"
+
+
+def stand_in_runtime(monkeypatch, from_pretrained, calls):
+    core = SimpleNamespace(set_cache_limit=lambda limit: calls.append(("limit", limit)))
+    monkeypatch.setitem(sys.modules, "mlx", SimpleNamespace(core=core))
+    monkeypatch.setitem(sys.modules, "mlx.core", core)
+    monkeypatch.setitem(sys.modules, "parakeet_mlx", SimpleNamespace(from_pretrained=from_pretrained))
+    monkeypatch.setitem(sys.modules, "parakeet_mlx.audio", SimpleNamespace(get_logmel=None))
 
 
 def test_missing_cache_refuses_remote_loader(monkeypatch, tmp_path):
@@ -111,7 +121,7 @@ def test_runner_passes_only_the_resolved_local_path_to_runtime_loader(monkeypatc
         observed["path"] = path
         return Model()
 
-    monkeypatch.setitem(sys.modules, "parakeet_mlx", SimpleNamespace(from_pretrained=from_pretrained))
+    stand_in_runtime(monkeypatch, from_pretrained, [])
     opts = TranscribeOptions(backend=BACKEND, model=MODEL_IDS[BACKEND])
     source = tmp_path / "synthetic.wav"
     source.write_bytes(b"synthetic")
@@ -121,6 +131,31 @@ def test_runner_passes_only_the_resolved_local_path_to_runtime_loader(monkeypatc
     assert observed["backend"] == BACKEND
     assert observed["model"] == MODEL_IDS[BACKEND]
     assert observed["path"] == str(local_path)
+
+
+@pytest.mark.parametrize("use", ["file", "pieces", "live text", "dictation"])
+def test_the_speech_model_never_loads_without_a_limit_on_kept_memory(monkeypatch, tmp_path, use):
+    """MLX keeps freed memory for a sound of the same length, and no two are: 15 minutes of speech took 11 GB."""
+    calls = []
+
+    def from_pretrained(_path):
+        calls.append("load")
+        raise LookupError("far enough")
+
+    stand_in_runtime(monkeypatch, from_pretrained, calls)
+    monkeypatch.setattr(models, "resolve_inference_model", lambda *_args: tmp_path)
+    opts = TranscribeOptions(backend=BACKEND, model=MODEL_IDS[BACKEND])
+    try:
+        {
+            "file": lambda: asr.run_parakeet(tmp_path / "synthetic.wav", opts, None),
+            "pieces": lambda: asr.run_parakeet_at_pauses([0.0] * 16_000, opts, None),
+            "live text": lambda: live._run_child({"model": opts.model}, queue.Queue(), queue.Queue()),
+            "dictation": lambda: stt._load_parakeet_model(tmp_path),
+        }[use]()
+    except LookupError:
+        pass
+
+    assert calls == [("limit", 250_000_000), "load"]
 
 
 def test_pipeline_admission_happens_before_audio_decode(monkeypatch, tmp_path):

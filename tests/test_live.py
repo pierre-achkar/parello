@@ -210,6 +210,7 @@ class TestChildContract:
             return MXArray(data)
 
         core.array = mx_array
+        core.set_cache_limit = lambda _limit: None
         mlx.core = core
         monkeypatch.setitem(sys.modules, "mlx", mlx)
         monkeypatch.setitem(sys.modules, "mlx.core", core)
@@ -381,6 +382,7 @@ class TestChildContract:
         for name in ("mlx", "mlx.core", "parakeet_mlx"):
             monkeypatch.setitem(sys.modules, name, types.ModuleType(name))
         sys.modules["mlx"].core = sys.modules["mlx.core"]
+        sys.modules["mlx.core"].set_cache_limit = lambda _limit: None
         sys.modules["parakeet_mlx"].from_pretrained = load
         monkeypatch.setattr(live, "open_stream", broken_stream)
         audio_q, out_q = queue.Queue(), queue.Queue()

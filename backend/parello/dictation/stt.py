@@ -122,9 +122,7 @@ def _has_complete_weights(path: Path, backend: str, model_id: str | None = None)
 
 
 def _load_parakeet_model(path: str | Path):
-    from parakeet_mlx import from_pretrained
-
-    return from_pretrained(str(path))
+    return asr.load_parakeet(path)
 
 
 def _transcribe_parakeet(model, samples) -> str:

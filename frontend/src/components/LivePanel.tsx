@@ -184,7 +184,8 @@ export function LivePanel({ live, speakerish, onStop, onPause, onResume, variant
   };
 
   const visibleBubbles = bubbles.slice(-MAX_WINDOW_SIZE);
-  const catchingUp = live.lagSeconds !== null && live.lagSeconds > 1
+  // The live text waits up to two seconds for a side that is late, which is not falling behind.
+  const catchingUp = live.lagSeconds !== null && live.lagSeconds > 3
     ? `Catching up · ${live.lagSeconds.toFixed(1)} s behind` : null;
   const paused = live.pausedAt !== null;
 

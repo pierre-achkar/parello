@@ -71,6 +71,11 @@ it("shows catch-up lag without hiding the live transcript", () => {
   expect(screen.getByText("Still saved.")).toBeTruthy();
 });
 
+it("does not call it catching up when the text waits a moment for the other side", () => {
+  render(<LivePanel live={{ ...liveState([]), lagSeconds: 2.4 }} speakerish={false} {...actions} variant="page" />);
+  expect(screen.queryByText(/catching up/i)).toBeNull();
+});
+
 it.each(["page", "floating"] as const)("says that live text is getting ready (%s)", (variant) => {
   render(<LivePanel live={{ ...liveState([]), transcriptionReady: false }} speakerish={false} variant={variant} {...actions} />);
   expect(screen.getByText("Live text is getting ready…")).toBeTruthy();

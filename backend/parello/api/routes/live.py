@@ -42,7 +42,8 @@ router = APIRouter(tags=["live"])
 
 POLL_INTERVAL = 0.15
 POLLER_DRAIN_TIMEOUT = 2.0
-LIVE_ASR_REORDER_SECONDS = 0.3
+LIVE_ASR_SOURCE_WAIT_SECONDS = 2.0
+LIVE_ASR_MIN_PIECE_SECONDS = 0.75
 LIVE_ASR_PENDING_FRAME_LIMIT = 64
 LIVE_ASR_READ_BATCH_LIMIT = 16
 LIVE_ASR_PARTIAL_TRIM_WARNING_SECONDS = 0.05
@@ -80,52 +81,46 @@ def _estimate_live_lag(capture_audio_s: float, processed_audio_s: float) -> floa
     return round(max(0.0, capture_audio_s - processed_audio_s), 3)
 
 
-def _select_live_audio_group(pending: list[tuple[float, dict]]) -> tuple[list[dict], list[tuple[float, dict]]]:
-    """Take every overlapping source window before advancing the global ASR cursor."""
+def _audio_end(frame: dict) -> float:
+    return float(frame["timestamp_s"]) + len(frame["samples"]) / audio.SAMPLE_RATE
+
+
+def _live_audio_until(pending: list[tuple[float, dict]], sent_until: list[float], now: float) -> float:
+    """How far the pending audio can go to the live text now. Its own start means wait.
+
+    A source sends each second when it is over, and no two sources start at the same moment, so one is always ahead.
+    Live text cannot take back what it has heard: what goes out before the other source has sent the same time is
+    lost for the other source. So only the time goes out that every running source has sent.
+    """
+    start = float(pending[0][1]["timestamp_s"])
+    until = min(sent_until, default=math.inf)
+    late = [_audio_end(frame) for arrival, frame in pending if now - arrival >= LIVE_ASR_SOURCE_WAIT_SECONDS]
+    if late:  # a source that sends nothing must not hold back the others for longer
+        return max(until, *late)
+    # With two sources `until` moves twice a second, but half a second costs the model as much as a whole one.
+    enough = until - start >= LIVE_ASR_MIN_PIECE_SECONDS or until >= max(_audio_end(frame) for _arrival, frame in pending)
+    return until if enough else start
+
+
+def _select_live_audio_group(
+    pending: list[tuple[float, dict]], until: float = math.inf,
+) -> tuple[list[dict], list[tuple[float, dict]]]:
+    """Cut the pending windows at `until`, or at one bounded mix window. The rest stays pending."""
     if not pending:
         return [], []
-
-    first = pending[0][1]
-    group_start = float(first["timestamp_s"])
-    first_rate = int(first.get("sample_rate", audio.SAMPLE_RATE))
-    if first_rate <= 0:
-        raise ValueError("Live audio window has an invalid sample rate.")
-    group_end = group_start + len(first["samples"]) / first_rate
-    maximum_end = group_start + MAX_LIVE_MIX_SEGMENT_SECONDS
-    selected = [first]
+    until = min(until, float(pending[0][1]["timestamp_s"]) + MAX_LIVE_MIX_SEGMENT_SECONDS)
+    selected: list[dict] = []
     remaining: list[tuple[float, dict]] = []
-
-    for arrival, frame in pending[1:]:
-        frame_start = float(frame["timestamp_s"])
-        rate = int(frame.get("sample_rate", audio.SAMPLE_RATE))
-        if rate <= 0:
-            raise ValueError("Live audio window has an invalid sample rate.")
-        samples = frame["samples"]
-        frame_end = frame_start + len(samples) / rate
-        if frame_start >= group_end or frame_start >= maximum_end:
-            remaining.append((arrival, frame))
-            continue
-
-        if frame_end > maximum_end:
-            prefix_count = min(len(samples), max(0, math.floor((maximum_end - frame_start) * rate)))
-            if prefix_count:
-                prefix = dict(frame)
-                prefix["samples"] = samples[:prefix_count]
-                selected.append(prefix)
-                group_end = maximum_end
-                if prefix_count < len(samples):
-                    tail = dict(frame)
-                    tail["timestamp_s"] = frame_start + prefix_count / rate
-                    tail["samples"] = samples[prefix_count:]
-                    remaining.append((arrival, tail))
-            else:
-                remaining.append((arrival, frame))
-            continue
-
-        selected.append(frame)
-        group_end = max(group_end, frame_end)
-
-    remaining.sort(key=lambda item: float(item[1]["timestamp_s"]))
+    for arrival, frame in pending:
+        start, samples = float(frame["timestamp_s"]), frame["samples"]
+        # The tiny extra keeps a window whole that ends exactly at `until`, whatever the float rounding.
+        count = max(0, min(len(samples), math.floor((until - start) * audio.SAMPLE_RATE + 1e-6)))
+        if count:
+            selected.append({**frame, "samples": samples[:count]})
+        if count < len(samples):
+            remaining.append((arrival, {
+                **frame, "timestamp_s": start + count / audio.SAMPLE_RATE, "samples": samples[count:],
+            }))
     return selected, remaining
 
 
@@ -435,6 +430,7 @@ async def live_socket(ws: WebSocket) -> None:
     async def _consume_committed_audio() -> None:
         """Feed timestamp-ordered, bounded source windows to the live ASR worker."""
         loaded_sequence = {source_id: 0 for source_id in source_ids}
+        sent_until = {source_id: 0.0 for source_id in source_ids}
         pending: list[tuple[float, dict]] = []
         emitted_until: float | None = None
         late_audio_reported = False
@@ -450,17 +446,16 @@ async def live_socket(ws: WebSocket) -> None:
             for frame in frames:
                 sid, sequence = frame["source_id"], frame["sequence"]
                 loaded_sequence[sid] = max(loaded_sequence[sid], sequence + 1)
+                sent_until[sid] = max(sent_until[sid], _audio_end(frame))
                 pending.append((arrived_at, frame))
             pending.sort(key=lambda item: float(item[1]["timestamp_s"]))
 
             if pending:
-                ready = (
-                    consumer_stop.is_set()
-                    or arrived_at - pending[0][0] >= LIVE_ASR_REORDER_SECONDS
-                    or len(pending) >= LIVE_ASR_PENDING_FRAME_LIMIT
-                )
-                if ready:
-                    group, pending = _select_live_audio_group(pending)
+                running = [end for sid, end in sent_until.items() if sid not in failed_source_ids]
+                everything = (consumer_stop.is_set() and not frames) or len(pending) >= LIVE_ASR_PENDING_FRAME_LIMIT
+                until = math.inf if everything else _live_audio_until(pending, running, arrived_at)
+                group, pending = _select_live_audio_group(pending, until)
+                if group:
                     segments, emitted_until, stale_frames = _mix_source_frames(
                         group, after_timestamp_s=emitted_until,
                     )
@@ -784,6 +779,7 @@ async def live_socket(ws: WebSocket) -> None:
                         log.warning("Could not save a source failure", exc_info=True)
                         failure = {"type": "capture_error", "message": _why_stopped(exc)}
                         return
+                    failed_source_ids.append(source_id)
                     if protocol_version >= 2:
                         await ws.send_json({
                             "type": "source_failure_ack", "source_id": source_id,

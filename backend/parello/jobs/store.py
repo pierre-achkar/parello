@@ -646,7 +646,16 @@ class JobStore:
         job.started_at = time.time()
         parent = Path(job.output_parent) if job.output_parent else self.output_root
         folder_title = job.title or Path(job.filename).stem
-        job.out_dir = str(_reserve_output_folder(parent, folder_title))
+        try:
+            job.out_dir = str(_reserve_output_folder(parent, folder_title))
+        except OSError as exc:
+            if is_disk_full(exc):
+                raise
+            # The person answered "Don't Allow" to macOS, or the disk of a chosen folder is not connected.
+            place = str(parent).replace(str(Path.home()), "~", 1)
+            raise RuntimeError(
+                f"Parello can’t save in {place}. Allow it in System Settings › Privacy & Security › Files & Folders, "
+                "or choose another output folder in Settings. Then try again.") from exc
         job.output_name_base = _output_folder_name(folder_title)
         self.save()
 

@@ -379,7 +379,7 @@ it("shows a saved live draft after finalization fails and opens a new retry vers
 
   expect(await screen.findByText("Draft words survived.")).toBeTruthy();
   expect(document.querySelector(".reader-state strong")?.textContent).toBe("Draft");
-  expect(screen.getByText("The final transcript could not be written. Your live draft is still here.")).toBeTruthy();
+  expect(screen.getByText("The final model stopped. Your live draft is still here.")).toBeTruthy();
   expect(screen.queryByText(/There is no final transcript/)).toBeNull();
   fireEvent.click(screen.getByRole("button", { name: "Retry" }));
 

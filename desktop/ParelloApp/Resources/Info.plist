@@ -32,6 +32,8 @@
 	<string>14.0</string>
 	<key>NSHighResolutionCapable</key>
 	<true/>
+	<key>NSDocumentsFolderUsageDescription</key>
+	<string>Parello saves your transcripts there, in a folder named Parello.</string>
 	<key>NSMicrophoneUsageDescription</key>
 	<string>Parello uses your microphone for dictation and for recording meetings. The audio stays on this Mac.</string>
 	<key>NSAudioCaptureUsageDescription</key>

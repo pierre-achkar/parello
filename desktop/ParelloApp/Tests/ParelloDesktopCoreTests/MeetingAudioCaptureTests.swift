@@ -309,6 +309,46 @@ final class MeetingAudioCaptureTests: XCTestCase {
     }
 
     @MainActor
+    func test_sound_before_the_clock_of_a_restarted_source_carries_the_time_of_the_restart() async throws {
+        let arrived = expectation(description: "the first second after the restart")
+        var times: [Double] = []
+        let capture = makeCapture(onFrame: { times.append($0.timestampSeconds); arrived.fulfill() })
+        capture.systemAudioAllowed = { true }
+        var started: [SystemAudioCapture] = []
+        capture.startSystemAudio = { started.append($0) }
+
+        try await capture.start(sources: ["system"], deviceID: nil)
+        try await Task.sleep(nanoseconds: 50_000_000)
+        await started[0].onFailure("the monitor is gone")
+        let stream = unsafeBitCast(NSObject(), to: SCStream.self)
+        started[1].stream(stream, didOutputSampleBuffer: try oneSecondOfSound(), of: .audio)
+        await fulfillment(of: [arrived], timeout: 5)
+
+        XCTAssertGreaterThan(times[0], 0.04, "0:00 lies before what is recorded already, and the recording refuses it")
+        await capture.cancel()
+    }
+
+    private func oneSecondOfSound() throws -> CMSampleBuffer {
+        let rate = AudioFrame.sampleRate
+        let format = try XCTUnwrap(AVAudioFormat(commonFormat: .pcmFormatFloat32, sampleRate: Double(rate), channels: 1, interleaved: false))
+        let sound = try XCTUnwrap(AVAudioPCMBuffer(pcmFormat: format, frameCapacity: AVAudioFrameCount(rate)))
+        sound.frameLength = sound.frameCapacity
+        var timing = CMSampleTimingInfo(duration: CMTime(value: 1, timescale: CMTimeScale(rate)), presentationTimeStamp: .zero, decodeTimeStamp: .invalid)
+        var buffer: CMSampleBuffer?
+        XCTAssertEqual(CMSampleBufferCreate(
+            allocator: nil, dataBuffer: nil, dataReady: false, makeDataReadyCallback: nil, refcon: nil,
+            formatDescription: format.formatDescription, sampleCount: rate, sampleTimingEntryCount: 1, sampleTimingArray: &timing,
+            sampleSizeEntryCount: 0, sampleSizeArray: nil, sampleBufferOut: &buffer
+        ), noErr)
+        let filled = try XCTUnwrap(buffer)
+        XCTAssertEqual(CMSampleBufferSetDataBufferFromAudioBufferList(
+            filled, blockBufferAllocator: nil, blockBufferMemoryAllocator: nil, flags: 0, bufferList: sound.audioBufferList
+        ), noErr)
+        XCTAssertEqual(CMSampleBufferSetDataReady(filled), noErr)
+        return filled
+    }
+
+    @MainActor
     func test_the_last_system_audio_is_kept_when_the_recording_stops() async throws {
         var frames: [MeetingAudioFrame] = []
         let capture = makeCapture(onFrame: { frames.append($0) })

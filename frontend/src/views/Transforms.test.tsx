@@ -260,7 +260,9 @@ it("turns automatic rewriting off and says so", async () => {
 it("turns automatic rewriting back on", async () => {
   const { user } = setup({ preferences: { ...preferences, cleanup_enabled: false } });
   const save = vi.spyOn(api, "updateDictationPreferences").mockResolvedValue(preferences);
-  expect(await screen.findByText("Rewrites run only when you ask for one.")).toBeTruthy();
+  expect(await screen.findByText("To use a rewrite, select text in any app, right-click the Flow Bar and choose “Rewrite selection”.")).toBeTruthy();
+  expect(await screen.findByText(/· Selected/)).toBeTruthy();
+  expect(screen.queryByText(/In use/)).toBeNull();
   await user.click(screen.getByRole("switch"));
   expect(save).toHaveBeenCalledWith({ cleanup_mode: "minimal" });
 });

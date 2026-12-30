@@ -227,7 +227,7 @@ it("offers Local AI with its own button and nothing ticked", async () => {
   expect(await screen.findByRole("button", { name: "Download Local AI" })).toBeTruthy();
   expect(screen.queryByRole("checkbox")).toBeNull();
   expect(screen.getByText(localTitle)).toBeTruthy();
-  expect(screen.getByText("Optional. Writes briefs, polishes transcripts and cleans up dictation.")).toBeTruthy();
+  expect(screen.getByText("Optional. Writes meeting summaries (briefs), polishes transcripts and cleans up dictation.")).toBeTruthy();
   expect(install).not.toHaveBeenCalled();
 });
 
@@ -332,7 +332,7 @@ it("applies a new shortcut at once and goes straight to practising with it", asy
 it("replaces practice with an honest reason until the speech model is ready", async () => {
   setupDictation({ mode: "shortcut", capabilities: missing });
   expect(screen.queryByRole("textbox")).toBeNull();
-  expect(screen.getByText("Download the speech model before practising.")).toBeTruthy();
+  expect(screen.getByText("Download the speech model before practicing.")).toBeTruthy();
 });
 
 it("practises locally, keeps the words in the window and finishes", async () => {

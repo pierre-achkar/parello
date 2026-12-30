@@ -30,7 +30,7 @@ afterEach(() => { cleanup(); vi.unstubAllGlobals(); vi.useRealTimers(); });
 
 it("downloads the speech model only when Download is pressed, and keeps Continue off until it is ready", async () => {
   const { props, user, update } = setup({ speech: speech() });
-  await user.click(button("Let's get started"));
+  await user.click(button("Let’s get started"));
   expect(props.speech.download).not.toHaveBeenCalled();
   expect(button("Set up later")).toBeTruthy();
   await user.click(button("Download speech model · 2.5 GB"));
@@ -92,11 +92,11 @@ it("saves a trimmed name and greets with it", async () => {
   const { props, user } = setup();
   await user.type(screen.getByRole("textbox", { name: "Your first name" }), " Ada {Enter}");
   expect(props.onSaveName).toHaveBeenCalledExactlyOnceWith("Ada");
-  expect(await screen.findByRole("heading", { name: "You're all set, Ada!" })).toBeTruthy();
+  expect(await screen.findByRole("heading", { name: "You’re all set, Ada!" })).toBeTruthy();
 });
 it("continues where it was when the window reloads", async () => {
   const first = setup();
-  await first.user.click(button("Let's get started"));
+  await first.user.click(button("Let’s get started"));
   await first.user.click(button("Continue"));
   cleanup();
   setup();
@@ -130,11 +130,11 @@ it.each([
 it.each(["0", "7", "2.5", "x", ""])("starts at the beginning when the stored step is %j", (stored) => {
   sessionStorage.setItem("parello.onboarding", stored);
   setup();
-  expect(heading("Hi, I'm Parello.")).toBeTruthy();
+  expect(heading("Hi, I’m Parello.")).toBeTruthy();
 });
 it("moves focus to the heading of each step and names the step", async () => {
   const { user } = setup();
-  await user.click(button("Let's get started"));
+  await user.click(button("Let’s get started"));
   const title = heading("Teach me to listen");
   expect(document.activeElement).toBe(title);
   expect(document.getElementById(title.getAttribute("aria-describedby")!)!.textContent).toBe("Step 2 of 6");
@@ -142,7 +142,7 @@ it("moves focus to the heading of each step and names the step", async () => {
 
 it("starts nothing by itself when the model becomes known after the step opened", async () => {
   const { user, update } = setup({ speech: speech({ option: undefined, speakers: undefined }) });
-  await user.click(button("Let's get started"));
+  await user.click(button("Let’s get started"));
   expect(button("Checking…").disabled).toBe(true);
   const known = speech();
   update({ speech: known });
@@ -154,7 +154,7 @@ it("warns instead of downloading when space is short, and can look again", async
   const short = speech({ option: { label: "Parakeet TDT v3", size_label: "2.5 GB", runtime_available: true,
     disk_warning: "It needs 2.5 GB, and 1.2 GB is free on this Mac." } });
   const { user, update } = setup({ speech: short });
-  await user.click(button("Let's get started"));
+  await user.click(button("Let’s get started"));
   expect(screen.getByText("Not enough space for the speech model")).toBeTruthy();
   expect(screen.getByText("It needs 2.5 GB, and 1.2 GB is free on this Mac.")).toBeTruthy();
   expect(short.download).not.toHaveBeenCalled();
@@ -216,8 +216,8 @@ it("downloads speaker labels with their own button, and says how it goes", async
 it("says what each model is for", () => {
   step(2);
   setup({ speech: speech() });
-  for (const text of ["I can't work without my speech model. The other two are extras. Everything stays on your Mac.", "Speech model · 2.5 GB", "Needed. Without it I can't write down meetings or type what you dictate.",
-    "Optional. Shows who said what in a meeting.", "Optional. Writes briefs, polishes transcripts and cleans up dictation."]) {
+  for (const text of ["I can’t work without my speech model. The other two are extras. Everything stays on your Mac.", "Speech model · 2.5 GB", "Needed. Without it I can’t write down meetings or type what you dictate.",
+    "Optional. Shows who said what in a meeting.", "Optional. Writes meeting summaries (briefs), polishes transcripts and cleans up dictation."]) {
     expect(screen.getByText(text)).toBeTruthy();
   }
   expect(screen.queryByRole("checkbox")).toBeNull();
@@ -300,14 +300,14 @@ it("shows why System Settings did not open", async () => {
 async function emit(event: string, armId: string, detail = {}) {
   await act(async () => { window.dispatchEvent(new CustomEvent(`parello:practice-${event}`, { detail: { armId, ...detail } })); });
 }
-it("practises with the real shortcut and releases it on the way out", async () => {
+it("practices with the real shortcut and releases it on the way out", async () => {
   step(4);
   const { props, user } = setup();
   const field = screen.getByRole("textbox", { name: "Practice dictation" });
   await waitFor(() => expect(document.activeElement).toBe(field));
   const armId = vi.mocked(props.onArmPractice).mock.calls[0][0];
   expect(button("Sounds right").disabled).toBe(true);
-  expect(document.getElementById(button("Sounds right").getAttribute("aria-describedby")!)!.textContent).toBe("Practise once first, or skip this.");
+  expect(document.getElementById(button("Sounds right").getAttribute("aria-describedby")!)!.textContent).toBe("Practice once first, or skip this.");
   await emit("ready", armId);
   expect(screen.getByText("Listening")).toBeTruthy();
   await emit("result", armId, { text: "Hello from my Mac." });
@@ -338,7 +338,6 @@ it("offers practice again when it could not start, and when the window comes bac
   expect(arm).toHaveBeenCalledTimes(3);
 });
 it.each([
-  ["the model still downloads", { speech: speech({ busy: true }) }, /still downloading/],
   ["the microphone is off", { snapshot: snap({ microphone: "denied" }) }, /microphone/],
   ["the shortcut does not run", { snapshot: { ...snap(), shortcuts: { ...snap().shortcuts, running: false } } }, /shortcut/],
 ])("says why practice is off when %s, and can be skipped", async (_why, patch, text) => {
@@ -349,12 +348,36 @@ it.each([
   expect(heading("What should I call you?")).toBeTruthy();
   expect(props.onArmPractice).not.toHaveBeenCalled();
 });
+it.each([
+  ["downloading", speech({ busy: true }), "My speech model is still downloading."],
+  ["not on this Mac", speech(), "My speech model isn’t on this Mac yet. You can download it in Settings › Models."],
+])("puts practice off while the speech model is %s", async (_why, model, note) => {
+  step(4);
+  const { props, user } = setup({ speech: model });
+  expect(heading("You can try this later")).toBeTruthy();
+  expect(screen.getByText(note)).toBeTruthy();
+  expect(screen.queryByRole("textbox")).toBeNull();
+  expect(screen.queryByText("Transcribed on this Mac · 0 bytes sent")).toBeNull();
+  expect(screen.queryByRole("button", { name: /Sounds right|Skip/ })).toBeNull();
+  await user.click(button("Continue"));
+  expect(heading("What should I call you?")).toBeTruthy();
+  expect(props.onArmPractice).not.toHaveBeenCalled();
+});
+it("turns into practice when the speech model gets ready on this step", async () => {
+  step(4);
+  const { props, update } = setup({ speech: speech({ busy: true }) });
+  update({ speech: speech({ ready: true }) });
+  expect(heading("Now say something")).toBeTruthy();
+  expect(screen.getByRole("textbox", { name: "Practice dictation" })).toBeTruthy();
+  expect(button("Sounds right")).toBeTruthy();
+  await waitFor(() => expect(props.onArmPractice).toHaveBeenCalled());
+});
 
 it("goes on without a name, and without saving one", async () => {
   step(5);
   const { props, user } = setup();
   await user.click(button("Skip"));
-  expect(heading("You're all set!")).toBeTruthy();
+  expect(heading("You’re all set!")).toBeTruthy();
   expect(props.onSaveName).not.toHaveBeenCalled();
 });
 it("shows a name that could not be saved and lets the user go on", async () => {
@@ -363,7 +386,7 @@ it("shows a name that could not be saved and lets the user go on", async () => {
   await user.type(screen.getByRole("textbox", { name: "Your first name" }), "Ada{Enter}");
   expect((await screen.findByRole("alert")).textContent).toBe("Disk is read-only.");
   await user.click(button("Continue without a name"));
-  expect(heading("You're all set!")).toBeTruthy();
+  expect(heading("You’re all set!")).toBeTruthy();
 });
 
 it("lists only what is really on", () => {
@@ -420,7 +443,7 @@ it("says in plain words when speech recognition cannot run here", async () => {
   step(2);
   setup({ speech: speech({ option: { size_label: "2.5 GB", runtime_available: false } }) });
   expect(screen.getByRole("alert").textContent).toContain("Speech recognition isn’t available");
-  expect(screen.getByRole("alert").textContent).toContain("Quit Parello and open it again. If that doesn't help, reinstall Parello.");
+  expect(screen.getByRole("alert").textContent).toContain("Quit Parello and open it again. If that doesn’t help, reinstall Parello.");
   cleanup();
   step(1);
   setup();

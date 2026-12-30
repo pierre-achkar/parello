@@ -153,7 +153,7 @@ export function JobRow({ job, versions = 1, onOpen, onRemove, onRename, onCancel
       )}
       {failed && retryable && (
         <button className="fb-btn trow-retry" type="button" disabled={action !== null} onClick={() => void runAction("retry")}>
-          {action === "retry" ? "Retrying…" : "Retry"}
+          {action === "retry" ? "Retrying…" : "Try again"}
         </button>
       )}
       {problem}

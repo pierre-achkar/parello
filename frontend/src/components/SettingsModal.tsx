@@ -45,7 +45,7 @@ const QUIET_OPTIONS: [Settings["quiet_stop"], string][] = [
 const DEFAULT_FOLDER = "~/Documents/Parello";
 const MAX_NAME = 30;
 
-const UPDATES_UNAVAILABLE = "Update checks aren't set up for this build.";
+const UPDATES_UNAVAILABLE = "Update checks aren’t set up for this build.";
 
 interface Props {
   open: boolean;
@@ -206,7 +206,7 @@ export function SettingsModal({
   // The result appears in the app's own update window, not here.
   async function checkForUpdates() {
     try { setUpdateNote((await nativeBridge.checkForUpdates()).status === "unconfigured" ? UPDATES_UNAVAILABLE : ""); }
-    catch (reason) { setUpdateNote(`Couldn't check for updates: ${reason instanceof Error ? reason.message : "Unknown error."}`); }
+    catch (reason) { setUpdateNote(`Couldn’t check for updates: ${reason instanceof Error ? reason.message : "Unknown error."}`); }
   }
 
   async function saveAutoUpdate(enabled: boolean) {
@@ -246,11 +246,11 @@ export function SettingsModal({
     catch (reason) { setNativeActionError(reason instanceof Error ? reason.message : "System Settings could not be opened."); }
   }
 
-  async function refreshNativeSnapshot() {
+  async function refreshNativeSnapshot(ask: () => Promise<NativeWorkspaceSnapshot> = nativeBridge.snapshot) {
     setNativeActionError("");
     setRefreshing(true);
     try {
-      const next = await nativeBridge.snapshot();
+      const next = await ask();
       onNativeSnapshotChanged(next);
       return next;
     } catch (reason) {
@@ -267,7 +267,7 @@ export function SettingsModal({
 
   async function refreshKey() {
     setKeyChecked(false);
-    if (await refreshNativeSnapshot()) setKeyChecked(true);
+    if (await refreshNativeSnapshot(shortcutStopped ? nativeBridge.retryShortcuts : undefined)) setKeyChecked(true);
   }
 
   async function requestMicrophone() {
@@ -282,12 +282,6 @@ export function SettingsModal({
     catch (reason) { setNativeActionError(reason instanceof Error ? reason.message : "Input Monitoring could not be requested."); }
   }
 
-  async function retryShortcuts() {
-    setNativeActionError("");
-    try { onNativeSnapshotChanged(await nativeBridge.retryShortcuts()); }
-    catch (reason) { setNativeActionError(reason instanceof Error ? reason.message : "The dictation key could not be restarted."); }
-  }
-
   const reloadError = (message: string, retry: () => unknown, retryLabel: string) => (
     <p className="list-caption is-error" role="alert">{message} <button type="button" className="list-btn is-plain" onClick={() => void retry()}>{retryLabel}</button></p>
   );
@@ -295,6 +289,7 @@ export function SettingsModal({
     ? reloadError(preferencesError, onRetryPreferences, "Try again")
     : <p className="list-caption" role="status">Loading dictation settings…</p>;
   const accessibilityOff = permissions?.accessibility === "denied";
+  const shortcutStopped = nativeSnapshot?.shortcuts.running === false;
   const sectionTitle = SECTIONS.find(([key]) => key === section)?.[1] ?? "";
 
   return (
@@ -349,7 +344,7 @@ export function SettingsModal({
                 <div className="list-row">
                   <div className="list-grow">
                     <label className="list-title" htmlFor="quiet-stop">When a recording goes quiet</label>
-                    <div className="list-sub">After 2 minutes without speech on any audio source.</div>
+                    <div className="list-sub">When nobody speaks for 2 minutes, neither you nor the others.</div>
                     {quietError && <p className="list-caption is-error" role="alert">{quietError}</p>}
                   </div>
                   <select id="quiet-stop" value={settings.quiet_stop ?? "stop"} onChange={(e) => void saveQuietStop(e.target.value as Settings["quiet_stop"])}>
@@ -360,7 +355,7 @@ export function SettingsModal({
                   <div className="list-row">
                     <div className="list-grow">
                       <div className="list-title" id="settings-flow-bar-label">Flow Bar position</div>
-                      <div className="list-sub">Where the Flow Bar rests on this screen. You can also drag it.</div>
+                      <div className="list-sub">The small bar at the edge of your screen. You can also drag it.</div>
                     </div>
                     <div className="sheet-seg" role="group" aria-labelledby="settings-flow-bar-label">
                       {FLOW_BAR_EDGES.map(([edge, label]) => (
@@ -435,17 +430,15 @@ export function SettingsModal({
                 </div>
                 <div className="list-row">
                   <div className="list-grow"><div className="list-title">Input Monitoring</div><div className="list-sub">{permissions?.input_monitoring === "granted"
-                    ? "Allowed · Parello can hear your dictation key"
-                    : `${permissionWord(permissions?.input_monitoring)} · needed to hear your dictation key; Accessibility may be needed too`}</div></div>
-                  {permissions?.input_monitoring === "granted" && <span className="pill pill--ok">Allowed</span>}
+                    ? "Allowed · Parello can hear your shortcut"
+                    : `${permissionWord(permissions?.input_monitoring)} · needed to hear your shortcut`}</div></div>
                   {permissions?.input_monitoring === "granted"
                     ? <button type="button" className="list-btn" onClick={() => void openSystemSettings("input_monitoring")}>Open System Settings</button>
                     : <button type="button" className="list-btn" aria-label="Allow Input Monitoring" onClick={() => void requestInputMonitoring()}>Allow</button>}
                 </div>
                 <div className="list-row">
-                  <div className="list-grow"><div className="list-title">Dictation key</div><div className="list-sub">{nativeSnapshot ? (nativeSnapshot.shortcuts.running ? "Active" : "Not active") : "Unavailable"}{keyChecked ? " · checked just now" : ""}{nativeSnapshot?.shortcuts.error ? ` · ${nativeSnapshot.shortcuts.error}` : ""}</div></div>
-                  {nativeSnapshot && !nativeSnapshot.shortcuts.running && <button type="button" className="list-btn" onClick={() => void retryShortcuts()}>Retry</button>}
-                  <button type="button" className="list-btn is-plain" disabled={refreshing} onClick={() => void refreshKey()}>{refreshing ? "Checking…" : "Refresh status"}</button>
+                  <div className="list-grow"><div className="list-title">Shortcut</div><div className="list-sub">{nativeSnapshot ? (nativeSnapshot.shortcuts.running ? "Active" : "Not active") : "Unavailable"}{keyChecked ? " · checked just now" : ""}{nativeSnapshot?.shortcuts.error ? ` · ${nativeSnapshot.shortcuts.error}` : ""}</div></div>
+                  <button type="button" className={`list-btn${shortcutStopped ? "" : " is-plain"}`} disabled={refreshing} onClick={() => void refreshKey()}>{refreshing ? "Checking…" : shortcutStopped ? "Try again" : "Check again"}</button>
                 </div>
               </div>
               <p className="list-caption">Status comes directly from macOS.</p>
@@ -455,7 +448,7 @@ export function SettingsModal({
 
           {section === "models" && (
             <>
-              <p className="list-caption sheet-intro">Speech stays on this Mac. Parello downloads the model only when you ask.</p>
+              <p className="list-caption sheet-intro">Speech stays on this Mac. Parello downloads a model only when you ask.</p>
               <ModelPicker onRetryCapabilities={onRetryCapabilities} onPreferencesChanged={onPreferencesChanged} onSpeechPreparationChanged={onSpeechPreparationChanged} speakers={speakers}
                 languageUnsupported={dictationCapabilities?.stt.status === "ready" && !dictationCapabilities.stt.language_compatible} />
             </>
@@ -472,7 +465,7 @@ export function SettingsModal({
                   </div>
                 )}
                 <div className="list-row">
-                  <div className="list-grow"><div className="list-title">Dictation audio</div><div className="list-sub">Audio is discarded when each dictation finishes.</div></div>
+                  <div className="list-grow"><div className="list-title">Dictation audio</div><div className="list-sub">The audio is deleted when a dictation is finished.</div></div>
                   <span className="list-sub">Never kept</span>
                 </div>
                 <div className="list-row">
@@ -543,7 +536,7 @@ export function SettingsModal({
           : `Parello will permanently delete recording audio as soon as its transcript is final${settings.audio_retention === "30d" ? ", instead of 30 days later" : ""}.`}
         <span className="sub">{askRetention === "30d"
           ? "This includes recordings you already have."
-          : "Recordings that already have a final transcript lose their audio now, except where adding speaker labels failed or is still waiting. Speaker labels can't be added without the audio."} Transcripts stay.</span>
+          : "Recordings that already have a final transcript lose their audio now, except where adding speaker labels failed or is still waiting. Speaker labels can’t be added without the audio."} Transcripts stay.</span>
       </ConfirmModal>
     </Modal>
   );

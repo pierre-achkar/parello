@@ -56,7 +56,7 @@ again after every rebuild.
 
 Parello starts its local backend and opens its window. If it cannot find the
 Python environment, install the extras above at the documented path and
-choose Retry in the app. In setup or Settings → Models, download
+choose **Try again** in the app. In setup or Settings → Models, download
 **Parakeet TDT v3** once (about 2.5 GB) for dictation, live drafts, and offline
 final transcripts. The same setup can download optional speaker labels (33 MB).
 You can go to Home while the downloads run. Model preparation
@@ -133,7 +133,7 @@ panels.
 The dictation key (default **fn**) is heard through a macOS event tap, which
 needs **Input Monitoring** and may also need **Accessibility**. Without them,
 Parello says so and you can still dictate with the Flow Bar microphone; grant
-access in Settings › Permissions and press Retry (macOS may require relaunching
+access in Settings › Permissions and press **Try again** (macOS may require relaunching
 Parello). The tap only compares each key with your dictation key and Escape;
 other keystrokes are never logged or stored. It is active so the binding's own
 ordinary key (an F-key or the letter of a combination) does not also type;
@@ -191,7 +191,7 @@ models are managed separately by Ollama.
 
 - **Backend unavailable:** confirm the Application Support Python environment
   contains this checkout (`pip install -e '.[parakeet,ui]'`), then use
-  Retry. The app checks the Python executable before starting the backend.
+  **Try again**. The app checks the Python executable before starting the backend.
 - **Speech model unavailable:** check Settings, use the explicit download
   action, and retry after it finishes. A failed download leaves the model
   unavailable; dictation does not fall back to a cloud service.

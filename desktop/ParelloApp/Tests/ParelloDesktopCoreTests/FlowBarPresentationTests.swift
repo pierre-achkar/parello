@@ -63,6 +63,24 @@ final class FlowBarPresentationTests: XCTestCase {
         }
     }
 
+    func testALongProblemMessageIsReadInFull() {
+        for (message, recovery) in [
+            (MeetingAudioCaptureError.systemAudioUnavailable.errorDescription, FlowBarRecovery.openParello),
+            (AudioCaptureError.deviceSelectionFailed(-10851).errorDescription, .retryDictation),
+        ] {
+            let message = message ?? ""
+            let panel = FlowBarLayout.windowSize(for: .error(message: message, recovery: recovery), edge: .bottom)
+            let button = (recovery.label as NSString).size(withAttributes: [.font: NSFont.systemFont(ofSize: 12, weight: .semibold)]).width + 20
+            // 20 for the shadow at the sides, 46 for the icon, the gaps and the space inside the card.
+            let text = (message as NSString).boundingRect(
+                with: NSSize(width: panel.width - 20 - 46 - button, height: 1000), options: .usesLineFragmentOrigin,
+                attributes: [.font: NSFont.systemFont(ofSize: 12, weight: .medium)])
+            XCTAssertLessThanOrEqual(text.height, CGFloat(FlowBarLayout.messageLines) * 15, message)
+            // 10 for the space inside the card, 8 up to the screen edge, 10 for the shadow.
+            XCTAssertGreaterThanOrEqual(panel.height, CGFloat(FlowBarLayout.messageLines) * 15 + 28, message)
+        }
+    }
+
     func testErrorsOfferExactlyOneRecovery() {
         XCTAssertEqual(
             scene(.failed("Microphone access is off.", microphonePermissionNeeded: true)),

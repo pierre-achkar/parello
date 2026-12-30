@@ -46,7 +46,8 @@ const Lines = ({ title, lines, uncounted }: { title: string; lines: Line[]; unco
       <ul className="bf-decisions">
         {lines.map(({ text, notes = [] }, i) => (
           <li key={i}>
-            <span className="bf-ico"><Tick size={12} width={3} /></span>
+            {/* A tick reads as "done": only a decision is. The others get a dot. */}
+            <span className="bf-ico">{title === "Decisions" && <Tick size={12} width={3} />}</span>
             <span>
               {text}
               {notes.filter(Boolean).map((note, n) => <span key={n} className="bf-note">{note}</span>)}

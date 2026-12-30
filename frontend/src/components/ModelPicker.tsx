@@ -245,7 +245,7 @@ export function ModelPicker({ onRetryCapabilities, onPreferencesChanged, onSpeec
           {/* The controls go on their own line, so a long model name has room. */}
           <div className="list-grow" style={{ flexBasis: "100%" }}>
             <label className="list-title" htmlFor="model-local_ai">Local AI model{offline && ` · ${localName}`}</label>
-            <div className="list-sub">Writes briefs, polishes transcripts and cleans up dictation. Runs on this Mac with Ollama.</div>
+            <div className="list-sub">Writes meeting summaries (briefs), polishes transcripts and cleans up dictation. Runs on this Mac with Ollama.</div>
             <div className="list-sub" role="status">{download.busy ? `${download.other ? `${download.other} · ` : ""}${download.progress}`
               : local.ready ? testResult || "Ready on this Mac"
               : offline ? "Local AI isn’t running right now."
@@ -254,7 +254,7 @@ export function ModelPicker({ onRetryCapabilities, onPreferencesChanged, onSpeec
             {/* Only while bytes arrive: quitting while it cancels or loads loses nothing. */}
             {download.canCancel && <div className="list-sub">{KEEP_RUNNING}</div>}
           </div>
-          {offline && <span className="pill pill--warn">Offline</span>}
+          {offline && <span className="pill pill--warn">Not running</span>}
           {/* Remount on open/close: WebKit keeps "Add model…" selected internally, so a second pick fires no change. */}
           <select key={String(adding)} id="model-local_ai" style={{ flex: 1, maxWidth: "none" }} disabled={saving || download.busy} value={local.selected?.model ?? ""}
             onChange={(event) => {

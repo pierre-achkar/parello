@@ -161,7 +161,7 @@ struct FlowBarView: View {
                 Text(tipText)
                     .font(.system(size: 12, weight: .medium))
                     .foregroundStyle(FlowBarPalette.text)
-                    .lineLimit(4)
+                    .lineLimit(FlowBarLayout.messageLines)
                     .multilineTextAlignment(.leading)
                     .fixedSize(horizontal: false, vertical: true)
                     .accessibilityLabel(tipText == RecordingIndicator.reminderLabel ? RecordingIndicator.reminderText : tipText)
@@ -311,7 +311,7 @@ struct FlowBarView: View {
             if !vertical {
                 Text(message)
                     .font(.system(size: 12, weight: .medium))
-                    .lineLimit(2)
+                    .lineLimit(FlowBarLayout.messageLines)
                     .fixedSize(horizontal: false, vertical: true)
             }
             recoveryButton(recovery)

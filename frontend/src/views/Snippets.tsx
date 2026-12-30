@@ -27,8 +27,8 @@ const COPY: EntryCopy = {
         <circle cx="12" cy="12" r="9" /><path d="M12 11v5.5" /><path d="M12 7.5v.01" />
       </svg>
       <p>
-        <strong>Exact match only.</strong>{" "}
-        Say the phrase on its own. Case, extra spaces and punctuation at the edges don’t matter; longer sentences and partial matches don’t expand.
+        <strong>For example:</strong>{" "}
+        say “my address” and Parello types your full address. Say only the phrase, nothing before or after it.
       </p>
     </div>
   ),

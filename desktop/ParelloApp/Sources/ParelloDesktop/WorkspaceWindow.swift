@@ -109,7 +109,7 @@ private final class WorkspaceViewController: NSViewController {
         let detail = NSTextField(wrappingLabelWithString: message)
         detail.alignment = .center
         detail.maximumNumberOfLines = 3
-        let retry = NSButton(title: "Retry", target: self, action: #selector(retryStartup))
+        let retry = NSButton(title: "Try again", target: self, action: #selector(retryStartup))
         retry.bezelStyle = .rounded
         retry.setAccessibilityLabel("Start Parello again")
         let stack = NSStackView(views: [title, detail, retry])
@@ -122,7 +122,7 @@ private final class WorkspaceViewController: NSViewController {
     func loadWorkspace(_ endpoint: BackendEndpoint) {
         removeCurrentContent()
         guard let cookie = DesktopWorkspaceCookie.make(for: endpoint) else {
-            showFailure("Choose Retry. If that does not help, restart your Mac.")
+            showFailure("Try again. If that does not help, restart your Mac.")
             return
         }
 

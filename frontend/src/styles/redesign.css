@@ -147,7 +147,6 @@ select { -webkit-appearance: none; appearance: none; padding-right: 34px !import
 .pill--error { background: var(--danger-soft); color: var(--danger); }
 .pill--warn { background: var(--warn-soft); color: var(--warn); }
 .pill--warn::before { background: var(--beak); }
-.pill--ok { background: var(--accent-soft); color: var(--flow-accent-text); }
 
 input.is-invalid, .is-invalid input { border-color: var(--danger) !important; box-shadow: 0 0 0 3px color-mix(in srgb, var(--danger) 16%, transparent) !important; }
 .field-msg { display: flex; align-items: flex-start; gap: 6px; margin-top: 6px; color: var(--danger); font-size: 12px; line-height: 1.4; }
@@ -169,7 +168,7 @@ input.is-invalid, .is-invalid input { border-color: var(--danger) !important; bo
    Brief: document layout
    ========================================================================= */
 .bf-controls { display: flex; flex-wrap: wrap; align-items: center; gap: 10px 18px; margin: 2px 0 16px; padding: 10px 12px; border: 1px solid var(--line-soft); border-radius: var(--radius-md); background: var(--flow-group); }
-.bf-field { display: flex; align-items: center; gap: 8px; color: var(--muted); font-size: 12.5px; }
+.bf-field { display: flex; align-items: center; gap: 8px; margin: 0; color: var(--muted); font-size: 12.5px; }
 .bf-field select { height: 30px; padding: 0 30px 0 10px; border: 1px solid var(--line); border-radius: 7px; background-color: var(--white); color: var(--ink); font: 500 12.5px var(--font); }
 .bf-controls__end { display: flex; align-items: center; gap: 12px; margin-left: auto; }
 .bf-link { color: var(--flow-accent-text); font-size: 12.5px; font-weight: 600; }
@@ -198,6 +197,8 @@ input.is-invalid, .is-invalid input { border-color: var(--danger) !important; bo
 .bf-decisions li { display: flex; gap: 10px; align-items: flex-start; max-width: 66ch; padding: 6px 0; color: var(--ink); font-size: 14px; line-height: 1.55; }
 .bf-ico { flex: none; display: grid; place-items: center; width: 20px; height: 20px; margin-top: 1px; border-radius: 50%; background: var(--accent-soft); color: var(--flow-accent-text); }
 
+.bf-ico:empty { background: none; }
+.bf-ico:empty::before { content: ""; width: 6px; height: 6px; border-radius: 50%; background: currentColor; }
 .bf-tasks { border: 1px solid var(--line-soft); border-radius: var(--radius-md); overflow: hidden; }
 .bf-tasks li { display: flex; align-items: center; gap: 12px; padding: 10px 14px; font-size: 13.5px; color: var(--ink); }
 .bf-tasks li + li { border-top: 1px solid var(--line-soft); }
@@ -236,7 +237,7 @@ input.is-invalid, .is-invalid input { border-color: var(--danger) !important; bo
 .ed-mini:hover:not(:disabled) { background: var(--flow-control-hover); color: var(--ink); }
 .ed-mini:disabled { opacity: .3; cursor: default; }
 .ed-mini.is-danger:hover { color: var(--danger); background: var(--danger-soft); }
-.ed-add { display: inline-flex; align-items: center; gap: 6px; align-self: flex-start; height: 30px; padding: 0 10px; border: 1px dashed var(--line); border-radius: 8px; background: transparent; color: var(--flow-accent-text); font: 600 12.5px var(--font); cursor: pointer; }
+.ed-add { margin-top: 10px; display: inline-flex; align-items: center; gap: 6px; align-self: flex-start; height: 30px; padding: 0 10px; border: 1px dashed var(--line); border-radius: 8px; background: transparent; color: var(--flow-accent-text); font: 600 12.5px var(--font); cursor: pointer; }
 .ed-add:hover { border-color: var(--accent); background: var(--accent-soft); }
 .list-btn[disabled], .list-btn:disabled { opacity: .45; cursor: default; pointer-events: none; }
 .is-new-row { animation: row-in .9s ease-out; }
@@ -335,7 +336,6 @@ input.is-invalid, .is-invalid input { border-color: var(--danger) !important; bo
 /* The box has its own close button. */
 .rt-search input::-webkit-search-cancel-button { display: none; }
 .reader-state:has(button) { flex-wrap: wrap; align-items: center; margin-top: 0; }
-.reader-state .grow { flex: 1; }
 .who-menu .ed-input { height: 30px; }
 .polish-bar { display: flex; align-items: center; gap: 10px; margin-bottom: 10px; padding: 9px 12px; border-radius: 9px; background: var(--accent-soft); color: var(--flow-accent-text); font-size: 12.5px; }
 .polish-bar > span { flex: 1; }

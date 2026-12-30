@@ -93,7 +93,7 @@ it("offers retry when a failed meeting can be retried", async () => {
 
   expect(document.querySelector(".meta")?.textContent).toBe("Audio decoder failed.");
   expect(document.querySelector(".pill--error")?.textContent).toBe("Failed");
-  await user.click(screen.getByRole("button", { name: "Retry" }));
+  await user.click(screen.getByRole("button", { name: "Try again" }));
   await waitFor(() => expect(onRetry).toHaveBeenCalledOnce());
 });
 

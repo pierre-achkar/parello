@@ -12,8 +12,8 @@ const POLL_MS = 500;
 export const VERDICT: Record<LocalModelCheck["fit"], string> = {
   fits: "Should run well on this Mac.",
   tight: "May run slowly; close other apps while using it.",
-  too_large: "Too large for this Mac's memory.",
-  unknown: "Fit can't be determined for this model.",
+  too_large: "Too large for this Mac’s memory.",
+  unknown: "Fit can’t be determined for this model.",
 };
 const message = (reason: unknown, fallback: string) => reason instanceof Error ? reason.message : fallback;
 const gb = (value: number) => (Math.round(value * 10) / 10).toString();

@@ -29,7 +29,7 @@ NOT_BUILT = """<!doctype html>
 code{background:#eee;padding:.15em .4em;border-radius:4px}</style></head>
 <body>
 <h1>The frontend has not been built</h1>
-<p>Parello's API is running, but the web UI is compiled from <code>frontend/</code>
+<p>Parello’s API is running, but the web UI is compiled from <code>frontend/</code>
 and no build output was found.</p>
 <pre><code>cd frontend
 npm install

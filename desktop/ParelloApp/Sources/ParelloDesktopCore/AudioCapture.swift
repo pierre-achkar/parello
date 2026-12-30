@@ -37,7 +37,7 @@ public enum AudioCaptureError: Error, Equatable, LocalizedError, Sendable {
         case .invalidDeviceIdentifier:
             "The selected microphone is no longer available. Choose another microphone and try again."
         case let .deviceSelectionFailed(status):
-            "The selected microphone could not be opened (audio device error \(status)). Choose another microphone and try again."
+            "The selected microphone could not be opened. Choose another one, or try again. (\(status))"
         case .inputDeviceChanged:
             "The microphone was changed or disconnected."
         case .unsupportedInputFormat:

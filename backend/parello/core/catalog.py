@@ -141,13 +141,13 @@ def recommend(role: str, language: Optional[str], machine: dict) -> dict[str, An
         if memory is None:
             reason = "Recommended: runs well on Macs with 16 GB of memory or more."
         elif low:
-            reason = (f"The lightest model we tested. It may run slowly on this Mac's {memory} GB of memory; "
+            reason = (f"The lightest model we tested. It may run slowly on this Mac’s {memory} GB of memory; "
                       "close other apps while using it.")
         elif large:
-            reason = f"Recommended for this Mac's {memory} GB of memory: the best cleanup and briefs in our tests."
+            reason = f"Recommended for this Mac’s {memory} GB of memory: the best cleanup and briefs in our tests."
         else:
             name = entry(POLISHING_LARGE)["label"].removesuffix(" (Ollama)")
-            reason = (f"Recommended for this Mac's {memory} GB of memory. {name} gives better results, "
+            reason = (f"Recommended for this Mac’s {memory} GB of memory. {name} gives better results, "
                       "but may run slowly here.")
         model = POLISHING_LARGE if large else POLISHING_SMALL if low else POLISHING_DEFAULT
         return {"model": model, "low_memory": low, "reason": reason}

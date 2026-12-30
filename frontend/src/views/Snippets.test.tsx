@@ -49,7 +49,7 @@ it("creates snippets with an exact trigger and preserves multiline text", async 
   const { onChanged, user } = setup([]);
   const add = vi.spyOn(api, "addSnippet").mockResolvedValue(entries[0]);
 
-  expect(screen.getByText(/Exact match only/)).toBeTruthy();
+  expect(screen.getByText(/say “my address” and Parello types your full address/)).toBeTruthy();
   await user.click(screen.getByRole("button", { name: "New insert" }));
   await user.type(say(), "My email");
   expect(screen.getByRole("button", { name: "Add" })).toHaveProperty("disabled", true);

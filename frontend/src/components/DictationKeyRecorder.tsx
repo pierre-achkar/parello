@@ -50,7 +50,7 @@ export function DictationKeyRecorder({ value, onSave, onClose, onOpenKeyboard, c
     try {
       await onSave(identifier);
     } catch (reason) {
-      setError(reason instanceof Error ? reason.message : "Parello could not save the dictation key.");
+      setError(reason instanceof Error ? reason.message : "Parello could not save the shortcut.");
     } finally {
       setSaving(false);
     }

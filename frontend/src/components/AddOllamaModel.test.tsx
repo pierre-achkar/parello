@@ -49,8 +49,8 @@ it("opens Add model… in a dialog and keeps the selection when it is cancelled"
 it.each([
   [{}, "Should run well on this Mac."],
   [{ fit: "tight" as const }, "May run slowly; close other apps while using it."],
-  [{ fit: "too_large" as const, can_download: false }, "Too large for this Mac's memory."],
-  [{ fit: "unknown" as const, size_bytes: null, need_gb: null }, "Fit can't be determined for this model."],
+  [{ fit: "too_large" as const, can_download: false }, "Too large for this Mac’s memory."],
+  [{ fit: "unknown" as const, size_bytes: null, need_gb: null }, "Fit can’t be determined for this model."],
 ])("shows the fit verdict %#", async (patch, verdict) => {
   const user = userEvent.setup();
   await openDialog(user);

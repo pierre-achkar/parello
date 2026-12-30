@@ -235,7 +235,9 @@ export function useLiveSession(onJob: (job: Job) => void, onInterrupted?: () => 
           ? { notice: `${sourceLabel} stopped: ${sentence(message)} The recording ends here; everything until now is saved.` }
           : stopping
             ? { notice: `${sourceLabel} stopped: ${sentence(message)} Everything until then is saved.` }
-            : { sourceStopped: { title: `${sourceLabel} stopped`, text: `${sentence(message)} The recording goes on without it.` } }),
+            : { sourceStopped: { title: `${sourceLabel} stopped`, text: source === "system"
+              ? "The others are no longer recorded. To record them again, stop and start a new recording."
+              : "Your voice is no longer recorded. To record it again, stop and start a new recording." } }),
       }));
       flush();
       if (remainingSources.length === 0 && !stopping) void requestStop();

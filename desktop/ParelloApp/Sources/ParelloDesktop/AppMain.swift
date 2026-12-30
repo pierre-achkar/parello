@@ -63,7 +63,7 @@ private final class DesktopApplicationDelegate: NSObject, NSApplicationDelegate 
         dictationController.startCallDetection()
         backend.onUnexpectedTermination = { [weak self] in
             self?.dictationController.backendDidFail("Parello stopped unexpectedly. Open Parello to start it again.")
-            self?.workspaceWindow?.showFailure("Everything recorded until then is saved. Choose Retry to start Parello again.",
+            self?.workspaceWindow?.showFailure("Everything recorded until then is saved. Try again to start Parello.",
                                                title: "Parello stopped unexpectedly")
         }
 

@@ -58,7 +58,7 @@ export function InterruptedRecordings({ refreshToken, busy = false, onRecovered 
       setSessions((current) => current.filter((item) => item.id !== session.id));
       setConfirmDiscardID(null);
     } catch (reason) {
-      setError(reason instanceof Error ? reason.message : "The saved recording could not be discarded.");
+      setError(reason instanceof Error ? reason.message : "The recording could not be deleted.");
     } finally {
       setLoadingID(null);
     }
@@ -67,14 +67,12 @@ export function InterruptedRecordings({ refreshToken, busy = false, onRecovered 
   function discardAction(session: LiveRecovery, requiresConfirmation: boolean) {
     if (confirmDiscardID === session.id) {
       return (
-        <div className="recovery-confirmation" role="group" aria-label="Confirm discard">
-          <span>{session.status === "unreadable"
-            ? "Discarding deletes this recording and its audio for good."
-            : "This deletes the recording and its audio for good."}</span>
-          <button type="button" autoFocus onKeyDown={ignoreRepeat} disabled={loadingID !== null} onClick={() => void discard(session)}>
-            {loadingID === session.id ? "Discarding…" : "Confirm discard"}
+        <div className="recovery-confirmation" role="group" aria-label="Confirm delete">
+          <span>This deletes the recording and its audio for good.</span>
+          <button className="btn-danger" type="button" autoFocus onKeyDown={ignoreRepeat} disabled={loadingID !== null} onClick={() => void discard(session)}>
+            {loadingID === session.id ? "Deleting…" : "Delete"}
           </button>
-          <button type="button" disabled={loadingID !== null} onClick={() => setConfirmDiscardID(null)}>
+          <button className="btn ghost sm" type="button" disabled={loadingID !== null} onClick={() => setConfirmDiscardID(null)}>
             Cancel
           </button>
         </div>
@@ -83,13 +81,14 @@ export function InterruptedRecordings({ refreshToken, busy = false, onRecovered 
 
     return (
       <button
+        className="btn ghost sm"
         type="button"
         disabled={loadingID !== null || confirmDiscardID !== null}
         onClick={() => requiresConfirmation
           ? setConfirmDiscardID(session.id)
           : void discard(session)}
       >
-        {loadingID === session.id ? "Discarding…" : "Discard"}
+        {loadingID === session.id ? "Deleting…" : "Delete recording"}
       </button>
     );
   }
@@ -104,7 +103,8 @@ export function InterruptedRecordings({ refreshToken, busy = false, onRecovered 
       <div className="recovery-copy">
         <strong>{unreadable ? "A recording needs attention"
           : sessions.length > 1 ? "Some recordings were interrupted" : "A recording was interrupted"}</strong>
-        {!unreadable && <span>Everything recorded until then is saved on this Mac.</span>}
+        {!unreadable && <span>Everything recorded until then is saved on this Mac.{" "}
+          {sessions.length > 1 ? "Recover them to get the transcripts." : "Recover it to get the transcript."}</span>}
       </div>
       {sessions.map((session) => {
         if (session.status === "unreadable") {
@@ -137,7 +137,7 @@ export function InterruptedRecordings({ refreshToken, busy = false, onRecovered 
               </details>
             )}
             <div className="recovery-actions">
-              <button type="button" disabled={loadingID !== null || confirmDiscardID !== null} onClick={() => void recover(session)}>
+              <button className="btn sm" type="button" disabled={loadingID !== null || confirmDiscardID !== null} onClick={() => void recover(session)}>
                 {loadingID === session.id ? "Recovering…" : "Recover recording"}
               </button>
               {session.status === "interrupted" && discardAction(session, chunks > 0)}

@@ -214,7 +214,7 @@ def check_model(model: str) -> dict[str, Any]:
         if free is not None:
             out["disk"] = "ok" if free * catalog.GB >= (0 if out["installed"] else size) + catalog.DISK_HEADROOM_BYTES else "insufficient"
     out["can_download"] = out["fit"] != "too_large" and out["disk"] != "insufficient"
-    out["message"] = ("Too large for this Mac's memory." if out["fit"] == "too_large"
+    out["message"] = ("Too large for this Mac’s memory." if out["fit"] == "too_large"
                       else "Not enough free disk space." if out["disk"] == "insufficient" else "")
     return out
 
@@ -317,7 +317,7 @@ def install(ctx: Ctx, payload: dict) -> dict:
     try:
         report = check_model(model)
         if not report["can_download"]:
-            raise HTTPException(409, report["message"] or "This model can't be installed on this Mac.")
+            raise HTTPException(409, report["message"] or "This model can’t be installed on this Mac.")
     except BaseException:
         _set(ctx, state="idle", model=None)
         raise

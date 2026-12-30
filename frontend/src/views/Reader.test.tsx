@@ -239,7 +239,7 @@ it("keeps a live draft visible until the refined transcript replaces it", async 
   ], speakers: [] });
 
   expect(await screen.findByText("Refined transcript replaces it.")).toBeTruthy();
-  expect(view.container.querySelector(".reader-state strong")?.textContent).toBe("Final");
+  expect(view.container.querySelector(".reader-state strong")).toBeNull();
   expect(screen.queryByText("Live draft stays here.")).toBeNull();
   expect(view.container.querySelector(".script")?.scrollTop).toBe(37);
 });
@@ -323,11 +323,11 @@ it("does not roll completed details back to an older polled status", async () =>
     onBack={onBack} onRefresh={onRefresh} />);
 
   expect(await screen.findByText("Completed transcript.")).toBeTruthy();
-  expect(screen.getByText("Final")).toBeTruthy();
+  expect(view.container.querySelector(".reader-state")).toBeNull();
   view.rerender(<Reader jobId={completed.id} jobs={[staleRunning]}
     onBack={onBack} onRefresh={onRefresh} />);
 
-  expect(screen.getByText("Final")).toBeTruthy();
+  expect(view.container.querySelector(".reader-state")).toBeNull();
   expect(screen.queryByText(/Transcribing… 1% complete/)).toBeNull();
 });
 
@@ -381,7 +381,7 @@ it("shows a saved live draft after finalization fails and opens a new retry vers
   expect(document.querySelector(".reader-state strong")?.textContent).toBe("Draft");
   expect(screen.getByText("The final model stopped. Your live draft is still here.")).toBeTruthy();
   expect(screen.queryByText(/There is no final transcript/)).toBeNull();
-  fireEvent.click(screen.getByRole("button", { name: "Retry" }));
+  fireEvent.click(screen.getByRole("button", { name: "Try again" }));
 
   await waitFor(() => expect(api.retryJob).toHaveBeenCalledWith(job.id));
   expect(onRefresh).toHaveBeenCalledOnce();
@@ -1291,10 +1291,10 @@ it("shows the polished version after success and keeps the original in the picke
   const polished = await screen.findByRole("button", { name: "Polished" });
   expect(polished.getAttribute("aria-pressed")).toBe("true");
   expect(screen.getByText("Hello there.")).toBeTruthy();
-  expect(document.querySelector(".reader-state strong")?.textContent).toBe("Polished");
+  expect(document.querySelector(".reader-state strong")).toBeNull();   // the pressed button says it
   fireEvent.click(screen.getByRole("button", { name: "Original" }));
   expect(screen.getByText("um hello there")).toBeTruthy();
-  expect(document.querySelector(".reader-state strong")?.textContent).toBe("Original");
+  expect(screen.getByRole("button", { name: "Original" }).getAttribute("aria-pressed")).toBe("true");
 });
 
 it("keeps the original visible and shows the error when polishing fails", async () => {
@@ -2246,4 +2246,47 @@ it("says calmly that only the microphone was recorded, apart from real gaps", as
   const gaps = await screen.findByRole("alert", { name: "Recording gaps" });
   expect(within(gaps).getAllByRole("listitem").map((item) => item.textContent)).toEqual(["Microphone: nothing was recorded from 1:01 to 1:02"]);
   expect(screen.getByText(/^Only your microphone was recorded\./)).toBeTruthy();
+});
+
+const plainLines = { kind: "plain" as const, speakers: [], lines: [{ start: 0, end: 1, speaker: null, text: "Text." }] };
+
+it("adds no row for a plain finished transcript, and keeps its buttons in the toolbar of the Transcript tab", async () => {
+  const job = makeReaderJob({ retryable: true });
+  vi.mocked(api.getJob).mockResolvedValue(job);
+  vi.mocked(api.transcript).mockResolvedValue(plainLines);
+  vi.mocked(api.getBrief).mockResolvedValue(null as never);
+  const view = render(<Reader jobId={job.id} jobs={[job]} onBack={vi.fn()} onRefresh={vi.fn()} speakerPackReady />);
+
+  const toolbar = await screen.findByRole("group", { name: "Transcript tools" });
+  expect(view.container.querySelector(".reader-state")).toBeNull();
+  const buttons = () => within(toolbar).getAllByRole("button").map((button) => button.textContent);
+  expect(buttons()).toEqual(["Transcript", "Brief", "Transcribe again", "Add speaker labels", "Open in Finder"]);
+  fireEvent.click(screen.getByRole("button", { name: "Brief" }));
+  expect(buttons()).toEqual(["Transcript", "Brief", "Open in Finder"]);
+  expect(view.container.querySelector(".reader-state")).toBeNull();
+});
+
+it("shows the toolbar for a recording without speech, so it can be transcribed again", async () => {
+  const job = makeReaderJob({ retryable: true, no_speech: true });
+  vi.mocked(api.getJob).mockResolvedValue(job);
+  vi.mocked(api.transcript).mockResolvedValue({ kind: "none", speakers: [], lines: [] });
+  vi.mocked(api.getBrief).mockResolvedValue(null as never);
+  render(<Reader jobId={job.id} jobs={[job]} onBack={vi.fn()} onRefresh={vi.fn()} />);
+
+  const toolbar = await screen.findByRole("group", { name: "Transcript tools" });
+  expect(within(toolbar).getByRole("button", { name: "Transcribe again" })).toBeTruthy();
+  fireEvent.click(screen.getByRole("button", { name: "Brief" }));
+  // The way back to the transcript stays.
+  expect(screen.getByRole("button", { name: "Transcript" })).toBeTruthy();
+});
+
+it("offers Open Models beside the note about missing speaker labels", async () => {
+  const job = makeReaderJob();
+  vi.mocked(api.getJob).mockResolvedValue(job);
+  vi.mocked(api.transcript).mockResolvedValue(plainLines);
+  const onOpenModels = vi.fn();
+  render(<Reader jobId={job.id} jobs={[job]} onBack={vi.fn()} onRefresh={vi.fn()} speakerPackMissing onOpenModels={onOpenModels} />);
+
+  fireEvent.click(await screen.findByRole("button", { name: "Open Models" }));
+  expect(onOpenModels).toHaveBeenCalledOnce();
 });

@@ -900,7 +900,7 @@ public final class DictationController {
         return trimmed.isEmpty ? nil : trimmed
     }
 
-    /// Short enough for the Flow Bar's two lines; each says what happened and what to do.
+    /// Short enough for two lines in the Flow Bar; each says what happened and what to do.
     nonisolated static func insertionMessage(_ reason: PasteReasonCode, needsAccessibility: Bool = false) -> String {
         if needsAccessibility { return "Allow Accessibility so Parello can type for you. Your text is saved." }
         switch reason {
@@ -946,7 +946,7 @@ public enum NativeWorkspaceActionError: Error, LocalizedError {
         switch self {
         case .unsupportedSection: "That System Settings section is not supported."
         case .unsupportedAudioDevice: "That microphone is not currently available. Refresh the device list and try again."
-        case .microphoneRequired: "Allow microphone access before you practise."
+        case .microphoneRequired: "Allow microphone access before you practice."
         case .dictationInProgress: "Finish or cancel the current dictation before starting practice."
         case .practiceNotFocused: "Return to Parello and focus the practice field."
         case .shortcutUnavailable: "Set up your dictation shortcut before trying it."

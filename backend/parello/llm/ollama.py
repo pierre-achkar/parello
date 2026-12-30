@@ -66,9 +66,15 @@ class _RejectRedirects(urllib.request.HTTPRedirectHandler):
         return None
 
 
-def _request_json(request, timeout: float, opener=None) -> dict:
-    open_request = opener.open if opener is not None else urllib.request.urlopen
-    with open_request(request, timeout=timeout) as r:
+def _open(request, timeout: float):
+    """Straight to the engine on this Mac. A proxy from the network settings would get the whole
+    transcript, so none is used, and a redirect is not followed."""
+    opener = urllib.request.build_opener(urllib.request.ProxyHandler({}), _RejectRedirects())
+    return opener.open(request, timeout=timeout)
+
+
+def _request_json(request, timeout: float) -> dict:
+    with _open(request, timeout) as r:
         return json.load(r)
 
 
@@ -99,7 +105,7 @@ def _read_stream(request, timeout: float) -> dict:
     deadline = time.monotonic() + timeout   # the same budget in total as the unstreamed call had
     text = ""
     try:
-        with urllib.request.urlopen(request, timeout=timeout) as response:
+        with _open(request, timeout) as response:
             # The first piece is here, so the model is loaded and has read the transcript.
             with contextlib.suppress(AttributeError):   # urllib has no public way to change the timeout
                 response.fp.raw._sock.settimeout(SILENCE)
@@ -148,11 +154,7 @@ def dictation_request_json(path: str, payload: Optional[dict], timeout: float) -
             data=json.dumps(payload).encode("utf-8"),
             headers={"Content-Type": "application/json"},
         )
-    opener = urllib.request.build_opener(
-        urllib.request.ProxyHandler({}),
-        _RejectRedirects(),
-    )
-    return _request_json(request, timeout, opener)
+    return _request_json(request, timeout)
 
 
 def _show(base_url: str, model: str) -> dict:

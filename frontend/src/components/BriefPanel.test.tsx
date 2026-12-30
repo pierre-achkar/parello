@@ -75,6 +75,13 @@ it("leaves out the length when it is not known", () => {
   expect(screen.getByText("10:00")).toBeTruthy();
 });
 
+it("shows only the length of an imported file, whose day nobody knows", () => {
+  render(<BriefPanel brief={base} speakerSlots={slots} duration={90} imported />);
+  const head = document.querySelector(".bf-meta")!.textContent;
+  expect(head).toContain("Length1 min 30 s");
+  expect(head).not.toMatch(/Date|Time|2026|10:00/);
+});
+
 it("ticks protocol actions by their own key, and shows further parts only with content", async () => {
   const { user, onTick, view } = show(protocol);
   await user.click(screen.getByRole("checkbox", { name: "Mark done: Call Lena" }));

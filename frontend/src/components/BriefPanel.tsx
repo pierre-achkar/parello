@@ -12,6 +12,8 @@ interface Props {
   speakerSlots: ReadonlyMap<string, number>;
   /** Length of the recording in seconds. */
   duration: number | null;
+  /** Nobody knows when an imported file was recorded; older briefs name the day of the import. */
+  imported?: boolean;
   /** Left out while the brief is being rewritten: then nothing can be ticked. */
   onTick?: (key: string, done: boolean) => void;
 }
@@ -56,8 +58,9 @@ const Lines = ({ title, lines, uncounted }: { title: string; lines: Line[]; unco
   </Section>
 );
 
-export function BriefPanel({ brief, speakerSlots, duration, onTick }: Props) {
+export function BriefPanel({ brief, speakerSlots, duration, imported, onTick }: Props) {
   const { meeting } = brief;
+  const length = duration && durationLabel(Math.round(duration)).replace(" sec", " s");
   const done = new Set(brief.done);
   const written = new Date(brief.generated_at);
   const writtenToday = recency(written.getTime()) === "today";
@@ -110,8 +113,9 @@ export function BriefPanel({ brief, speakerSlots, duration, onTick }: Props) {
           {brief.template?.name ?? "Meeting protocol"}
         </div>
         <dl className="bf-meta">
-          <div><dt>Date</dt><dd>{meetingDate(meeting.date)}</dd></div>
-          <div><dt>Time</dt><dd>{[meeting.time, duration && durationLabel(Math.round(duration)).replace(" sec", " s")].filter(Boolean).join(" · ")}</dd></div>
+          {!imported && <div><dt>Date</dt><dd>{meetingDate(meeting.date)}</dd></div>}
+          {!imported ? <div><dt>Time</dt><dd>{[meeting.time, length].filter(Boolean).join(" · ")}</dd></div>
+            : length && <div><dt>Length</dt><dd>{length}</dd></div>}
           {meeting.participants.length > 0 && (
             <div><dt>Participants</dt><dd className="bf-people">{meeting.participants.map((name) => person(name, name))}</dd></div>
           )}

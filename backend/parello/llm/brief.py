@@ -366,20 +366,20 @@ class MeetingContext:
     """The app-derived half of the brief -- ground truth, never the model's
     to fill in."""
     title: str
-    date: str          # already formatted, e.g. "2026-09-17"
+    date: str          # already formatted, e.g. "2026-09-17"; empty when nobody knows the day
     time: str           # e.g. "11:56"
     participants: list[str]
     diarized: bool       # whether `participants` is real speaker data
     language: str = "English"   # what the brief is written in
 
 
-def build_context(filename: str, created_at: float, speakers: list[str],
+def build_context(filename: str, recorded_at: float | None, speakers: list[str],
                   language: str = "English", title: str | None = None) -> MeetingContext:
-    when = datetime.fromtimestamp(created_at)
+    when = None if recorded_at is None else datetime.fromtimestamp(recorded_at)
     return MeetingContext(
         title=(title or "").strip() or (filename.rsplit(".", 1)[0] if "." in filename else filename),
-        date=when.strftime("%Y-%m-%d"),
-        time=when.strftime("%H:%M"),
+        date=when.strftime("%Y-%m-%d") if when else "",
+        time=when.strftime("%H:%M") if when else "",
         participants=list(speakers),
         diarized=bool(speakers),
         language=language,

@@ -352,7 +352,7 @@ it("stops after every selected meeting audio source fails, even after reporting 
   // The next live text clears a notice, so this message is not one.
   act(() => socket.message({ type: "partial", segments: [] }));
   expect(result.current.live.sourceStopped)
-    .toEqual({ title: "Microphone stopped", text: "Microphone disconnected. The recording goes on without it." });
+    .toEqual({ title: "Microphone stopped", text: "Your voice is no longer recorded. To record it again, stop and start a new recording." });
 
   const systemPcm = new Uint8Array(new Float32Array([0.5]).buffer);
   let systemBinary = "";

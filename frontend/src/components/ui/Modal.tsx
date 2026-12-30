@@ -82,7 +82,12 @@ export function Modal({ open, onClose, title, size = "default", children, classN
       ? document.activeElement
       : null;
     previousFocusRef.current = activeElement;
-    if (modalStack.length === 0) modalOriginFocus = activeElement;
+    if (modalStack.length === 0) {
+      modalOriginFocus = activeElement;
+      // The page behind stays where it is, also sideways when its scroll bar goes.
+      document.body.style.paddingRight = `${window.innerWidth - document.documentElement.clientWidth}px`;
+      document.documentElement.style.overflow = "hidden";
+    }
     const entry = { dialog: activeDialog, backdrop: activeBackdrop, depth, order: modalOrder++ };
     modalStack.push(entry);
     sortModalStack();
@@ -133,6 +138,7 @@ export function Modal({ open, onClose, title, size = "default", children, classN
           focusFirst(nextDialog);
         }
       } else {
+        document.documentElement.style.overflow = document.body.style.paddingRight = "";
         const returnFocus = modalOriginFocus?.isConnected ? modalOriginFocus : previousFocusRef.current;
         modalOriginFocus = null;
         if (returnFocus?.isConnected) returnFocus.focus();

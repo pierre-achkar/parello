@@ -7,9 +7,9 @@ final class PlainWordsTests: XCTestCase {
         XCTAssertEqual(BackendProcessError.incompatibleBackend.errorDescription,
                        "Parts of Parello are missing. Install Parello again.")
         XCTAssertEqual(BackendProcessError.launchFailed.errorDescription,
-                       "Choose Retry. If that does not help, restart your Mac.")
+                       "Try again. If that does not help, restart your Mac.")
         XCTAssertEqual(BackendProcessError.handshakeTimedOut.errorDescription,
-                       "Parello took too long to start. Choose Retry.")
+                       "Parello took too long to start. Try again.")
     }
 
     func testAStartOnAFullDiskSaysSo() {
@@ -19,16 +19,18 @@ final class PlainWordsTests: XCTestCase {
         }
 
         XCTAssertEqual(message(freeBytes: 10_000_000),
-                       "The disk of this Mac is full. Free some space, then choose Retry.")
+                       "The disk of this Mac is full. Free some space, then try again.")
         XCTAssertEqual(message(freeBytes: 50_000_000_000),
-                       "Choose Retry. If that does not help, restart your Mac.")
+                       "Try again. If that does not help, restart your Mac.")
         XCTAssertEqual(message(freeBytes: nil),
-                       "Choose Retry. If that does not help, restart your Mac.")
+                       "Try again. If that does not help, restart your Mac.")
     }
 
     func testMicrophoneFailuresKeepTheReasonInBrackets() {
         XCTAssertEqual(AudioCaptureError.audioEngineFailed("why").errorDescription,
                        "The microphone could not start. Choose another one, or try again. (why)")
+        XCTAssertEqual(AudioCaptureError.deviceSelectionFailed(-10851).errorDescription,
+                       "The selected microphone could not be opened. Choose another one, or try again. (-10851)")
         XCTAssertEqual(AudioCaptureError.queueFailure(code: "c", message: "technical").errorDescription,
                        "This Mac was too busy to take in the audio.")
         XCTAssertEqual(AudioCaptureError.inputDeviceChanged.errorDescription,

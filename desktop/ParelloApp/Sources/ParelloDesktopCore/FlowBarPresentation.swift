@@ -57,7 +57,7 @@ public enum RecordingIndicator {
     public static let suggestionLabel = "Record this meeting?"
     public static let reminderLabel = "Let participants know"
     public static let suggestionText = "Meeting detected. Record this meeting?"
-    public static let reminderText = "Tell participants you're recording."
+    public static let reminderText = "Tell participants you’re recording."
     public static let microphoneOnlyLabel = "Only your microphone is recorded"
 
     /// The menu bar item exists only while a meeting records and the user kept the indicator on.
@@ -130,7 +130,7 @@ public enum FlowBarRecovery: Equatable, Sendable {
         switch self {
         case .openMicrophoneSettings, .openAccessibilitySettings: "Open System Settings"
         case .copyText: "Copy text"
-        case .retryDictation, .retryMeeting: "Retry"
+        case .retryDictation, .retryMeeting: "Try again"
         case .openParello: "Open Parello"
         }
     }
@@ -213,6 +213,9 @@ public enum FlowBarPresentation {
 
 /// Panel sizes per scene. The content hugs the screen edge inside the panel.
 public enum FlowBarLayout {
+    /// How many lines a problem message may take; the panel has room for them.
+    public static let messageLines = 4
+
     /// Where the pointer keeps the open bar open: the three buttons and a small margin, up to the screen edge.
     /// The panel itself is larger, because it leaves room for the tip.
     public static func hoverSize(edge: FlowBarEdge) -> CGSize {
@@ -254,7 +257,7 @@ public enum FlowBarLayout {
             case .working: size = CGSize(width: 190, height: 56)
             case .recording: size = CGSize(width: 190, height: 56)
             case .inserted(_, let warning, _): size = warning == nil ? CGSize(width: 230, height: 56) : CGSize(width: 460, height: 68)
-            case .error: size = CGSize(width: 480, height: 68)
+            case .error: size = CGSize(width: 480, height: 98)
             case .suggestion: size = CGSize(width: 310, height: 56)
             }
         }

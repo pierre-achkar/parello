@@ -155,13 +155,13 @@ it("shows Ollama as offline until it runs again", async () => {
   renderPicker();
   const row = (await screen.findByText("Local AI model · Qwen 3.5 4B")).closest(".list-row") as HTMLElement;
   expect(within(row).getByText("Local AI isn’t running right now.")).toBeTruthy();
-  expect(row.querySelector(".pill--warn")?.textContent).toBe("Offline");
+  expect(row.querySelector(".pill--warn")?.textContent).toBe("Not running");
   await user.click(within(row).getByRole("button", { name: "Test again" }));
   expect(load).toHaveBeenCalledTimes(2);
   load.mockResolvedValue(overview({}, { local_ai: { ready: true, runtime: "reachable", model_status: "installed" } }));
   act(() => { window.dispatchEvent(new Event("focus")); });
   expect(await screen.findByText("Ready on this Mac")).toBeTruthy();
-  expect(screen.queryByText("Offline")).toBeNull();
+  expect(screen.queryByText("Not running")).toBeNull();
 });
 
 it("keeps a failed save on screen while it looks for Ollama", async () => {
@@ -201,7 +201,7 @@ const localInstall = (patch: Partial<LocalModelInstall> = {}): LocalModelInstall
 const running = localInstall({ state: "downloading", model: "qwen3.5:4b", completed: 37, total: 100 });
 const localRow = async () => (await screen.findByRole("combobox", { name: "Local AI model" })).closest(".list-row") as HTMLElement;
 
-const SMALL_MAC = "The lightest model we tested. It may run slowly on this Mac's 8 GB of memory; close other apps while using it.";
+const SMALL_MAC = "The lightest model we tested. It may run slowly on this Mac’s 8 GB of memory; close other apps while using it.";
 const recommendedOption = () => within(screen.getByRole("combobox", { name: "Local AI model" })).getAllByRole("option")[0].textContent;
 
 it("says why the model is recommended for this Mac", async () => {
@@ -224,7 +224,7 @@ it("does not call the model recommended on a Mac with little memory", async () =
 
 it.each([
   ["tight", "May run slowly; close other apps while using it."],
-  ["too_large", "Too large for this Mac's memory."],
+  ["too_large", "Too large for this Mac’s memory."],
   ["fits", null],
 ] as const)("warns when the chosen model is heavy for this Mac: %s", async (fit, warning) => {
   const data = overview();
@@ -236,11 +236,11 @@ it.each([
   const row = await localRow();
   expect(within(row).queryByText(data.roles[2].recommended.reason)).toBeNull();
   if (warning) expect(within(row).getByText(warning).classList.contains("is-warn")).toBe(true);
-  else expect(row.textContent).not.toMatch(/this Mac's memory|run (well|slowly)/);
+  else expect(row.textContent).not.toMatch(/this Mac’s memory|run (well|slowly)/);
 });
 
 it.each([
-  ["too_large", true, "Too large for this Mac's memory."],
+  ["too_large", true, "Too large for this Mac’s memory."],
   ["tight", false, ""],
 ] as const)("greys out Download when the chosen model is too large for this Mac: %s", async (fit, disabled, title) => {
   const data = missing();

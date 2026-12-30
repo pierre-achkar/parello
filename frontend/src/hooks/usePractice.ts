@@ -87,7 +87,7 @@ export function usePractice({ enabled, onArm, onDisarm, onScope }: Options) {
       arm.current = null;
       field.current?.blur();
       setStatus("idle");
-      setError(reason instanceof Error ? reason.message : "Focus this field again to practise.");
+      setError(reason instanceof Error ? reason.message : "Focus this field again to practice.");
     }
   }
 

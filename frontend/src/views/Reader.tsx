@@ -627,6 +627,12 @@ export function Reader({ jobId, jobs, briefTemplate, onBriefTemplate, openBrief,
   const versionNumber = versionIndex >= 0 ? versionIndex + 1 : 1;
   const hasBrief = job.outputs.some((f) => f.name.endsWith(".brief.json") || f.name.endsWith(".brief.md"));
   const retryInProgress = jobs.some((candidate) => candidate.retry_of === job.id && isActive(candidate));
+  const canTranscribeAgain = job.retryable && job.status === "done" && !job.speaker_labels_failed;
+  const canAddSpeakers = speakerPackReady && job.retryable && job.status === "done" && !job.no_speech && job.mode === "transcribe";
+  const versionSwitch = tab === "transcript" && hasTranscriptVersions;
+  // The state row is left out when it would only say "Final".
+  const showState = versionSwitch || job.status !== "done" || job.stage === "interrupted"
+    || (tab === "transcript" && (activeScript?.kind === "draft" || activeScript?.kind === "live"));
 
   return (
     <div className="col wide" data-reader ref={page}>
@@ -642,7 +648,7 @@ export function Reader({ jobId, jobs, briefTemplate, onBriefTemplate, openBrief,
         {job.retryable && job.status !== "done" && (
           <button className="btn ghost sm" type="button" onClick={() => void retryRefinement()}
                   disabled={retrying || retryInProgress}>
-            {retrying || retryInProgress ? "New version in progress…" : "Retry"}
+            {retrying || retryInProgress ? "New version in progress…" : "Try again"}
           </button>
         )}
       </div>
@@ -666,12 +672,13 @@ export function Reader({ jobId, jobs, briefTemplate, onBriefTemplate, openBrief,
       )}
       {job.status === "done" && !job.no_speech && ((job.speaker_labels_pending && !speakerPackReady)
         || (speakerPackMissing && job.mode === "transcribe")) && (
-        <div className="note" role="status">
-          Your transcript is ready. Download speaker labels in Settings › Models to add them to this recording.
+        <div className="note">
+          <span role="status">Your transcript is ready. Download speaker labels in Settings › Models to add them to this recording.</span>{" "}
+          {onOpenModels && <button className="btn ghost sm" type="button" onClick={onOpenModels}>Open Models</button>}
         </div>
       )}
 
-      {lines.length > 0 && (
+      {(lines.length > 0 || canTranscribeAgain || canAddSpeakers) && (
         <div className="reader-toolbar" role="group" aria-label="Transcript tools">
           {job.status === "done" && (
             <div className="tabs" aria-label="Reader section">
@@ -680,6 +687,19 @@ export function Reader({ jobId, jobs, briefTemplate, onBriefTemplate, openBrief,
               <button type="button" aria-pressed={tab === "brief"}
                       onClick={() => setTab("brief")}>Brief</button>
             </div>
+          )}
+          <span className="grow" />
+          {tab === "transcript" && canTranscribeAgain && (
+            <button className="btn ghost sm" type="button" onClick={() => void retryRefinement()}
+                    disabled={retrying || retryInProgress}>
+              {retrying || retryInProgress ? "New version in progress…" : "Transcribe again"}
+            </button>
+          )}
+          {tab === "transcript" && canAddSpeakers && (
+            <button className="btn ghost sm" type="button" disabled={retrying || retryInProgress}
+              onClick={() => void retryRefinement(undefined, true)}>
+              Add speaker labels
+            </button>
           )}
           {job.status === "done" && (
             <button className="btn ghost sm" type="button"
@@ -717,38 +737,27 @@ export function Reader({ jobId, jobs, briefTemplate, onBriefTemplate, openBrief,
         </div>
       )}
 
-      <div className="reader-state" role={active && transcriptVisible ? "status" : undefined}
-           aria-label="Transcript state">
-        <strong>{shownVersion === "polished" ? "Polished" : hasPolished && shownVersion === "final" ? "Original" : transcriptState(job, activeScript)}</strong>
-        {active && transcriptVisible && <span>This is the live draft. The final transcript is being written.</span>}
-        {tab === "transcript" && hasTranscriptVersions && (
-          <div className="tabs" aria-label="Transcript version">
-            <button type="button" aria-pressed={shownVersion === "final"}
-                    onClick={() => setTranscriptVersion("final")}>{hasPolished ? "Original" : "Final"}</button>
-            {hasPolished && (
-              <button type="button" aria-pressed={shownVersion === "polished"}
-                      onClick={() => { setTranscriptVersion("polished"); setPolishBar(true); }}>Polished</button>
-            )}
-            {hasDraftVersion && (
-              <button type="button" aria-pressed={shownVersion === "draft"}
-                      onClick={() => setTranscriptVersion("draft")}>Live draft</button>
-            )}
-          </div>
-        )}
-        <span className="grow" />
-        {job.retryable && job.status === "done" && !job.speaker_labels_failed && (
-          <button className="btn ghost sm" type="button" onClick={() => void retryRefinement()}
-                  disabled={retrying || retryInProgress}>
-            {retrying || retryInProgress ? "New version in progress…" : "Transcribe again"}
-          </button>
-        )}
-        {speakerPackReady && job.retryable && job.status === "done" && !job.no_speech && job.mode === "transcribe" && (
-          <button className="btn ghost sm" type="button" disabled={retrying || retryInProgress}
-            onClick={() => void retryRefinement(undefined, true)}>
-            Add speaker labels
-          </button>
-        )}
-      </div>
+      {showState && (
+        <div className="reader-state" role={active && transcriptVisible ? "status" : undefined}
+             aria-label="Transcript state">
+          {!versionSwitch && <strong>{transcriptState(job, activeScript)}</strong>}
+          {active && transcriptVisible && <span>This is the live draft. The final transcript is being written.</span>}
+          {versionSwitch && (
+            <div className="tabs" aria-label="Transcript version">
+              <button type="button" aria-pressed={shownVersion === "final"}
+                      onClick={() => setTranscriptVersion("final")}>{hasPolished ? "Original" : "Final"}</button>
+              {hasPolished && (
+                <button type="button" aria-pressed={shownVersion === "polished"}
+                        onClick={() => { setTranscriptVersion("polished"); setPolishBar(true); }}>Polished</button>
+              )}
+              {hasDraftVersion && (
+                <button type="button" aria-pressed={shownVersion === "draft"}
+                        onClick={() => setTranscriptVersion("draft")}>Live draft</button>
+              )}
+            </div>
+          )}
+        </div>
+      )}
 
       {hasSavedLiveDraft && currentDraftLoad?.loading && (
         <div className="reader-draft-loading" role="status">Loading saved live draft…</div>
@@ -757,7 +766,7 @@ export function Reader({ jobId, jobs, briefTemplate, onBriefTemplate, openBrief,
         <div className="note err" role="alert">
           Saved live draft could not be loaded: {currentDraftLoad.error}{" "}
           <button className="btn ghost sm" type="button"
-                  onClick={() => setDraftTranscriptRetry((n) => n + 1)}>Retry</button>
+                  onClick={() => setDraftTranscriptRetry((n) => n + 1)}>Try again</button>
         </div>
       )}
 

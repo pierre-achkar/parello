@@ -112,3 +112,11 @@ it("stresses today only in a brief written today and until the task is done", ()
   view.rerender(<BriefPanel brief={{ ...today, done: ["actions:0"] }} speakerSlots={slots} duration={90} />);
   expect(due()).toBe("bf-due");
 });
+
+it("ticks only the decisions; every other line gets a plain dot", () => {
+  show({ ...protocol, decisions: [{ id: "D1", decision: "Ship it", status: "Final", rationale: "" }],
+    next_steps: ["Send the plan"] });
+  const mark = (name: RegExp) => section(name).querySelector(".bf-ico")!;
+  expect(mark(/Decisions/).querySelector("svg")).toBeTruthy();
+  expect(mark(/Next steps/).childElementCount).toBe(0);
+});

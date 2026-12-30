@@ -24,15 +24,15 @@ public enum BackendProcessError: Error, Equatable, LocalizedError, Sendable {
         case .invalidPythonExecutable, .incompatibleBackend:
             return "Parts of Parello are missing. Install Parello again."
         case .stateRootUnavailable:
-            return "Parello could not open its folder in your Library. Check that your disk is not full, then choose Retry."
+            return "Parello could not open its folder in your Library. Check that your disk is not full, then try again."
         case .launchFailed, .backendExitedBeforeReady, .invalidHandshake, .healthCheckFailed:
-            return "Choose Retry. If that does not help, restart your Mac."
+            return "Try again. If that does not help, restart your Mac."
         case .handshakeTimedOut:
-            return "Parello took too long to start. Choose Retry."
+            return "Parello took too long to start. Try again."
         case .foreignOrigin:
             return "The native request must target this Parello backend."
         case .diskFull:
-            return "The disk of this Mac is full. Free some space, then choose Retry."
+            return "The disk of this Mac is full. Free some space, then try again."
         }
     }
 }

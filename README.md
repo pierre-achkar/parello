@@ -51,8 +51,8 @@ rewrite selected text for you to review.
 
 ### 📝 Create meeting briefs
 
-Generate an optional brief from a transcript with a local AI model that runs
-through Ollama on your Mac.
+Generate an optional brief from a transcript with a local AI model. It runs on
+your Mac. You download it in the app; nothing else needs to be installed.
 
 ## How it works
 
@@ -122,7 +122,7 @@ together with permissions, data locations and known limits.
 
 Speaker labels use the
 [`pyannote/speaker-diarization-community-1`](https://huggingface.co/pyannote/speaker-diarization-community-1)
-model. The app downloads a pinned copy in setup, with no account needed.
+model. The app downloads a pinned copy, with no account needed.
 `scripts/setup.sh` and `scripts/demo.py` download it from Hugging Face with
 your token instead.
 

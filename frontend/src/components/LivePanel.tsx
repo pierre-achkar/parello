@@ -190,7 +190,7 @@ export function LivePanel({ live, speakerish, onStop, onPause, onResume, variant
 
   const consent = reminder && (
     <div className="live-reminder" role="status">
-      <span>Tell participants you're recording.</span>
+      <span>Tell participants you’re recording.</span>
       <button type="button" className="list-btn is-plain" onClick={onDismissReminder}>Dismiss</button>
     </div>
   );

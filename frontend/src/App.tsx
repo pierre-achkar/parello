@@ -434,7 +434,7 @@ export default function App() {
                 dictationKey={nativeSnapshot?.shortcuts.key ?? null}
                 dictationKeyProblem={nativeSnapshot && !nativeSnapshot.shortcuts.running ? nativeSnapshot.shortcuts.error : null}
                 onFixDictationKey={() => void fixDictationKey()}
-                dictationKeyRecoveryLabel={permissions?.accessibility === "granted" && permissions.input_monitoring === "granted" ? "Retry shortcut" : undefined}
+                dictationKeyRecoveryLabel={permissions?.accessibility === "granted" && permissions.input_monitoring === "granted" ? "Try again" : undefined}
                 onChangeShortcut={() => setDictationSetup("shortcut")}
                 onOpenRewrites={() => setView("transforms")}
                 language={dictationPreferences?.language ?? null}

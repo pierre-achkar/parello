@@ -433,7 +433,7 @@ def test_new_session_cancels_background_cleanup_and_leaves_record_retryable(fake
     _, fields = updates[0]
     assert fields["cleanup_status"] == "skipped"
     assert fields["final_text"] == "hello world"
-    assert "retry" in fields["cleanup_warning"]
+    assert fields["cleanup_warning"] == "Cleanup was interrupted. Your original text is safe."
     fake_service.service.cancel("00000000-0000-4000-8000-000000000002")
 
 

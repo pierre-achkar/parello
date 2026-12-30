@@ -239,7 +239,7 @@ it("shows permission status only from the native snapshot, in plain words", asyn
   expect(row("Accessibility").textContent).toContain("Not allowed");
   expect(row("Input Monitoring").textContent).toContain("Restricted by macOS");
   expect(within(row("Input Monitoring")).getByRole("button", { name: "Allow Input Monitoring" })).toBeTruthy();
-  expect(row("Dictation key").textContent).toContain("Active");
+  expect(row("Shortcut").textContent).toContain("Active");
   expect(screen.getByText("Status comes directly from macOS.")).toBeTruthy();
 });
 
@@ -259,12 +259,32 @@ it("maps granted, not needed and unavailable permission states", async () => {
   expect(row("Input Monitoring").textContent).toContain("Not needed");
 });
 
+it.each([[false, "Try again", "retryShortcuts"], [true, "Check again", "snapshot"]] as const)(
+  "has one button for the shortcut (running: %s): %s", async (running, label, call) => {
+    const snapshot = {
+      ...emptyNativeSnapshot,
+      permissions: { ...emptyNativeSnapshot.permissions, input_monitoring: "granted" as const },
+      shortcuts: { ...emptyNativeSnapshot.shortcuts, running },
+    };
+    const asked = vi.spyOn(nativeBridge, call).mockResolvedValue(snapshot);
+    const user = userEvent.setup();
+    renderSheet({ nativeSnapshot: snapshot });
+    await user.click(screen.getByRole("button", { name: "Permissions" }));
+
+    const row = (name: string) => screen.getByText(name).closest(".list-row") as HTMLElement;
+    expect(within(row("Shortcut")).getAllByRole("button").map((button) => button.textContent)).toEqual([label]);
+    await user.click(within(row("Shortcut")).getByRole("button"));
+    expect(asked).toHaveBeenCalledOnce();
+    expect(row("Shortcut").textContent).toContain("checked just now");
+    expect(row("Input Monitoring").textContent?.match(/Allowed/g)).toHaveLength(1);
+  });
+
 it("keeps only appearance, Flow Bar, microphone, output folder and the name in General", () => {
   renderSheet({ nativeSnapshot: emptyNativeSnapshot, onSaveFlowBarEdge: vi.fn() });
   for (const name of ["Output folder", "Appearance", "Flow Bar position", "Microphone", "Your name"]) {
     expect(screen.getByText(name, { selector: ".list-title, label.list-title" })).toBeTruthy();
   }
-  for (const gone of ["Dictation language", "Dictation key", "Setup guide"]) expect(screen.queryByText(gone)).toBeNull();
+  for (const gone of ["Dictation language", "Shortcut", "Setup guide"]) expect(screen.queryByText(gone)).toBeNull();
 });
 
 it("asks before recording audio is deleted, and saves only after a yes", async () => {
@@ -296,7 +316,7 @@ it("asks again when audio will be deleted sooner", async () => {
   await user.selectOptions(select, "Delete when the final transcript is ready");
   const question = screen.getByRole("dialog", { name: "Delete recording audio sooner?" });
   expect(question.textContent).toContain("as soon as its transcript is final, instead of 30 days later.");
-  expect(question.textContent).toContain("Recordings that already have a final transcript lose their audio now, except where adding speaker labels failed or is still waiting. Speaker labels can't be added without the audio.");
+  expect(question.textContent).toContain("Recordings that already have a final transcript lose their audio now, except where adding speaker labels failed or is still waiting. Speaker labels can’t be added without the audio.");
   await user.click(within(question).getByRole("button", { name: "Cancel" }));
   expect(save).not.toHaveBeenCalled();
   expect(select.value).toBe("30d");
@@ -339,7 +359,7 @@ it("saves what happens when a recording goes quiet", async () => {
   const save = vi.spyOn(api, "updateSettings").mockResolvedValue({ ...settings, quiet_stop: "ask" });
   const user = userEvent.setup();
   renderSheet({});
-  expect(screen.getByText("After 2 minutes without speech on any audio source.")).toBeTruthy();
+  expect(screen.getByText("When nobody speaks for 2 minutes, neither you nor the others.")).toBeTruthy();
   const select = screen.getByRole("combobox", { name: "When a recording goes quiet" }) as HTMLSelectElement;
   expect(select.value).toBe("stop");
   await user.selectOptions(select, "Warn only");
@@ -375,10 +395,10 @@ it("says so when this build cannot update itself", async () => {
   Object.defineProperty(window, "webkit", { configurable: true, value: { messageHandlers: { parello: { postMessage } } } });
   renderSheet({ initialSection: "version", nativeSnapshot: { ...emptyNativeSnapshot, app_version: "0.1.0", app_build: "0.1.0" } });
   expect(screen.getByText("Version 0.1.0")).toBeTruthy();
-  expect(await screen.findByText("Update checks aren't set up for this build.")).toBeTruthy();
+  expect(await screen.findByText("Update checks aren’t set up for this build.")).toBeTruthy();
   expect(screen.queryByRole("switch", { name: "Check for updates once a day" })).toBeNull();
   await user.click(screen.getByRole("button", { name: "Check for updates" }));
-  expect(screen.getByText("Update checks aren't set up for this build.")).toBeTruthy();
+  expect(screen.getByText("Update checks aren’t set up for this build.")).toBeTruthy();
 });
 
 it("saves the privacy and cleanup switches through the existing preference call", async () => {

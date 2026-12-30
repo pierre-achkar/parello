@@ -22,7 +22,7 @@ log = logging.getLogger(__name__)
 SPEECH_NOT_LOADED = "The speech model could not be loaded. Try again. If it keeps happening, quit Parello and open it again."
 
 _STOP = object()
-_INTERRUPTED_WARNING = "Cleanup was interrupted; retry from history."
+_INTERRUPTED_WARNING = "Cleanup was interrupted. Your original text is safe."
 
 
 class _BackgroundCleanup:

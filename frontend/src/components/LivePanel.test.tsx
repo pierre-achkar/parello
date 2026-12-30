@@ -167,10 +167,10 @@ it("says on the card when the text is behind or the connection is lost", () => {
 it("shows a dismissible, non-blocking reminder only when asked", () => {
   const onDismiss = vi.fn();
   const { rerender } = render(<LivePanel live={liveState([])} speakerish={false} {...actions} variant="page" />);
-  expect(screen.queryByText("Tell participants you're recording.")).toBeNull();
+  expect(screen.queryByText("Tell participants you’re recording.")).toBeNull();
 
   rerender(<LivePanel live={liveState([])} speakerish={false} {...actions} variant="page" reminder onDismissReminder={onDismiss} />);
-  expect(screen.getByText("Tell participants you're recording.").closest("[role=status]")).not.toBeNull();
+  expect(screen.getByText("Tell participants you’re recording.").closest("[role=status]")).not.toBeNull();
   expect((screen.getByRole("button", { name: "Stop and transcribe" }) as HTMLButtonElement).disabled).toBe(false);
   fireEvent.click(screen.getByRole("button", { name: "Dismiss" }));
   expect(onDismiss).toHaveBeenCalled();
@@ -212,7 +212,7 @@ it.each(["page", "floating"] as const)("says that only the microphone is recorde
 });
 
 it.each(["page", "floating"] as const)("keeps saying that a source stopped (%s)", (variant) => {
-  const sourceStopped = { title: "Microphone stopped", text: "It was disconnected. The recording goes on without it." };
+  const sourceStopped = { title: "Microphone stopped", text: "Your voice is no longer recorded. To record it again, stop and start a new recording." };
   const { rerender } = render(<LivePanel live={liveState([])} variant={variant} {...actions} />);
   expect(screen.queryByText(sourceStopped.title)).toBeNull();
   rerender(<LivePanel live={{ ...liveState([]), sourceStopped }} variant={variant} {...actions} />);

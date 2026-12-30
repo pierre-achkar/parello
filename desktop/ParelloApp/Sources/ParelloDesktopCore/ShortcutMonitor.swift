@@ -12,9 +12,9 @@ public enum ShortcutMonitorError: Error, Equatable, LocalizedError {
     public var errorDescription: String? {
         switch self {
         case .alreadyStarted:
-            return "Parello’s dictation key is already active."
+            return "Parello’s shortcut is already active."
         case .inputMonitoringRequired:
-            return "Parello needs Input Monitoring (and possibly Accessibility) to hear your dictation key. You can still dictate with the Flow Bar microphone."
+            return "Parello can’t hear your shortcut. Allow Input Monitoring and Accessibility in System Settings; if both are allowed, quit Parello and open it again. You can still dictate with the Flow Bar microphone."
         case let .eventHandlerUnavailable(status):
             return "Parello could not connect to the macOS shortcut service (\(status))."
         case let .escapeUnavailable(status):

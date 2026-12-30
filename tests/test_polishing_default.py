@@ -20,12 +20,12 @@ def test_recommendation_is_tiered_by_memory(memory, model, low):
 
 
 @pytest.mark.parametrize("memory, reason", [
-    (8, "The lightest model we tested. It may run slowly on this Mac's 8 GB of memory; "
+    (8, "The lightest model we tested. It may run slowly on this Mac’s 8 GB of memory; "
         "close other apps while using it."),
-    (16, "Recommended for this Mac's 16 GB of memory. Gemma 4 E4B gives better results, but may run slowly here."),
-    (18, "Recommended for this Mac's 18 GB of memory. Gemma 4 E4B gives better results, but may run slowly here."),
-    (24, "Recommended for this Mac's 24 GB of memory: the best cleanup and briefs in our tests."),
-    (64, "Recommended for this Mac's 64 GB of memory: the best cleanup and briefs in our tests."),
+    (16, "Recommended for this Mac’s 16 GB of memory. Gemma 4 E4B gives better results, but may run slowly here."),
+    (18, "Recommended for this Mac’s 18 GB of memory. Gemma 4 E4B gives better results, but may run slowly here."),
+    (24, "Recommended for this Mac’s 24 GB of memory: the best cleanup and briefs in our tests."),
+    (64, "Recommended for this Mac’s 64 GB of memory: the best cleanup and briefs in our tests."),
     (None, "Recommended: runs well on Macs with 16 GB of memory or more."),
 ])
 def test_recommendation_reason_names_this_macs_memory(memory, reason):
@@ -82,6 +82,6 @@ def test_models_row_offers_gemma_and_keeps_a_pinned_qwen_selected(tmp_path, monk
     assert [o["fit"] for o in local["options"]] == ["fits", "fits", "fits"]
     assert local["recommended"]["low_memory"] is False
     assert local["recommended"]["reason"] == (
-        "Recommended for this Mac's 24 GB of memory: the best cleanup and briefs in our tests.")
+        "Recommended for this Mac’s 24 GB of memory: the best cleanup and briefs in our tests.")
     speech = next(r for r in client.get("/api/models").json()["roles"] if r["role"] == "dictation")
     assert [o["fit"] for o in speech["options"]] == [None]

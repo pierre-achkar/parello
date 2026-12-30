@@ -282,7 +282,7 @@ it("shows running, failed and finished recordings in the same list", async () =>
   expect(screen.getByRole("progressbar").getAttribute("aria-valuenow")).toBe("40");
   expect(screen.getByText("The Mac went to sleep.")).toBeTruthy();
   expect(screen.getByText("Failed")).toBeTruthy();
-  expect(screen.getByRole("button", { name: "Retry" })).toBeTruthy();
+  expect(screen.getByRole("button", { name: "Try again" })).toBeTruthy();
   vi.mocked(api.cancelJob).mockResolvedValue({ ok: true } as never);
   await user.click(screen.getByRole("button", { name: "Cancel" }));
   await waitFor(() => expect(onRefresh).toHaveBeenCalled());

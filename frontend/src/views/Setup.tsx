@@ -108,7 +108,7 @@ export function SpeechSetupScreen({ speech, localAi, saving, onSkip, onFinish }:
               )}
             </StatusRow>
             {localAi.model && (
-              <StatusRow title={localAi.title} help="Optional. Writes briefs, polishes transcripts and cleans up dictation." sub={localAi.status}>
+              <StatusRow title={localAi.title} help="Optional. Writes meeting summaries (briefs), polishes transcripts and cleans up dictation." sub={localAi.status}>
                 {localAi.installed && <Allowed label="Ready" />}
                 {localAi.canPick && (
                   <Button variant="secondary" aria-label="Download Local AI" disabled={saving} onClick={(event) => {
@@ -158,7 +158,7 @@ export function DictationSetup({
   const practiceField = useRef<HTMLTextAreaElement>(null);
   const practice = usePractice({ enabled: shortcut, onArm: onArmPractice, onDisarm: onDisarmPractice, onScope: onPracticeScope });
   const practiceStatus = {
-    idle: "", failed: "", arming: "Getting practice ready…", armed: `Hold ${label} to practise.`, preparing: "Getting ready…",
+    idle: "", failed: "", arming: "Getting practice ready…", armed: `Hold ${label} to practice.`, preparing: "Getting ready…",
     listening: "Listening…", transcribing: "Transcribing…", done: "Practice complete.",
   }[practice.status];
 
@@ -178,7 +178,7 @@ export function DictationSetup({
         {status === "granted" ? <Allowed label="Allowed" />
           : status === "restricted" ? null
           : status === "unavailable"
-            ? <button type="button" className="list-btn" onClick={() => void run(onRefreshSnapshot, "Permission status could not be refreshed.")}>Refresh status</button>
+            ? <button type="button" className="list-btn" onClick={() => void run(onRefreshSnapshot, "Permission status could not be refreshed.")}>Check again</button>
             : request
               ? <button type="button" className="list-btn" aria-label={`Allow ${title}`} onClick={() => void run(request, `${title} access could not be requested.`)}>Allow</button>
               : <button type="button" className="list-btn" aria-label={`Open System Settings for ${title}`}
@@ -188,9 +188,9 @@ export function DictationSetup({
   }
 
   const practiceBlock = !speechReady
-    ? "Download the speech model before practising."
-    : micStatus !== "granted" ? "Allow microphone access to practise."
-      : !snapshot?.shortcuts.running ? "Set up your shortcut to practise." : "";
+    ? "Download the speech model before practicing."
+    : micStatus !== "granted" ? "Allow microphone access to practice."
+      : !snapshot?.shortcuts.running ? "Set up your shortcut to practice." : "";
   const canPractise = practice.ready && !practiceBlock;
   // A new shortcut applies at once: go straight to trying it. Blur first, so practice starts afresh.
   useEffect(() => {

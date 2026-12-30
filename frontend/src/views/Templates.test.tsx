@@ -256,24 +256,24 @@ it("shows why the list failed, offers a retry, and still creates templates", asy
   await press(user, "New template");
   await user.type(field("Template name"), "Mine");
   list.mockResolvedValue({ templates: [standUp] });
-  await press(user, "Retry");
+  await press(user, "Try again");
   expect(await screen.findByRole("button", { name: /^Stand-up/ })).toBeTruthy();
   expect(document.activeElement).toBe(button(/^Mine/));
   expect(field("Template name").value).toBe("Mine");
   expect(screen.queryByRole("alert")).toBeNull();
 });
 
-it("takes the keyboard to Retry again after a failed retry, and to the selected row after a good one", async () => {
+it("takes the keyboard to Try again after a failed retry, and to the selected row after a good one", async () => {
   const list = vi.spyOn(api, "listBriefTemplates").mockRejectedValue(new Error("Templates are unavailable."));
   const user = userEvent.setup();
   render(<Templates />);
   await screen.findByRole("alert");
   expect(document.activeElement).toBe(document.body);
-  await press(user, "Retry");
+  await press(user, "Try again");
   await screen.findByRole("alert");
-  expect(document.activeElement).toBe(button("Retry"));
+  expect(document.activeElement).toBe(button("Try again"));
   list.mockResolvedValue({ templates: [standUp] });
-  await press(user, "Retry");
+  await press(user, "Try again");
   await screen.findByRole("heading", { name: "Stand-up" });
   expect(document.activeElement).toBe(button(/^Stand-up/));
 });

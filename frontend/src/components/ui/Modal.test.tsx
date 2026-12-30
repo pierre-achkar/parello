@@ -1,11 +1,11 @@
 import { useState } from "react";
 import { cleanup, render, screen } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
-import { afterEach, expect, it } from "vitest";
+import { afterEach, expect, it, vi } from "vitest";
 
 import { Modal } from "./Modal";
 
-afterEach(cleanup);
+afterEach(() => { cleanup(); vi.restoreAllMocks(); });
 
 function ModalHarness() {
   const [open, setOpen] = useState(false);
@@ -52,6 +52,22 @@ it("focuses the dialog and returns focus to its opener after Escape", async () =
 
   expect(screen.queryByRole("dialog")).toBeNull();
   expect(document.activeElement).toBe(opener);
+});
+
+it("holds the page behind still until the last dialog is closed", async () => {
+  const page = document.documentElement;
+  // The page has a scroll bar that is 10 px wide.
+  vi.spyOn(page, "clientWidth", "get").mockReturnValue(window.innerWidth - 10);
+  const user = userEvent.setup();
+  render(<NestedModalHarness initiallyOpen />);
+
+  expect([page.style.overflow, document.body.style.paddingRight]).toEqual(["hidden", "10px"]);
+  await user.keyboard("{Escape}");
+  expect(screen.getAllByRole("dialog")).toHaveLength(1);
+  expect([page.style.overflow, document.body.style.paddingRight]).toEqual(["hidden", "10px"]);
+  await user.keyboard("{Escape}");
+  expect(screen.queryByRole("dialog")).toBeNull();
+  expect([page.style.overflow, document.body.style.paddingRight]).toEqual(["", ""]);
 });
 
 it("traps Tab and Shift+Tab within the dialog", async () => {

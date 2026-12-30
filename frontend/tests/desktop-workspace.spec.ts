@@ -137,7 +137,7 @@ async function installFixtures(page: Page, setupVersion = 1, options: {
   };
   if (options.localAi) {
     modelsOverview.roles.push({
-      role: "local_ai", title: "Local AI", recommended: { model: "gemma4:e4b", reason: "Recommended for this Mac's 24 GB of memory: the best cleanup and briefs in our tests." },
+      role: "local_ai", title: "Local AI", recommended: { model: "gemma4:e4b", reason: "Recommended for this Mac’s 24 GB of memory: the best cleanup and briefs in our tests." },
       selected: null, effective: { model: "gemma4:e4b", family: "gemma" }, ready: false, model_status: "missing",
       options: [{ id: "gemma4:e4b", family: "gemma", label: "Gemma 4 E4B (Ollama)", ready: false, fit: "fits" }],
     });
@@ -338,8 +338,8 @@ test("permission denial keeps navigation and file transcription available", asyn
   await page.setViewportSize({ width: 720, height: 540 });
   await page.emulateMedia({ colorScheme: "dark", reducedMotion: "reduce" });
   await page.goto("/");
-  await expect(page.getByRole("heading", { name: "Hi, I'm Parello." })).toBeFocused();
-  await expect(page.getByRole("button", { name: "Let's get started" })).toBeInViewport();
+  await expect(page.getByRole("heading", { name: "Hi, I’m Parello." })).toBeFocused();
+  await expect(page.getByRole("button", { name: "Let’s get started" })).toBeInViewport();
   await page.screenshot({ path: testInfo.outputPath("setup-narrow-dark.png") });
   await page.emulateMedia({ colorScheme: "light" });
   await expect(page.locator("html")).toHaveAttribute("data-color-scheme", "light");
@@ -566,9 +566,9 @@ test("first-run speech download stays visible through setup and finishes on Home
 
   await page.goto("/?view=dictation");
   await expect(page).toHaveTitle("Parello");
-  await expect(page.getByRole("heading", { name: "Hi, I'm Parello." })).toBeVisible();
+  await expect(page.getByRole("heading", { name: "Hi, I’m Parello." })).toBeVisible();
   expect(downloads).toBe(0);
-  await page.getByRole("button", { name: "Let's get started" }).click();
+  await page.getByRole("button", { name: "Let’s get started" }).click();
   // Nothing downloads until the user asks for it.
   const download = page.getByRole("button", { name: "Download speech model · 2.5 GB" });
   await expect(download).toBeVisible();
@@ -583,8 +583,8 @@ test("first-run speech download stays visible through setup and finishes on Home
   await page.getByRole("button", { name: "Continue" }).click();
   await expect(page.getByText(/still downloading/)).toBeVisible();
   await page.reload();
-  await expect(page.getByRole("heading", { name: "Now say something" })).toBeVisible();
-  await page.getByRole("button", { name: "Skip", exact: true }).click();
+  await expect(page.getByRole("heading", { name: "You can try this later" })).toBeVisible();
+  await page.getByRole("button", { name: "Continue" }).click();
   await page.getByRole("button", { name: "Skip", exact: true }).click();
   await page.getByRole("button", { name: "Open Parello" }).click();
   await expect(page.getByRole("heading", { name: /^Good / })).toBeVisible();
@@ -618,7 +618,7 @@ test("a model download started in Settings shows in the sidebar on every page", 
   await sidebar.getByRole("button", { name: "Settings", exact: true }).click();
   const dialog = page.getByRole("dialog");
   await dialog.getByRole("button", { name: "Models", exact: true }).click();
-  await expect(dialog.getByText("Recommended for this Mac's 24 GB of memory: the best cleanup and briefs in our tests.")).toBeVisible();
+  await expect(dialog.getByText("Recommended for this Mac’s 24 GB of memory: the best cleanup and briefs in our tests.")).toBeVisible();
   await dialog.getByRole("button", { name: "Download", exact: true }).click();
   await dialog.getByRole("button", { name: "Done", exact: true }).click();
   await expect(sidebar.getByText("Downloading Local AI…")).toBeVisible();
@@ -658,7 +658,7 @@ test("first-run setup downloads an extra model only with its own button", async 
   });
 
   await page.goto("/?view=dictation");
-  await page.getByRole("button", { name: "Let's get started" }).click();
+  await page.getByRole("button", { name: "Let’s get started" }).click();
   await page.getByRole("button", { name: "Download speech model · 2.5 GB" }).click();
   await expect(page.getByRole("button", { name: "Download speaker labels" })).toBeVisible();
   const download = page.getByRole("button", { name: "Download Local AI" });
@@ -710,7 +710,7 @@ async function openTallSecondStep(page: Page, speechReady: boolean) {
     ? { model: "gemma4:e4b", installed: false, size_bytes: 9_500_000_000, ollama: "running", can_download: true, message: "" }
     : { state: "idle", model: null, completed: 0, total: 0, message: "" } }));
   await page.goto("/");
-  await page.getByRole("button", { name: "Let's get started" }).click();
+  await page.getByRole("button", { name: "Let’s get started" }).click();
   await expect(page.getByRole("heading", { name: "Teach me to listen" })).toBeFocused();
   await expect(page.getByText("Recommended for this Mac.")).toBeVisible();
 }
@@ -750,7 +750,7 @@ test("an error in the onboarding is not covered by the actions that stay in view
     ? route.fallback() : route.fulfill({ status: 500, json: { detail: "The disk is full." } }));
   await page.setViewportSize({ width: 760, height: 440 });   // the page in the smallest window
   await page.goto("/");
-  await page.getByRole("button", { name: "Let's get started" }).click();
+  await page.getByRole("button", { name: "Let’s get started" }).click();
   await page.getByRole("button", { name: "Continue" }).click();
   await page.getByRole("button", { name: "Continue" }).click();
   await page.getByRole("button", { name: "Skip", exact: true }).click();
@@ -770,7 +770,7 @@ test("an onboarding step that is only a little taller than the window loses noth
   await installFixtures(page, 0, { speechReady: () => true });
   await page.setViewportSize({ width: 960, height: 592 });   // the page in the window a new installation opens with
   await page.goto("/");
-  await page.getByRole("button", { name: "Let's get started" }).click();
+  await page.getByRole("button", { name: "Let’s get started" }).click();
   await page.getByRole("button", { name: "Continue" }).click();
   await page.getByRole("button", { name: "Continue" }).click();
   await expect(page.getByRole("heading", { name: "Now say something" })).toBeVisible();
@@ -791,7 +791,7 @@ test("setup that cannot be saved does not lock the user out", async ({ page }) =
   await page.route("**/api/dictation-preferences", (route) => route.request().method() === "POST"
     ? route.fulfill({ status: 400, json: { detail: "Dictation preferences were saved by a newer Parello version." } }) : route.fallback());
   await page.goto("/");
-  await page.getByRole("button", { name: "Let's get started" }).click();
+  await page.getByRole("button", { name: "Let’s get started" }).click();
   await page.getByRole("button", { name: "Continue" }).click();
   await page.getByRole("button", { name: "Continue" }).click();
   await page.getByRole("button", { name: "Skip", exact: true }).click();
@@ -815,7 +815,7 @@ test("setup that cannot be saved does not lock the user out", async ({ page }) =
   await expect(page.getByRole("dialog", { name: "Settings" })).toBeVisible();
   await expect(page.locator(".on")).toHaveCount(0);
   await page.goto("/");
-  await expect(page.getByRole("heading", { name: "Hi, I'm Parello." })).toBeVisible();
+  await expect(page.getByRole("heading", { name: "Hi, I’m Parello." })).toBeVisible();
 });
 
 test("the onboarding never replaces an app that is already in use", async ({ page }) => {
@@ -834,7 +834,7 @@ test("the onboarding never replaces an app that is already in use", async ({ pag
   await page.waitForTimeout(300);
   await expect(page.locator(".on")).toHaveCount(0);
   await page.goto("/");
-  await expect(page.getByRole("heading", { name: "Hi, I'm Parello." })).toBeVisible();
+  await expect(page.getByRole("heading", { name: "Hi, I’m Parello." })).toBeVisible();
 });
 
 test("Finish speech setup fits a narrow window and downloads each model with its own button", async ({ page }, testInfo) => {
@@ -893,7 +893,7 @@ test("shortcut practice only shows results for the focused field and can be skip
   await page.emulateMedia({ reducedMotion: "reduce" });
   await page.goto("/");
   const actions = () => page.evaluate(() => Reflect.get(window, "practiceTestActions") as { type: string; armId: string }[]);
-  await page.getByRole("button", { name: "Let's get started" }).click();
+  await page.getByRole("button", { name: "Let’s get started" }).click();
   await page.getByRole("button", { name: "Continue" }).click();
   await page.getByRole("button", { name: "Continue" }).click();
   await expect(page.getByRole("textbox", { name: "Practice dictation" })).toBeFocused();
@@ -920,7 +920,7 @@ test("shortcut practice only shows results for the focused field and can be skip
   const field = page.getByRole("textbox", { name: "Practice dictation" });
   expect(await actions()).toEqual([]);
   await field.focus();
-  await expect(page.getByText("Hold Right Option to practise.")).toBeVisible();
+  await expect(page.getByText("Hold Right Option to practice.")).toBeVisible();
   const [{ armId }] = await actions();
   await page.evaluate((id) => {
     window.dispatchEvent(new CustomEvent("parello:practice-ready", { detail: { armId: id } }));
@@ -1310,7 +1310,7 @@ test("failed meeting refinement keeps the draft readable and retries into a new 
   await page.locator(".trow").filter({ hasText: "team-sync.wav" }).click();
   await expect(page.getByText("The draft is still here.")).toBeVisible();
   await expect(page.getByText("The final model stopped. Your live draft is still here.")).toBeVisible();
-  await page.getByRole("button", { name: "Retry", exact: true }).click();
+  await page.getByRole("button", { name: "Try again", exact: true }).click();
   await expect(page).toHaveURL(/view=reader&job=retry-meeting/);
   await expect(page.getByText(/Waiting.*0% complete\./)).toBeVisible();
 });

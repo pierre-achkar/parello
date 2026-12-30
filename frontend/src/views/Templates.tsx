@@ -260,7 +260,7 @@ export function Templates({ leaveGuard, fromMeeting = false, onBack, onUse }: Pr
       <div className="list-head">
         <div>
           <h1>Templates</h1>
-          <p className="list-lede">Choose what goes into your meeting briefs.</p>
+          <p className="list-lede">Choose what goes into your meeting briefs. You pick the template on the brief itself.</p>
         </div>
         <button className="list-btn is-primary" type="button" disabled={loading || busy}
                 onClick={() => {
@@ -275,7 +275,7 @@ export function Templates({ leaveGuard, fromMeeting = false, onBack, onUse }: Pr
       {loadError && (
         <p className="list-caption is-error" role="alert">
           {loadError}{" "}
-          <button id="template-retry" className="list-btn is-plain" type="button" onClick={() => load(true)}>Retry</button>
+          <button id="template-retry" className="list-btn is-plain" type="button" onClick={() => load(true)}>Try again</button>
         </p>
       )}
       {error && <p className="list-caption is-error" role="alert">{error}</p>}

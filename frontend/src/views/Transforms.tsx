@@ -243,7 +243,7 @@ export function Transforms({
               ? <p className="is-warn">Rewrites need the local AI model. Until it is downloaded, dictation is inserted exactly as recognized.</p>
               : <p>{preferences.cleanup_enabled
                 ? "Each dictation is cleaned with the rewrite marked “In use”."
-                : "Rewrites run only when you ask for one."}</p>}
+                : "To use a rewrite, select text in any app, right-click the Flow Bar and choose “Rewrite selection”."}</p>}
           </div>
           <Switch id="auto-apply-transform" label="Apply the rewrite in use to every dictation"
                   checked={preferences.cleanup_enabled} disabled={savingAuto}
@@ -306,7 +306,7 @@ export function Transforms({
                     )}
                     <p className="rw-detail__meta">
                       <span className="rw-dot" />
-                      {builtin ? "Built in" : "Custom"}{viewed && activeId === viewed.id && " · In use"}
+                      {builtin ? "Built in" : "Custom"}{viewed && activeId === viewed.id && (preferences?.cleanup_enabled === false ? " · Selected" : " · In use")}
                     </p>
                   </div>
                   <div className="rw-detail__acts">

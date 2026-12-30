@@ -18,7 +18,7 @@ from functools import wraps
 from typing import Any, Optional
 
 from .protocol import MAX_SESSION_SAMPLES, SAMPLE_RATE
-from ..core import asr, catalog, models
+from ..core import asr, audio, catalog, models
 from ..core.diarization import release_speech_cache
 
 log = logging.getLogger(__name__)
@@ -161,7 +161,6 @@ class _Session:
     started: float
     chunks: list[Any] = field(default_factory=list)
     sample_count: int = 0
-    saw_audio: bool = False
 
 
 def _on_model_thread(method):
@@ -332,7 +331,6 @@ class ResidentSTT:
             self._cancel_idle_timer()
             if float(np.max(np.abs(samples), initial=0.0)) <= SILENCE_PEAK:
                 return None
-            session.saw_audio = True
             session.chunks.append(samples)
             return None
 
@@ -343,15 +341,14 @@ class ResidentSTT:
         with self._lock:
             session = self._require_session(session_id)
             try:
-                if not session.saw_audio:
-                    raw_text, language = "", session.language
-                else:
-                    samples = np.concatenate(session.chunks) if session.chunks else np.empty(0, dtype=np.float32)
-                    raw = {"raw_text": _transcribe_parakeet(self._model, samples)}
-                    raw_text, language = raw.get("raw_text", ""), raw.get("language") or session.language
+                raw_text = ""
+                if session.chunks:
+                    samples = np.concatenate(session.chunks)
+                    if audio.audible_pieces(samples, [(0, len(samples))]):
+                        raw_text = _transcribe_parakeet(self._model, samples)
                 return {
                     "raw_text": (raw_text or "").strip(),
-                    "language": language,
+                    "language": session.language,
                     "backend": session.backend,
                     "model": session.model_id,
                     "duration_s": round(session.sample_count / SAMPLE_RATE, 3),
@@ -395,7 +392,6 @@ class ResidentSTT:
     def _abort_session(self, session: _Session) -> None:
         session.chunks.clear()
         session.sample_count = 0
-        session.saw_audio = False
         if self._session is session:
             self._session = None
 

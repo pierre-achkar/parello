@@ -23,36 +23,11 @@ const INITIAL_WINDOW_SIZE = 100;
 const MAX_WINDOW_SIZE = 200;
 const WINDOW_PAGE_SIZE = 100;
 
-/** Group stable worker segments into sentence bubbles for the live reader. */
+/** One line per segment: the worker sends whole sentences.
+ *  Silence decodes to stray punctuation (",.."); it is noise, not something anyone said. */
 export function toBubbles(segments: LiveSegment[]): Bubble[] {
-  const bubbles: Bubble[] = [];
-  let currentText = "";
-  let currentId = "";
-  let provisional = false;
-  const flush = () => {
-    const text = currentText.trim();
-    // Silence decodes to stray punctuation ("al??", ",.."); it is noise, not
-    // something anyone said.
-    if (text && /[\p{L}\p{N}]/u.test(text)) {
-      bubbles.push({ id: currentId, text, provisional });
-    }
-    currentText = "";
-    currentId = "";
-    provisional = false;
-  };
-
-  for (const segment of segments) {
-    const pieces = segment.text.match(/[^.!?]+[.!?]*\s*/g) || [segment.text];
-    for (const piece of pieces) {
-      if (!piece.trim() && !currentText.trim()) continue;
-      if (!currentText.trim() && piece.trim()) currentId = segment.id;
-      currentText += piece;
-      if (piece.trim()) provisional ||= segment.state === "provisional";
-      if (/[.!?]\s*$/.test(piece)) flush();
-    }
-  }
-  flush();
-  return bubbles;
+  return segments.filter(({ text }) => /[\p{L}\p{N}]/u.test(text))
+    .map(({ id, text, state }) => ({ id, text: text.trim(), provisional: state === "provisional" }));
 }
 
 /** No-speech warning at the bottom of the window. The ticking number is not announced again. */

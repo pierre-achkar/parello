@@ -849,7 +849,6 @@ async def live_socket(ws: WebSocket) -> None:
                 "schema": "live/v1",
                 "backend": final.get("backend"),
                 "model": final.get("model"),
-                "context_size": list(opts.context_size),
                 "chunk_seconds": opts.chunk_seconds,
                 "created_at": datetime.now().isoformat(timespec="seconds"),
                 "duration": round(duration, 3),

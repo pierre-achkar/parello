@@ -136,8 +136,7 @@ def _do_work(spec: dict, q) -> dict:
                    "asr_model": asr_opts.model if asr_opts else None, "diarization_model": dia_model}
     q.put(("models", models_used))
 
-    # A live session already produced a draft with a different streaming model.
-    # Keep an independent copy beside this final result without consuming it.
+    # A live session already produced a draft. Keep an independent copy beside this final result without consuming it.
     live_transcript_out = None
     live_transcript_src = spec.get("live_transcript")
     if live_transcript_src and Path(live_transcript_src).is_file():
@@ -312,7 +311,6 @@ def _write_meta(spec: dict, out_dir: Path, source: Path, mode: str,
         "asr": ({"backend": models_used["asr_backend"], "model": models_used["asr_model"]}
                 if models_used["asr_backend"] else None),
         "live": ({"backend": spec.get("live_backend"), "model": spec.get("live_model"),
-                  "context_size": spec.get("live_context_size"),
                   "chunk_seconds": spec.get("live_chunk_seconds")}
                  if origin == "live" else None),
         "diarization": ({"model": models_used["diarization_model"], "device": dia_device,

@@ -72,41 +72,73 @@ class Token:
         self.text, self.start, self.end = text, start, end
 
 
-class TestExtractText:
-    """The two token lists live on the transcriber (StreamingParakeet); the
-    AlignedResult it returns carries only the combined `.text`. Reading them
-    off the result yields no draft at all, silently."""
+RATE = 16_000
 
-    def test_takes_the_split_from_the_transcriber_not_the_result(self):
-        class Transcriber:
-            finalized_tokens = [Token("hello "), Token("world")]
-            draft_tokens = [Token("...")]
 
-        class Result:
-            text = "hello world..."
+def sound(*parts):
+    """(seconds, level) pairs as one sound. Every level stands for a word of its own, 0 is a pause."""
+    import numpy as np
 
-        finalized, draft = live._extract_text(Transcriber(), Result())
-        assert finalized == "hello world"
-        assert draft == "..."
+    return np.concatenate([np.full(round(seconds * RATE), level, dtype="float32") for seconds, level in parts])
 
-    def test_falls_back_to_the_result_text_when_the_lists_are_absent(self):
-        class Transcriber:
-            pass
 
-        class Result:
-            text = "  a plain sentence  "
+def words_in(samples):
+    """What a perfect speech model hears in `sound`: every word a sentence, timed from the start of the piece."""
+    import numpy as np
 
-        finalized, draft = live._extract_text(Transcriber(), Result())
-        assert finalized == "a plain sentence"
-        assert draft == ""
+    edges = [0, *(np.flatnonzero(np.diff(samples)) + 1), len(samples)]
+    return [Token(f" word{samples[start] * 1000:.0f}.", start / RATE, end / RATE)
+            for start, end in zip(edges, edges[1:]) if samples[start]]
 
-    def test_missing_draft_tokens_degrades_to_no_draft(self):
-        class Transcriber:
-            finalized_tokens = [Token("only this")]
 
-        finalized, draft = live._extract_text(Transcriber(), object())
-        assert finalized == "only this"
-        assert draft == ""
+class TestLiveText:
+    """Live text reads whole pieces that are cut at the pauses, as the finished transcript does."""
+
+    def test_every_word_comes_once_at_its_time_and_settled_words_stay(self):
+        levels = [0.1 + n / 100 for n in range(40)]
+        talk = sound(*(part for level in levels for part in ((1.3, level), (0.5, 0))))
+        text, settled = live.LiveText(words_in), []
+        for start in range(0, len(talk), RATE):
+            text.add_audio(talk[start:start + RATE])
+            assert text.finalized_tokens[:len(settled)] == settled
+            settled = list(text.finalized_tokens)
+
+        heard = text.finalized_tokens + text.draft_tokens
+        assert [token.text for token in heard] == [f" word{level * 1000:.0f}." for level in levels]
+        assert [token.start for token in heard] == pytest.approx([n * 1.8 for n in range(40)], abs=0.001)
+        assert [token.end for token in heard] == pytest.approx([n * 1.8 + 1.3 for n in range(40)], abs=0.001)
+        assert len(settled) > 35
+
+    def test_someone_who_never_pauses_is_read_in_pieces_too(self):
+        lengths = []
+
+        def read(samples):
+            lengths.append(len(samples) / RATE)
+            return words_in(samples)
+
+        text = live.LiveText(read)
+        for _ in range(90):
+            text.add_audio(sound((1, 0.2)))
+
+        assert max(lengths) <= 21
+
+    def test_a_silent_room_is_not_read(self):
+        """The model invents whole sentences from room noise."""
+        text = live.LiveText(lambda _samples: [Token(" invented", 0.0, 1.0)])
+        for _ in range(30):
+            text.add_audio(sound((1, 0.001)))
+        assert text.finalized_tokens + text.draft_tokens == []
+
+        text.add_audio(sound((1, 0.1)))
+        assert [token.text for token in text.draft_tokens] == [" invented"]
+
+    def test_a_beginning_too_short_for_the_model_waits_for_more(self):
+        text = live.LiveText(words_in)
+        text.add_audio(sound((0.1, 0.1)))
+        assert text.draft_tokens == []
+
+        text.add_audio(sound((0.4, 0.1)))
+        assert [(token.text, token.start, token.end) for token in text.draft_tokens] == [(" word100.", 0.0, 0.5)]
 
 
 class TestLiveSegments:
@@ -147,48 +179,20 @@ class TestLiveSegments:
         assert [segment["start"] for segment in segments] == [0, 7, 10]
         assert still_open[-1] == {"id": "live-2", "start": 10, "end": 13, "text": " In 7", "state": "provisional"}
 
+    def test_a_period_inside_a_number_does_not_end_the_line(self):
+        tokens = [Token(text, n, n + 1) for n, text in enumerate([" It", " is", " ", "3", ".", "5", " million", ".", " Good", "."])]
 
-class TestOpenStream:
-    def test_each_call_creates_a_fresh_model_stream_context(self):
-        calls = []
+        segments = live._live_segments_from_tokens(tokens, [])
 
-        class Model:
-            def transcribe_stream(self, context_size):
-                context = object()
-                calls.append((context_size, context))
-                return context
-
-        model = Model()
-        first = live.open_stream(model)
-        second = live.open_stream(model, context_size=(128, 128))
-
-        assert first is not second
-        assert calls[0][0] == live.DEFAULT_CONTEXT_SIZE
-        assert calls[1][0] == (128, 128)
-
-
-class TestSegmentsFromTokens:
-    def test_builds_one_segment_with_word_timing(self):
-        tokens = [Token("hi", 0.0, 0.4), Token("there", 0.4, 0.9)]
-        segments = live._segments_from_tokens(tokens, "hi there", duration=1.0)
-        assert len(segments) == 1
-        seg = segments[0]
-        assert seg["start"] == 0.0 and seg["end"] == 0.9
-        assert seg["text"] == "hi there"
-        assert [w["word"] for w in seg["words"]] == ["hi", "there"]
-
-    def test_falls_back_to_a_single_untimed_segment_without_tokens(self):
-        segments = live._segments_from_tokens(None, "just text", duration=2.5)
-        assert segments == [{"id": 0, "start": 0.0, "end": 2.5, "text": "just text", "words": []}]
-
-    def test_empty_text_yields_no_segments(self):
-        assert live._segments_from_tokens(None, "   ", duration=1.0) == []
+        assert [segment["text"] for segment in segments] == [" It is 3.5 million.", " Good."]
 
 
 class TestChildContract:
     """`_child_main` talks to parakeet-mlx directly, so the shape of that call
-    is only ever exercised against the real library. These pin the two things
-    that were wrong the first time it ran for real."""
+    is only ever exercised against the real library."""
+
+    # One settled word, a pause, and one that is still open.
+    TALK = ((4, 0.1), (0.6, 0), (0.4, 0.2))
 
     def run_child(self, monkeypatch, chunks, *, benchmark_timing=False):
         """Drive _child_main in-process against a stand-in parakeet-mlx."""
@@ -197,19 +201,12 @@ class TestChildContract:
         import types
         from parello.core import models
 
-        seen = {"added": [], "converted": []}
-
-        mlx = types.ModuleType("mlx")
-        core = types.ModuleType("mlx.core")
+        mlx, core = types.ModuleType("mlx"), types.ModuleType("mlx.core")
 
         class MXArray:
             def __init__(self, data): self.data = data
 
-        def mx_array(data):
-            seen["converted"].append(data)
-            return MXArray(data)
-
-        core.array = mx_array
+        core.array = MXArray
         core.set_cache_limit = lambda _limit: None
         mlx.core = core
         monkeypatch.setitem(sys.modules, "mlx", mlx)
@@ -219,29 +216,21 @@ class TestChildContract:
             raising=False,
         )
 
-        class Result:
-            text = "settled provisional"
-
-        class Transcriber:
-            finalized_tokens = [Token("settled", 0.0, 1.0)]
-            draft_tokens = [Token(" provisional", 1.0, 2.0)]
-
-            def __enter__(self): return self
-            def __exit__(self, *a): return False
-
-            def add_audio(self, audio):
-                assert isinstance(audio, MXArray), f"add_audio got {type(audio).__name__}"
-                seen["added"].append(audio)
-
-            @property
-            def result(self): return Result()
-
         class Model:
-            def transcribe_stream(self, context_size=None): return Transcriber()
+            preprocessor_config = "the model's own"
 
-        pk = types.ModuleType("parakeet_mlx")
+            def generate(self, mel): return [types.SimpleNamespace(tokens=words_in(mel))]
+
+        def get_logmel(samples, config):
+            assert isinstance(samples, MXArray), f"the library got {type(samples).__name__}"
+            assert config == Model.preprocessor_config
+            return samples.data
+
+        pk, pk_audio = types.ModuleType("parakeet_mlx"), types.ModuleType("parakeet_mlx.audio")
         pk.from_pretrained = lambda name: Model()
+        pk_audio.get_logmel = get_logmel
         monkeypatch.setitem(sys.modules, "parakeet_mlx", pk)
+        monkeypatch.setitem(sys.modules, "parakeet_mlx.audio", pk_audio)
 
         audio_q, out_q = q_mod.Queue(), q_mod.Queue()
         for c in chunks:
@@ -249,44 +238,29 @@ class TestChildContract:
         audio_q.put(None)
         live._child_main({
             "model": "some/model",
-            "context_size": [256, 256],
             "benchmark_timing": benchmark_timing,
         }, audio_q, out_q)
 
         messages = []
         while not out_q.empty():
             messages.append(out_q.get())
-        return seen, messages
-
-    def test_audio_is_converted_before_it_reaches_add_audio(self, monkeypatch):
-        """add_audio concatenates onto its own mx buffer and cannot take the
-        numpy array that comes off the socket -- it fails inside mx.concat."""
-        import numpy as np
-
-        chunks = [np.zeros(4, dtype="float32"), np.ones(4, dtype="float32")]
-        seen, messages = self.run_child(monkeypatch, chunks)
-
-        assert len(seen["added"]) == 2
-        assert len(seen["converted"]) == 2, "each chunk must go through mx.array"
-        assert [kind for kind, _ in messages][:1] == ["ready"]
+        return messages
 
     def test_partials_carry_the_finalized_draft_split(self, monkeypatch):
-        import numpy as np
-
-        _, messages = self.run_child(monkeypatch, [np.zeros(4, dtype="float32")])
-        partials = [p for kind, p in messages if kind == "partial"]
-        assert partials, "a partial should follow every chunk"
-        assert partials[0]["finalized"] == "settled"
-        assert partials[0]["draft"] == "provisional"
-        assert partials[0]["chunk_sequence"] == 1
-        assert partials[0]["audio_processed_s"] == pytest.approx(4 / 16_000)
-        assert partials[0]["emitted_monotonic_s"] > 0
+        messages = self.run_child(monkeypatch, [sound(*self.TALK)])
+        assert [kind for kind, _ in messages] == ["ready", "partial", "final"]
+        partial = messages[1][1]
+        assert partial["finalized"] == "word100."
+        assert partial["draft"] == "word200."
+        assert partial["chunk_sequence"] == 1
+        assert partial["audio_processed_s"] == pytest.approx(5)
+        assert partial["emitted_monotonic_s"] > 0
 
     def test_benchmark_timing_reports_monotonic_chunk_positions(self, monkeypatch):
         import numpy as np
 
         monkeypatch.setattr(live, "_peak_rss_bytes", lambda: 9876, raising=False)
-        _, messages = self.run_child(
+        messages = self.run_child(
             monkeypatch,
             [np.zeros(4, dtype="float32"), np.zeros(8, dtype="float32")],
             benchmark_timing=True,
@@ -306,9 +280,9 @@ class TestChildContract:
     def test_partial_segments_are_sent_as_deltas(self, monkeypatch):
         import numpy as np
 
-        _, messages = self.run_child(
+        messages = self.run_child(
             monkeypatch,
-            [np.zeros(4, dtype="float32"), np.zeros(4, dtype="float32")],
+            [sound(*self.TALK), sound((1, 0))],
         )
         partials = [payload for kind, payload in messages if kind == "partial"]
 
@@ -320,7 +294,7 @@ class TestChildContract:
     def test_processed_audio_uses_capture_timeline_after_a_gap(self, monkeypatch):
         import numpy as np
 
-        _, messages = self.run_child(
+        messages = self.run_child(
             monkeypatch,
             [(np.zeros(4, dtype="float32"), 0.1), (np.zeros(4, dtype="float32"), 10.1)],
         )
@@ -328,16 +302,15 @@ class TestChildContract:
 
         assert [payload["audio_processed_s"] for payload in partials] == pytest.approx([0.1, 10.1])
 
-    def test_the_final_payload_includes_the_provisional_tail(self, monkeypatch):
+    def test_the_saved_text_keeps_its_lines_and_the_provisional_tail(self, monkeypatch):
         """Whatever is still draft when the audio stops is as final as it gets,
         so it belongs in the saved text rather than being dropped."""
-        import numpy as np
-
-        _, messages = self.run_child(monkeypatch, [np.zeros(4, dtype="float32")])
-        final = [p for kind, p in messages if kind == "final"]
-        assert final and final[0]["text"] == "settled provisional"
-        assert final[0]["segments"][0]["text"] == "settled provisional"
-        assert [w["word"] for w in final[0]["segments"][0]["words"]] == ["settled", "provisional"]
+        messages = self.run_child(monkeypatch, [sound(*self.TALK)])
+        final = messages[-1][1]
+        assert final["text"] == "word100. word200."
+        assert [(s["start"], s["end"], s["text"].strip(), s["state"]) for s in final["segments"]] == [
+            (0, 4, "word100.", "committed"), (4.6, 5, "word200.", "committed"),
+        ]
 
     def test_missing_model_fails_before_the_remote_parakeet_loader(self, monkeypatch):
         import queue
@@ -363,7 +336,7 @@ class TestChildContract:
         assert "prepare" in message.lower()
 
     @pytest.mark.parametrize(("breaks", "message"), [
-        ("load", "Live text could not start."), ("stream", "Live text stopped."),
+        ("load", "Live text could not start."), ("read", "Live text stopped."),
     ])
     def test_a_model_that_breaks_is_said_in_plain_words(self, monkeypatch, breaks, message):
         import queue
@@ -373,19 +346,21 @@ class TestChildContract:
         def load(_model):
             if breaks == "load":
                 raise RuntimeError("[metal::malloc] technical detail")
-            return object()
+            return types.SimpleNamespace(preprocessor_config=None)
 
-        def broken_stream(*_args, **_kwargs):
+        def broken_read(*_args):
             raise RuntimeError("[metal::malloc] technical detail")
 
         monkeypatch.setattr("parello.core.models.resolve_inference_model", lambda *_args: "/cached/parakeet")
-        for name in ("mlx", "mlx.core", "parakeet_mlx"):
+        for name in ("mlx", "mlx.core", "parakeet_mlx", "parakeet_mlx.audio"):
             monkeypatch.setitem(sys.modules, name, types.ModuleType(name))
         sys.modules["mlx"].core = sys.modules["mlx.core"]
         sys.modules["mlx.core"].set_cache_limit = lambda _limit: None
+        sys.modules["mlx.core"].array = list
         sys.modules["parakeet_mlx"].from_pretrained = load
-        monkeypatch.setattr(live, "open_stream", broken_stream)
+        sys.modules["parakeet_mlx.audio"].get_logmel = broken_read
         audio_q, out_q = queue.Queue(), queue.Queue()
+        audio_q.put(sound((1, 0.1)))
 
         live._run_child({"model": "mlx-community/parakeet-tdt-0.6b-v3"}, audio_q, out_q)
 

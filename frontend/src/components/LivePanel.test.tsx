@@ -25,17 +25,15 @@ function liveState(segments: LiveSegment[]): LiveState {
   };
 }
 
-it("keeps sentence IDs stable as the provisional tail becomes committed", () => {
-  const before = toBubbles([
-    segment(0, "Hello "), segment(1, "world.", "provisional"),
-  ]);
-  const after = toBubbles([
-    segment(0, "Hello "), segment(1, "world."), segment(2, " Next.", "provisional"),
+it("shows every sentence it gets as one line, also with a number like 3.5 in it", () => {
+  const lines = toBubbles([
+    segment(0, " The budget is $3.5 million."), segment(1, " ,.."), segment(2, " Next", "provisional"),
   ]);
 
-  expect(before[0].id).toBe("live-0");
-  expect(after[0]).toEqual({ id: "live-0", text: "Hello world.", provisional: false });
-  expect(after[1].id).toBe("live-2");
+  expect(lines).toEqual([
+    { id: "live-0", text: "The budget is $3.5 million.", provisional: false },
+    { id: "live-2", text: "Next", provisional: true },
+  ]);
 });
 
 it("bounds rendered transcript history and lets the user return to the live edge", () => {

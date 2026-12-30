@@ -36,7 +36,8 @@ Your recordings, transcripts, dictations and settings stay as they are.
 - Downloads stop less often, and say why. On a slow internet connection, the speech model and the speaker labels no longer give up after a fixed time, and the AI model also finishes while you record. If a download does stop, Parello says what to do instead of showing an error code.
 - While you record, the live text uses the full width of Transcribe. Import comes back when the recording stops.
 - When you record both sides of a call, the live text now has the words of both in full. Before, it often lost many of them. The finished transcript was always complete.
-- Live text keeps the space before an amount: “is $12”, not “is$12”.
+- Live text is much closer to the finished transcript: in our test meetings, 7 of 100 words differed instead of 22. What you have read rarely changes again, and your Mac has a third of the work. After you stop, the text keeps its lines and times until the transcript is ready.
+- Live text keeps the space before an amount, as in “is $12”, and no longer breaks a number like 3.5 into two lines.
 - Parello needs much less memory while it records, transcribes and dictates: under 3 GB instead of more than 8 GB on our test Mac. That leaves more for your other apps.
 - **Templates** shows all eight parts a Meeting protocol can have, not only the first three. A copy of it starts with all of them.
 - Vocabulary and Inserts show the search and the sorting once there is something to search.

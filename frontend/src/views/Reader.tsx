@@ -780,9 +780,7 @@ export function Reader({ jobId, jobs, briefTemplate, onBriefTemplate, openBrief,
       )}
       {job.status === "error" && (
         <div className="note err">
-          {job.origin === "live" && transcriptVisible
-            ? "The final transcript could not be written. Your live draft is still here."
-            : job.error || "The transcription failed."}
+          {sentence(job.error || "The transcription did not finish")}{job.origin === "live" && transcriptVisible && " Your live draft is still here."}
         </div>
       )}
       {job.status === "cancelled" && (

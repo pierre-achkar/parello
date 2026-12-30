@@ -715,6 +715,19 @@ class TestCancellation:
         assert "stopped unexpectedly" in (job.error or "")
         assert store._worker.is_alive(), "the worker thread must survive a crashed job"
 
+    def test_a_folder_that_parello_may_not_use_is_named_with_the_way_out(self, tmp_path):
+        """macOS asks about the Documents folder at the first transcription; "Don't Allow" must not end in an error code."""
+        locked = tmp_path / "Documents"
+        locked.mkdir(mode=0o555)
+        store = jobs.JobStore(output_root=tmp_path / "out", input_root=tmp_path / "in", output_parent=lambda: locked / "Parello")
+        job = store.submit(jobs.new_job(source=tmp_path / "in" / "a.wav", filename="a.wav", mode="transcribe", language="auto"))
+        deadline = time.time() + 20
+        while job.status in ("queued", "running") and time.time() < deadline:
+            time.sleep(0.02)
+        assert job.status == "error"
+        assert job.error.startswith(f"Parello can’t save in {(locked / 'Parello').resolve()}. Allow it in System Settings"), job.error
+        assert "Errno" not in job.error
+
     def test_speaker_worker_crash_keeps_completed_transcription(self, tmp_path):
         import helpers
 

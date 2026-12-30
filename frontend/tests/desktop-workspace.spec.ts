@@ -1309,7 +1309,7 @@ test("failed meeting refinement keeps the draft readable and retries into a new 
   await page.goto("/?view=history");
   await page.locator(".trow").filter({ hasText: "team-sync.wav" }).click();
   await expect(page.getByText("The draft is still here.")).toBeVisible();
-  await expect(page.getByText("The final transcript could not be written. Your live draft is still here.")).toBeVisible();
+  await expect(page.getByText("The final model stopped. Your live draft is still here.")).toBeVisible();
   await page.getByRole("button", { name: "Retry", exact: true }).click();
   await expect(page).toHaveURL(/view=reader&job=retry-meeting/);
   await expect(page.getByText(/Waiting.*0% complete\./)).toBeVisible();

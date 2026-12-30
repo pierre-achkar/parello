@@ -11,6 +11,13 @@ public enum BackendProcessError: Error, Equatable, LocalizedError, Sendable {
     case healthCheckFailed
     case incompatibleBackend
     case foreignOrigin
+    case diskFull
+
+    /// The engine cannot start on a full disk and cannot say why.
+    public static func startFailure(_ error: Error, freeBytes: Int?) -> Error {
+        guard let freeBytes, freeBytes < 200_000_000 else { return error }
+        return BackendProcessError.diskFull
+    }
 
     public var errorDescription: String? {
         switch self {
@@ -24,6 +31,8 @@ public enum BackendProcessError: Error, Equatable, LocalizedError, Sendable {
             return "Parello took too long to start. Choose Retry."
         case .foreignOrigin:
             return "The native request must target this Parello backend."
+        case .diskFull:
+            return "The disk of this Mac is full. Free some space, then choose Retry."
         }
     }
 }

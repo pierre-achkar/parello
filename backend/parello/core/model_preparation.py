@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 import atexit
+import errno
 import hashlib
 import json
 import multiprocessing
@@ -28,6 +29,10 @@ _METADATA_TIMEOUT_SECONDS = 10
 _MAX_DOWNLOAD_WORKERS = 1
 DOWNLOAD_STOPPED = "The download stopped. Check your internet connection, then try again."
 DISK_FULL = "There is not enough free disk space. Free some space, then try again."
+
+
+def is_disk_full(exc: object) -> bool:
+    return isinstance(exc, OSError) and exc.errno in (errno.ENOSPC, errno.EDQUOT)
 
 
 def plain_download_error(reason: object) -> str:

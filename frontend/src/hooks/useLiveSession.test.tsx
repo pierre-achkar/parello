@@ -297,6 +297,31 @@ it("retries a busy response during reconnect within the recovery window", async 
   await act(async () => FakeWebSocket.instances[2].receive({ type: "job", id: "job-1" }));
 });
 
+it("says why when the server refuses to continue during a reconnect", async () => {
+  vi.useFakeTimers();
+  FakeWebSocket.instances = [];
+  vi.stubGlobal("WebSocket", FakeWebSocket as unknown as typeof WebSocket);
+  const onInterrupted = vi.fn();
+  const { result } = renderHook(() => useLiveSession(vi.fn(), onInterrupted));
+
+  await act(async () => result.current.start({
+    sources: ["microphone"], deviceID: null, language: "en",
+  }));
+  const first = FakeWebSocket.instances[0];
+  await act(async () => first.open());
+  await act(async () => first.receive({ ...captureReady(), source_ids: ["microphone"] }));
+  await act(async () => {
+    first.drop();
+    await vi.advanceTimersByTimeAsync(500);
+  });
+  const second = FakeWebSocket.instances[1];
+  await act(async () => second.open());
+  await act(async () => second.receive({ type: "error", message: "This recording could not be continued." }));
+
+  expect(result.current.live.notice).toBe("This recording could not be continued. What was recorded until then is saved.");
+  expect(onInterrupted).toHaveBeenCalledOnce();
+});
+
 it("stops after every selected meeting audio source fails, even after reporting the first failure", async () => {
   FakeWebSocket.instances = [];
   vi.stubGlobal("WebSocket", FakeWebSocket);

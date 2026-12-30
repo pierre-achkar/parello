@@ -63,6 +63,7 @@ Your recordings, transcripts, dictations and settings stay as they are.
 - Messages use plain words, the same names everywhere, and say what to do next. When the speech model is missing, every page says so in the same way, with a button that takes you to the download.
 - Names stay with the right person when you press **Transcribe again**, also after you corrected a line or merged two speakers. Before, names could be swapped, and a cough at the start could make a transcript begin with “Speaker 2”.
 - A recording goes on when you put headphones on, when they run empty or when you unplug a monitor. Before, that could end your microphone or the other side for the rest of the meeting. If a source cannot be started again, the page keeps saying so.
+- If your Mac’s disk fills up during a recording, Parello says so and keeps everything recorded until then. Recover it when there is space again. Before, the recording could disappear from the page without a word.
 - Parello notices when you are on a call. **Transcribe** then offers **Record both**, and **Record** on the Flow Bar's “Record this meeting?” records both sides too. It only asks; nothing is recorded without your click.
 - If macOS has not allowed Parello to record system audio, a recording of both sides goes on with your microphone and says so. Before, it did not start at all.
 

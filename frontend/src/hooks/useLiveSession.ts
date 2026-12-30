@@ -510,7 +510,7 @@ export function useLiveSession(onJob: (job: Job) => void, onInterrupted?: () => 
           if (msg.capture_continues) {
             setState((s) => ({ ...s, notice: `${sentence(msg.message)} Your recording continues.` }));
           } else if (reconnecting && sessionId.current) {
-            abandonToRecovery();
+            abandonToRecovery(`${sentence(msg.message)} What was recorded until then is saved.`);
           } else if (ready.current) {
             setState((s) => ({ ...s, transcriptionReady: false, notice: `${sentence(msg.message)} What was recorded is saved.` }));
           } else {

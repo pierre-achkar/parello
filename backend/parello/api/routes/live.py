@@ -13,6 +13,7 @@ inference coordinator. File uploads and live capture remain mutually exclusive.
 from __future__ import annotations
 
 import asyncio
+import contextlib
 import json
 import logging
 import math
@@ -27,7 +28,8 @@ from fastapi import APIRouter, HTTPException, WebSocket, WebSocketDisconnect
 from ... import jobs as jobs_mod
 from ...core import audio, catalog, diarization, formats, live, models
 from ...core.inference import BusyError, Lease
-from ...core.recording_journal import MAX_CHUNK_SECONDS, JournalError, RecoveryConflict
+from ...core.model_preparation import DISK_FULL, is_disk_full
+from ...core.recording_journal import MAX_CHUNK_SECONDS, JournalError, JournalNotice, RecoveryConflict
 from ..capabilities import guess_capture_source, preferred_models
 from ..context import AppContext
 from ..deps import Ctx, socket_context
@@ -201,6 +203,13 @@ def _job_for_journal(store, session_id: str):
     ), None)
 
 
+def _why_stopped(exc: Exception) -> str:
+    """One sentence for the page, which adds that everything until then is saved. Details belong in the log."""
+    if is_disk_full(exc):
+        return "The disk of this Mac is full, so the recording was stopped."
+    return str(exc) if isinstance(exc, JournalNotice) else "The recording was interrupted."
+
+
 @router.get("/api/live/recoveries")
 def list_live_recoveries(ctx: Ctx):
     """List interrupted local recordings without exposing journal file paths."""
@@ -253,9 +262,10 @@ def recover_live_session(session_id: str, ctx: Ctx):
             raise HTTPException(status_code=404, detail="Interrupted recording was not found.") from exc
 
     recorded_at = jobs_mod.start_time(summary["created_at"]) or time.time()
-    recording_path = _reserve_recording(ctx.input_dir, recorded_at)
+    recording_path = None
     job_submitted = False
     try:
+        recording_path = _reserve_recording(ctx.input_dir, recorded_at)
         materialized = ctx.recording_journal.materialize(
             session_id, recording_path, replace_empty_destination=True,
         )
@@ -300,8 +310,15 @@ def recover_live_session(session_id: str, ctx: Ctx):
                 ctx.recording_journal.mark_status(session_id, "interrupted")
             except Exception:
                 log.exception("Could not restore interrupted state for %s", session_id)
-            recording_path.unlink(missing_ok=True)
-        raise HTTPException(status_code=500, detail=f"Could not recover the recording: {exc}") from exc
+            if recording_path:
+                recording_path.unlink(missing_ok=True)
+        log.warning("Could not recover recording %s", session_id, exc_info=True)
+        if is_disk_full(exc):
+            raise HTTPException(status_code=507, detail=DISK_FULL) from exc
+        if isinstance(exc, JournalNotice):
+            raise HTTPException(status_code=409, detail=str(exc)) from exc
+        raise HTTPException(status_code=500, detail="This recording could not be recovered. "
+                            "Its audio is still on this Mac. Try again.") from exc
 
 
 @router.delete("/api/live/recoveries/{session_id}")
@@ -349,6 +366,7 @@ async def live_socket(ws: WebSocket) -> None:
     journal_session = None
     recording_path: Optional[Path] = None
     live_json_path: Optional[Path] = None
+    failure: Optional[dict] = None
     poller: Optional[asyncio.Task] = None
     consumer: Optional[asyncio.Task] = None
     startup_future: Optional[asyncio.Future] = None
@@ -697,11 +715,9 @@ async def live_socket(ws: WebSocket) -> None:
                         samples=chunk,
                     )
                 except Exception as exc:
-                    await ws.send_json({
-                        "type": "capture_error", "message": str(exc),
-                        "saved_sequences": source_counts,
-                    })
-                    break
+                    log.warning("Could not save live audio", exc_info=True)
+                    failure = {"type": "capture_error", "message": _why_stopped(exc)}
+                    return
                 latest_capture_audio_s = max(
                     latest_capture_audio_s, timestamp_s + len(chunk) / source_rate,
                 )
@@ -717,30 +733,26 @@ async def live_socket(ws: WebSocket) -> None:
             if text is not None:
                 parsed = json.loads(text)
                 if parsed.get("type") == "audio":
-                    try:
-                        if protocol_version >= 2 and parsed.get("capture_epoch") != capture_epoch:
-                            await ws.send_json({
-                                "type": "error", "message": "Audio frame belongs to a stale capture connection.",
-                            })
-                            break
-                        source_id = parsed.get("source_id")
-                        sequence = parsed.get("sequence")
-                        timestamp_s = parsed.get("timestamp_s")
-                        source_rate = parsed.get("sample_rate")
-                        if not isinstance(source_id, str) or source_id not in source_ids:
-                            raise ValueError("Audio source was not selected for this session.")
-                        if isinstance(source_rate, bool) or not isinstance(source_rate, int):
-                            raise ValueError("Audio frame sample rate is invalid.")
-                        journal_session.declare_pending(
-                            source_id=source_id, sequence=sequence, timestamp_s=timestamp_s,
-                        )
-                        pending_header = {
-                            "source_id": source_id, "sequence": sequence,
-                            "timestamp_s": timestamp_s, "sample_rate": source_rate,
-                        }
-                    except Exception as exc:
-                        await ws.send_json({"type": "error", "message": str(exc)})
+                    if protocol_version >= 2 and parsed.get("capture_epoch") != capture_epoch:
+                        await ws.send_json({
+                            "type": "error", "message": "Audio frame belongs to a stale capture connection.",
+                        })
                         break
+                    source_id = parsed.get("source_id")
+                    sequence = parsed.get("sequence")
+                    timestamp_s = parsed.get("timestamp_s")
+                    source_rate = parsed.get("sample_rate")
+                    if not isinstance(source_id, str) or source_id not in source_ids:
+                        raise ValueError("Audio source was not selected for this session.")
+                    if isinstance(source_rate, bool) or not isinstance(source_rate, int):
+                        raise ValueError("Audio frame sample rate is invalid.")
+                    journal_session.declare_pending(
+                        source_id=source_id, sequence=sequence, timestamp_s=timestamp_s,
+                    )
+                    pending_header = {
+                        "source_id": source_id, "sequence": sequence,
+                        "timestamp_s": timestamp_s, "sample_rate": source_rate,
+                    }
                 elif parsed.get("type") == "stop":
                     if protocol_version >= 2 and parsed.get("capture_epoch") != capture_epoch:
                         await ws.send_json({
@@ -769,8 +781,9 @@ async def live_socket(ws: WebSocket) -> None:
                             timestamp_s=timestamp_s, message=message,
                         )
                     except Exception as exc:
-                        await ws.send_json({"type": "capture_error", "message": str(exc)})
-                        break
+                        log.warning("Could not save a source failure", exc_info=True)
+                        failure = {"type": "capture_error", "message": _why_stopped(exc)}
+                        return
                     if protocol_version >= 2:
                         await ws.send_json({
                             "type": "source_failure_ack", "source_id": source_id,
@@ -930,10 +943,14 @@ async def live_socket(ws: WebSocket) -> None:
         pass
     except Exception as exc:
         log.exception("Live session failed")
-        try:
-            await ws.send_json({"type": "error", "message": str(exc)})
-        except Exception:
-            pass
+        if journal_session is not None:
+            # After anything else the page reconnects and goes on.
+            ends = is_disk_full(exc) or isinstance(exc, JournalNotice)
+            failure = {"type": "capture_error" if ends else "error", "message": _why_stopped(exc)}
+        else:
+            failure = {"type": "error", "message": DISK_FULL if is_disk_full(exc) else
+                       "The recording could not start. Try again. "
+                       "If it keeps happening, quit Parello and open it again."}
     finally:
         # Cleared first, synchronously, before any awaited cleanup below:
         # a real disconnect can reach here through a cancelled await (a
@@ -951,12 +968,24 @@ async def live_socket(ws: WebSocket) -> None:
             poller.cancel()
 
         if not job_submitted and journal_session is not None:
+            # The journal has all the audio; the name stays free for the recovery.
+            if _job_for_journal(store, journal_session.id) is None:
+                with contextlib.suppress(OSError):
+                    for path in (recording_path, live_json_path):
+                        if path:
+                            path.unlink(missing_ok=True)
             try:
                 summary = ctx.recording_journal.get_session(journal_session.id)
                 has_recoverable_evidence = summary["bytes_committed"] or any(summary["gaps"])
                 status = "interrupted" if has_recoverable_evidence else "failed"
                 ctx.recording_journal.mark_status(journal_session.id, status)
             except Exception:
+                pass
+        # Only now: the page looks for the interrupted recording as soon as it hears this.
+        if failure is not None:
+            try:
+                await ws.send_json(failure)
+            except BaseException:
                 pass
         if consumer is not None and not consumer.done():
             consumer.cancel()

@@ -417,7 +417,7 @@ export type LiveMessage =
   | { type: "partial"; replace_from?: number; segments?: LiveSegment[]; chunk_sequence?: number;
       audio_processed_s?: number; capture_audio_s?: number; lag_seconds?: number }
   | { type: "busy"; message: string }
-  | { type: "capture_error"; message: string; saved_sequences?: Record<string, number> }
+  | { type: "capture_error"; message: string }
   | { type: "error"; message: string; capture_continues?: boolean }
   | ({ type: "job" } & Job);
 

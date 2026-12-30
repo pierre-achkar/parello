@@ -12,6 +12,20 @@ final class PlainWordsTests: XCTestCase {
                        "Parello took too long to start. Choose Retry.")
     }
 
+    func testAStartOnAFullDiskSaysSo() {
+        func message(freeBytes: Int?) -> String? {
+            BackendProcessError.startFailure(BackendProcessError.backendExitedBeforeReady,
+                                             freeBytes: freeBytes).localizedDescription
+        }
+
+        XCTAssertEqual(message(freeBytes: 10_000_000),
+                       "The disk of this Mac is full. Free some space, then choose Retry.")
+        XCTAssertEqual(message(freeBytes: 50_000_000_000),
+                       "Choose Retry. If that does not help, restart your Mac.")
+        XCTAssertEqual(message(freeBytes: nil),
+                       "Choose Retry. If that does not help, restart your Mac.")
+    }
+
     func testMicrophoneFailuresKeepTheReasonInBrackets() {
         XCTAssertEqual(AudioCaptureError.audioEngineFailed("why").errorDescription,
                        "The microphone could not start. Choose another one, or try again. (why)")

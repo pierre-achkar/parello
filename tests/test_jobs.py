@@ -1,3 +1,4 @@
+import errno
 import json
 import os
 import threading
@@ -245,6 +246,26 @@ class TestStore:
     def store(self, tmp_path):
         return jobs.JobStore(output_root=tmp_path / "out", input_root=tmp_path / "in",
                              state_file=tmp_path / "state.json")
+
+    def test_a_full_disk_before_the_worker_starts_says_so(self, tmp_path, monkeypatch):
+        from parello.core.model_preparation import DISK_FULL
+        from parello.jobs import store as store_module
+
+        def full(_root, _title):
+            raise OSError(errno.ENOSPC, "No space left on device", str(tmp_path))
+
+        monkeypatch.setattr(store_module, "_reserve_output_folder", full)
+        store = self.store(tmp_path)
+        job = jobs.new_job(source=tmp_path / "in" / "a.wav", filename="a.wav",
+                           mode="transcribe", language="auto")
+        store.submit(job)
+        deadline = time.monotonic() + 10
+        while job.status in ("queued", "running") and time.monotonic() < deadline:
+            time.sleep(0.05)
+
+        assert job.status == "error"
+        assert job.error == DISK_FULL
+        assert store._worker.is_alive()
 
     def test_completed_jobs_get_named_folders_and_rename_keeps_artifacts(self, tmp_path, monkeypatch):
         from queue import SimpleQueue

@@ -11,7 +11,6 @@ parent over a `multiprocessing.Queue`; it never touches `Job` or `JobStore`.
 from __future__ import annotations
 
 import contextlib
-import errno
 import json
 import logging
 import os
@@ -64,9 +63,9 @@ def _child_main(spec: dict, q, inference_lock=None) -> None:
     try:
         q.put(("done", _do_work(spec, q)))
     except Exception as exc:
-        if isinstance(exc, OSError) and exc.errno == errno.ENOSPC:
-            from ..core.model_preparation import DISK_FULL
+        from ..core.model_preparation import DISK_FULL, is_disk_full
 
+        if is_disk_full(exc):
             log.warning("Job failed: the disk is full.", exc_info=True)
             q.put(("error", DISK_FULL))
         else:

@@ -24,6 +24,7 @@ from pathlib import Path
 from typing import Any, Callable, Optional
 
 from ..core.inference import BusyError, InferenceCoordinator, Lease, close_duplicate_handle
+from ..core.model_preparation import DISK_FULL, is_disk_full
 from .model import Job, recording_title, start_time
 from .worker import SPEAKER_SUFFIXES, SPEECH_CHECKPOINT, _child_main, collect_outputs
 
@@ -574,7 +575,7 @@ class JobStore:
             except Exception as exc:  # a bug here must never kill the worker
                 log.exception("Job %s crashed", job.id)
                 job.status, job.stage = "error", "failed"
-                job.error = str(exc)
+                job.error = DISK_FULL if is_disk_full(exc) else str(exc)
                 job.finished_at = time.time()
             finally:
                 if lease is not None:

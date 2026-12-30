@@ -166,8 +166,11 @@ private final class DesktopApplicationDelegate: NSObject, NSApplicationDelegate 
             } catch is CancellationError {
                 // The app is quitting; the termination path owns process cleanup.
             } catch {
-                dictationController.backendDidFail(error.localizedDescription)
-                workspaceWindow?.showFailure(error.localizedDescription)
+                let free = (try? stateRoot.resourceValues(forKeys: [.volumeAvailableCapacityKey]))?
+                    .volumeAvailableCapacity
+                let message = BackendProcessError.startFailure(error, freeBytes: free).localizedDescription
+                dictationController.backendDidFail(message)
+                workspaceWindow?.showFailure(message)
             }
             isStarting = false
         }

@@ -121,7 +121,7 @@ describe("QuietClock", () => {
 it("never warns or stops during a pause, and starts a new quiet period after it", () => {
   vi.useFakeTimers();
   const onStop = vi.fn();
-  const recording = { active: true, ready: true, stopping: false, notice: null, lagSeconds: 0, finalized: "", draft: "", pausedAt: null } as unknown as LiveState;
+  const recording = { active: true, ready: true, stopping: false, notice: null, lagSeconds: 0, segments: [], pausedAt: null } as unknown as LiveState;
   let quiet = { microphone: 0 };
   const view = renderHook((live: LiveState) => useQuietStop(live, "stop", onStop), { initialProps: { ...recording, pausedAt: 1, frameLevels: quiet } as LiveState });
   const pass = (seconds: number, pausedAt: number | null) => {
@@ -140,13 +140,33 @@ it("never warns or stops during a pause, and starts a new quiet period after it"
   expect(view.result.current.warning).not.toBeNull();
 });
 
+it("neither warns nor stops while quiet voices, too low for the levels, make the live text grow", () => {
+  vi.useFakeTimers();
+  const onStop = vi.fn();
+  const segments: LiveState["segments"] = [];   // one buffer that grows, as in useLiveSession
+  const recording = { active: true, ready: true, stopping: false, notice: null, lagSeconds: 0, segments, pausedAt: null } as unknown as LiveState;
+  const view = renderHook((live: LiveState) => useQuietStop(live, "stop", onStop), { initialProps: { ...recording, segmentRevision: 0, frameLevels: { microphone: 0.004 } } });
+  const pass = (seconds: number, talking: boolean) => {
+    for (let i = 0; i < seconds; i++) {
+      if (talking && i % 60 === 0) segments.push({ id: `live-${segments.length}`, start: i, end: i + 1, text: " Quietly.", state: "committed" });
+      view.rerender({ ...recording, segmentRevision: segments.length, frameLevels: { microphone: 0.004 } });
+      act(() => { vi.advanceTimersByTime(1000); });
+      if (talking) expect(view.result.current.warning).toBeNull();
+    }
+  };
+  pass(600, true);
+  expect(onStop).not.toHaveBeenCalled();
+  pass(QUIET_MS / 1000, false);
+  expect(view.result.current.warning).not.toBeNull();
+});
+
 it.each([
   ["the microphone was lost", { sourceStopped: { title: "Microphone stopped", text: "" } }],
   ["macOS did not allow system audio", { microphoneOnly: true }],
 ])("never warns or stops when %s: the silence can be the missing side", (_, missing) => {
   vi.useFakeTimers();
   const onStop = vi.fn();
-  const recording = { active: true, ready: true, stopping: false, notice: null, lagSeconds: 0, finalized: "", draft: "", pausedAt: null, ...missing } as unknown as LiveState;
+  const recording = { active: true, ready: true, stopping: false, notice: null, lagSeconds: 0, segments: [], pausedAt: null, ...missing } as unknown as LiveState;
   const view = renderHook((live: LiveState) => useQuietStop(live, "stop", onStop), { initialProps: { ...recording, frameLevels: { system: 0 } } });
   for (let i = 0; i < 600; i++) {
     view.rerender({ ...recording, frameLevels: { system: 0 } });

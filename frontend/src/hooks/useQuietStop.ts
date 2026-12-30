@@ -105,8 +105,8 @@ export function useQuietStop(live: LiveState, mode: QuietMode, onStop: () => voi
 
   useEffect(() => { clock.current?.levels(live.frameLevels, Date.now()); }, [live.frameLevels]);
   useEffect(() => {
-    clock.current?.transcript(live.finalized.length + live.draft.length, Date.now());
-  }, [live.finalized, live.draft]);
+    clock.current?.transcript(live.segments.reduce((sum, { text }) => sum + text.length, 0), Date.now());
+  }, [live.segmentRevision]); // `segments` is one buffer that changes in place
 
   const keep = useCallback(() => { clock.current?.keep(Date.now()); setWarning(null); }, []);
   return { warning, keep };

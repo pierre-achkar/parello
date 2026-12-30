@@ -20,7 +20,7 @@ function segment(index: number, text: string, state: LiveSegment["state"] = "com
 function liveState(segments: LiveSegment[]): LiveState {
   return {
     active: true, ready: true, stopping: false, transcriptionReady: true, saved: true,
-    finalized: "", draft: "", segments, segmentRevision: 0, lagSeconds: 0,
+    segments, segmentRevision: 0, lagSeconds: 0,
     level: 0, levels: {}, frameLevels: {}, sourceLabels: {}, startedAt: 1, pausedAt: null, notice: null,
   };
 }

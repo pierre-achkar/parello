@@ -24,8 +24,6 @@ export interface LiveState {
   stopping: boolean;
   transcriptionReady: boolean;
   saved: boolean;
-  finalized: string;
-  draft: string;
   segments: LiveSegment[];
   segmentRevision: number;
   lagSeconds: number | null;
@@ -47,7 +45,7 @@ export interface LiveState {
 }
 
 const IDLE: LiveState = {
-  active: false, ready: false, stopping: false, transcriptionReady: false, saved: false, finalized: "", draft: "",
+  active: false, ready: false, stopping: false, transcriptionReady: false, saved: false,
   segments: [], segmentRevision: 0, lagSeconds: null,
   level: 0, levels: {}, frameLevels: {}, sourceLabels: {}, startedAt: 0, pausedAt: null, notice: null,
 };

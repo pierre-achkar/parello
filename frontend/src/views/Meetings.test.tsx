@@ -11,7 +11,7 @@ afterEach(() => cleanup());
 it("keeps the page and its history while the live card records", () => {
   const live: LiveState = {
     active: true, ready: true, stopping: false, transcriptionReady: true, saved: true,
-    finalized: "", draft: "", segments: [{ id: "live-1", start: 0, end: 1,
+    segments: [{ id: "live-1", start: 0, end: 1,
       text: "Saved words.", state: "committed" }], segmentRevision: 1, lagSeconds: 0,
     level: 0, levels: {}, frameLevels: {}, sourceLabels: {}, pausedAt: null, startedAt: Date.now() - 5000,
     notice: null,

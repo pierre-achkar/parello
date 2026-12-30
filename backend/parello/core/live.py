@@ -1,8 +1,7 @@
 """Streaming speech-to-text for the live-recording path.
 
-Live transcription uses `parakeet-mlx`, a streaming TDT model with an
-explicit `transcribe_stream` API, rather than the pause-aligned batch path in
-`asr.py`. This module owns
+Live transcription reads the same pause-aligned pieces with the same model as
+the batch path in `asr.py`, while they are still being spoken. This module owns
 that path end to end and is never touched by `pipeline.py` or `asr.py` --
 when a live recording stops, its audio is handed to the *existing* pipeline
 for the accurate transcript. What lives here only produces the draft text a
@@ -36,14 +35,9 @@ from . import asr, audio, catalog
 log = logging.getLogger(__name__)
 
 DEFAULT_LIVE_MODEL = "mlx-community/parakeet-tdt-0.6b-v3"
-DEFAULT_CONTEXT_SIZE = (256, 256)
-# How much audio the client batches per message. Every message re-encodes the
-# retained context, so this is the dominant cost -- and the model gets that
-# much less to condition on. Measured against a reference transcript of the same
-# 40 s clip: at 0.25 s the decode costs 1.13 s per second of speech (it can
-# never catch up, so the lag grows for as long as you talk) and lands 0.46
-# similarity; at 1 s it costs 0.24 and lands 0.60. Raise it further and text
-# only arrives in longer, later bursts.
+# How much audio the client batches per message. Every message reads the open
+# piece again, so half of it means twice the work. Raise it and text only
+# arrives in longer, later bursts.
 CHUNK_SECONDS = 1.0
 START_TIMEOUT = 120.0         # loading cached weights off disk
 STOP_TIMEOUT = 30.0
@@ -104,10 +98,9 @@ def _peak_rss_bytes() -> int:
 
 @dataclass
 class LiveOptions:
-    """Everything the streaming backend reads off `opts`."""
+    """Everything the live worker reads off `opts`."""
 
     model: str = DEFAULT_LIVE_MODEL
-    context_size: tuple[int, int] = DEFAULT_CONTEXT_SIZE
     chunk_seconds: float = CHUNK_SECONDS
     benchmark_timing: bool = False
 
@@ -151,21 +144,43 @@ class Recording:
 
 # --- the child process ---------------------------------------------------
 
-def _extract_text(transcriber, result) -> tuple[str, str]:
-    """Split a streaming session into settled and provisional text.
+class LiveText:
+    """Live text from the same pieces as the finished transcript: speech cut at its pauses.
 
-    The two token lists hang off the *transcriber* (`StreamingParakeet`), not
-    off the `AlignedResult` it hands back -- that only carries the combined
-    `.text`. Reading them from the result instead silently yields no draft at
-    all, so the split is taken from the transcriber and the result is only the
-    fallback, which also keeps a version bump degrading to "no draft" rather
-    than crashing the child.
+    A piece that ended in a pause is settled; the last one is read again with every chunk. The library has a
+    streaming mode of its own, but it evens out the loudness of every chunk separately, joins the chunks with the
+    wrong context and loses the time after 20 s. On public meetings 22% of its words differed from the finished
+    transcript, against 7% here, for more than three times the work: docs/benchmarks/2026-12-30-live-text.md
     """
-    finalized = getattr(transcriber, "finalized_tokens", None)
-    draft = getattr(transcriber, "draft_tokens", None)
-    if finalized is not None or draft is not None:
-        return _tokens_to_text(finalized), _tokens_to_text(draft)
-    return (getattr(result, "text", "") or "").strip(), ""
+
+    def __init__(self, read):
+        import numpy as np
+
+        self.read = read  # sound of one piece in, timed tokens out
+        self.finalized_tokens: list = []
+        self.draft_tokens: list = []
+        self._sound = np.zeros(0, dtype=np.float32)  # not settled yet
+        self._start = 0  # where that begins, in samples since the start
+
+    def add_audio(self, chunk) -> None:
+        import numpy as np
+
+        sound = np.concatenate([self._sound, chunk])
+        *settled, last = audio.split_at_pauses(sound)
+        for piece in settled:
+            self.finalized_tokens += self._tokens(sound, *piece)
+        self.draft_tokens = self._tokens(sound, *last)
+        self._sound, self._start = sound[last[0]:], self._start + last[0]
+
+    def _tokens(self, sound, start: int, end: int) -> list:
+        # The model needs a moment of sound, and invents whole sentences from a silent room.
+        if end - start < audio.MIN_SECONDS * audio.SAMPLE_RATE or not audio.is_audible(sound[start:end]):
+            return []
+        tokens, offset = self.read(sound[start:end]), (self._start + start) / audio.SAMPLE_RATE
+        for token in tokens:
+            token.start += offset
+            token.end += offset
+        return tokens
 
 
 def _tokens_to_text(tokens) -> str:
@@ -175,7 +190,7 @@ def _tokens_to_text(tokens) -> str:
     return "".join(parts).strip()
 
 
-def _live_segments_from_tokens(finalized_tokens, draft_tokens, *, finalized_text="", draft_text=""):
+def _live_segments_from_tokens(finalized_tokens, draft_tokens):
     """Return stable, timestamped sentence snapshots with explicit state."""
     segments = []
     current_text: list[str] = []
@@ -205,6 +220,9 @@ def _live_segments_from_tokens(finalized_tokens, draft_tokens, *, finalized_text
         for piece in re.split(r"(?<=[.!?])(?=\s|$)", text):
             if not piece:
                 continue
+            # Only a space after it makes a period the end: "3.5" is one number.
+            if current_text and piece[0].isspace() and current_text[-1].endswith((".", "!", "?")):
+                flush()
             if not current_text:
                 current_start = start
             if state == "provisional":
@@ -212,61 +230,21 @@ def _live_segments_from_tokens(finalized_tokens, draft_tokens, *, finalized_text
             current_text.append(piece)
             if end is not None:
                 current_end = end
-            if re.search(r"[.!?]\s*$", piece):
-                flush()
 
-    found_tokens = False
     space = ""  # can be a token of its own, for example before "$12"; it goes with the next one
     for tokens, state in (
-        (finalized_tokens or [], "committed"),
-        (draft_tokens or [], "provisional"),
+        (finalized_tokens, "committed"),
+        (draft_tokens, "provisional"),
     ):
         for token in tokens:
             text = getattr(token, "text", None) or str(token)
             if not text.strip():
                 space = text
                 continue
-            found_tokens = True
             append_text(space + text, getattr(token, "start", None), getattr(token, "end", None), state)
             space = ""
-    if not found_tokens:
-        # Older streaming-library versions may provide only the text snapshot.
-        append_text(finalized_text or "", None, None, "committed")
-        append_text(draft_text or "", None, None, "provisional")
     flush()
     return segments
-
-
-def open_stream(model, context_size=DEFAULT_CONTEXT_SIZE):
-    """Create a fresh Parakeet streaming context for one utterance.
-
-    The model owns reusable weights; this context owns one recording's token
-    state. Desktop dictation uses the same boundary so consecutive sessions
-    cannot inherit finalized or provisional tokens from one another.
-    """
-    return model.transcribe_stream(context_size=context_size)
-
-
-def _segments_from_tokens(tokens, fallback_text: str, duration: float) -> list[dict]:
-    """One best-effort segment for the live draft -- the real segmentation
-    comes from the final pass that follows. Word timing is kept when the
-    backend provides it, since the UI can still use it to seek while live."""
-    words = []
-    for tok in tokens or []:
-        start, end = getattr(tok, "start", None), getattr(tok, "end", None)
-        text = (getattr(tok, "text", None) or str(tok)).strip()
-        if not text or start is None or end is None:
-            continue
-        words.append({"start": round(float(start), 3), "end": round(float(end), 3),
-                      "word": text, "score": 0.0})
-
-    text = fallback_text.strip()
-    if not text:
-        return []
-    if words:
-        return [{"id": 0, "start": words[0]["start"], "end": words[-1]["end"],
-                 "text": text, "words": words}]
-    return [{"id": 0, "start": 0.0, "end": round(duration, 3), "text": text, "words": []}]
 
 
 def _child_main(spec: dict, audio_q, out_q, inference_lock=None) -> None:
@@ -292,7 +270,7 @@ def _run_child(spec: dict, audio_q, out_q) -> None:
 
     try:
         import mlx.core as mx
-        import parakeet_mlx  # noqa: F401 -- not installed is another problem than a model that does not load
+        from parakeet_mlx.audio import get_logmel
     except Exception as exc:
         log.warning("parakeet-mlx is not installed: %s", exc, exc_info=True)
         out_q.put(("error", catalog.SPEECH_UNAVAILABLE))
@@ -307,79 +285,57 @@ def _run_child(spec: dict, audio_q, out_q) -> None:
 
     out_q.put(("ready", {"backend": "parakeet", "model": spec["model"]}))
 
-    context_size = tuple(spec.get("context_size") or DEFAULT_CONTEXT_SIZE)
     benchmark_timing = bool(spec.get("benchmark_timing", False))
     started = time.monotonic()
     chunk_sequence = 0
-    processed_samples = 0
     processed_audio_s = 0.0
     previous_segments: list[dict] = []
-    text = ""
-    tokens = None
+    heard = LiveText(lambda sound: model.generate(get_logmel(mx.array(sound), model.preprocessor_config))[0].tokens)
     try:
-        with open_stream(model, context_size=context_size) as transcriber:
-            while True:
-                packet = audio_q.get()
-                if packet is None:   # stop sentinel
-                    break
-                if isinstance(packet, tuple) and len(packet) == 2:
-                    chunk, audio_end_s = packet
-                else:
-                    chunk, audio_end_s = packet, None
-                # add_audio takes an mx.array and concatenates it onto its own
-                # buffer; handing it the numpy array straight off the socket
-                # fails inside mx.concat rather than converting for us.
-                transcriber.add_audio(mx.array(chunk))
-                chunk_sequence += 1
-                processed_samples += len(chunk)
-                if audio_end_s is None:
-                    processed_audio_s += len(chunk) / audio.SAMPLE_RATE
-                else:
-                    processed_audio_s = max(processed_audio_s, float(audio_end_s))
-                finalized, draft = _extract_text(transcriber, transcriber.result)
-                segments = _live_segments_from_tokens(
-                    getattr(transcriber, "finalized_tokens", None),
-                    getattr(transcriber, "draft_tokens", None),
-                    finalized_text=finalized,
-                    draft_text=draft,
-                )
-                replace_from, segment_delta = _live_segment_delta(previous_segments, segments)
-                payload = {
-                    "finalized": finalized,
-                    "draft": draft,
-                    "replace_from": replace_from,
-                    "segments": segment_delta,
-                    "elapsed": round(time.monotonic() - started, 1),
-                    "chunk_sequence": chunk_sequence,
-                    "audio_processed_s": processed_audio_s,
-                    "emitted_monotonic_s": time.monotonic(),
-                }
-                if benchmark_timing:
-                    payload["worker_peak_rss_bytes"] = _peak_rss_bytes()
-                full_payload = {**payload, "replace_from": 0, "segments": segments}
-                _put_partial_snapshot(out_q, payload, full_payload=full_payload)
-                previous_segments = segments
-
-            # Whatever is still provisional at the end is as final as it gets,
-            # so the closing text is the combined result rather than the
-            # settled half alone.
-            result = transcriber.result
-            text = (getattr(result, "text", "") or "").strip()
-            tokens = (list(getattr(transcriber, "finalized_tokens", None) or [])
-                      + list(getattr(transcriber, "draft_tokens", None) or []))
+        while True:
+            packet = audio_q.get()
+            if packet is None:   # stop sentinel
+                break
+            if isinstance(packet, tuple) and len(packet) == 2:
+                chunk, audio_end_s = packet
+            else:
+                chunk, audio_end_s = packet, None
+            heard.add_audio(chunk)
+            chunk_sequence += 1
+            if audio_end_s is None:
+                processed_audio_s += len(chunk) / audio.SAMPLE_RATE
+            else:
+                processed_audio_s = max(processed_audio_s, float(audio_end_s))
+            segments = _live_segments_from_tokens(heard.finalized_tokens, heard.draft_tokens)
+            replace_from, segment_delta = _live_segment_delta(previous_segments, segments)
+            payload = {
+                "finalized": _tokens_to_text(heard.finalized_tokens),
+                "draft": _tokens_to_text(heard.draft_tokens),
+                "replace_from": replace_from,
+                "segments": segment_delta,
+                "elapsed": round(time.monotonic() - started, 1),
+                "chunk_sequence": chunk_sequence,
+                "audio_processed_s": processed_audio_s,
+                "emitted_monotonic_s": time.monotonic(),
+            }
+            if benchmark_timing:
+                payload["worker_peak_rss_bytes"] = _peak_rss_bytes()
+            full_payload = {**payload, "replace_from": 0, "segments": segments}
+            _put_partial_snapshot(out_q, payload, full_payload=full_payload)
+            previous_segments = segments
     except Exception as exc:
         log.warning("Live transcription failed: %s", exc, exc_info=True)
         out_q.put(("error", "Live text stopped."))
         return
 
     elapsed = time.monotonic() - started
-    finalized = text
-    segments = _segments_from_tokens(tokens, text, elapsed)
+    # Whatever is still provisional at the end is as final as it gets.
+    tokens = heard.finalized_tokens + heard.draft_tokens
     final_payload = {
         "backend": "parakeet",
         "model": spec["model"],
-        "text": finalized,
-        "segments": segments,
+        "text": _tokens_to_text(tokens),
+        "segments": _live_segments_from_tokens(tokens, []),
         "elapsed": round(elapsed, 3),
     }
     if benchmark_timing:
@@ -417,7 +373,6 @@ class LiveSession:
     def _start_child(self):
         spec = {
             "model": self.opts.model,
-            "context_size": list(self.opts.context_size),
             "benchmark_timing": self.opts.benchmark_timing,
         }
         lock_handle = self.inference_lease.duplicate_handle() if self.inference_lease else None

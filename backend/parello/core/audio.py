@@ -213,20 +213,17 @@ def split_at_pauses(
 SPEECH_FLOOR_RMS = 0.002
 
 
-def audible_pieces(samples, pieces: list[tuple[int, int]], *, sample_rate: int = SAMPLE_RATE,
-                   window_s: float = 0.5) -> list[tuple[int, int]]:
-    """The pieces whose loudest `window_s` reaches SPEECH_FLOOR_RMS, or all of them if none do,
-    so a file recorded very quietly is still transcribed instead of coming back empty."""
+def is_audible(samples) -> bool:
+    """Whether the loudest half second reaches SPEECH_FLOOR_RMS. The rest at the end counts as one too."""
     import numpy as np
 
-    window = max(1, int(window_s * sample_rate))
+    window = SAMPLE_RATE // 2
+    power = np.pad(np.asarray(samples, dtype=np.float64) ** 2, (0, -len(samples) % window))
+    return len(power) > 0 and float(np.sqrt(power.reshape(-1, window).mean(axis=1).max())) >= SPEECH_FLOOR_RMS
 
-    def loudest(start: int, end: int) -> float:
-        piece = np.asarray(samples[start:end], dtype=np.float64)
-        usable = len(piece) // window * window
-        if not usable:
-            return float(np.sqrt((piece ** 2).mean())) if len(piece) else 0.0
-        return float(np.sqrt((piece[:usable].reshape(-1, window) ** 2).mean(axis=1)).max())
 
-    heard = [piece for piece in pieces if loudest(*piece) >= SPEECH_FLOOR_RMS]
+def audible_pieces(samples, pieces: list[tuple[int, int]]) -> list[tuple[int, int]]:
+    """The pieces that are audible, or all of them if none are, so a file recorded very quietly
+    is still transcribed instead of coming back empty."""
+    heard = [(start, end) for start, end in pieces if is_audible(samples[start:end])]
     return heard or pieces

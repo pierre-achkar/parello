@@ -20,6 +20,12 @@ def test_one_loud_half_second_keeps_the_piece():
     assert audible_pieces(samples, [(0, len(samples))]) == [(0, len(samples))]
 
 
+def test_a_short_word_at_the_very_end_keeps_the_piece():
+    talk, word = tone(4, 0.01), np.concatenate([tone(3.6, 0.0005), tone(0.2, 0.01), tone(0.18, 0.0005)])
+    pieces = [(0, len(talk)), (len(talk), len(talk) + len(word))]
+    assert audible_pieces(np.concatenate([talk, word]), pieces) == pieces
+
+
 def test_an_entirely_quiet_file_is_still_transcribed():
     samples = tone(10, 0.001)
     pieces = [(0, 5 * SAMPLE_RATE), (5 * SAMPLE_RATE, 10 * SAMPLE_RATE)]

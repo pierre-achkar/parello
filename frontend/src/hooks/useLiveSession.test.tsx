@@ -498,9 +498,8 @@ it("ignores late live partials after the completed job has replaced the draft", 
   act(() => socket.message({ type: "job", id: "job-1" }));
   expect(onJob).toHaveBeenCalledTimes(1);
 
-  act(() => socket.message({ type: "partial", finalized: "late transcript", draft: "late draft" }));
-  expect(result.current.live.finalized).toBe("");
-  expect(result.current.live.draft).toBe("");
+  act(() => socket.message({ type: "partial", segments: [{ id: "live-0", start: 0, end: 1, text: " Late.", state: "provisional" }] }));
+  expect(result.current.live.segments).toEqual([]);
 });
 
 it("resumes the same meeting and replays only frames the server has not saved", async () => {

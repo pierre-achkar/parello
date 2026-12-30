@@ -96,15 +96,10 @@ export function LivePanel({ live, speakerish, onStop, onPause, onResume, variant
       : { start, end: segmentCount });
   }, [live.segments.length, live.segmentRevision]);
 
-  const bubbles = useMemo(() => {
-    const segments = live.segments.length
-      ? live.segments.slice(windowRange.start, windowRange.end)
-      : [
-        ...(live.finalized ? [{ id: "legacy-final", start: null, end: null, text: live.finalized, state: "committed" as const }] : []),
-        ...(live.draft ? [{ id: "legacy-draft", start: null, end: null, text: live.draft, state: "provisional" as const }] : []),
-      ];
-    return toBubbles(segments);
-  }, [live.segmentRevision, live.segments, live.finalized, live.draft, windowRange.start, windowRange.end]);
+  const bubbles = useMemo(
+    () => toBubbles(live.segments.slice(windowRange.start, windowRange.end)),
+    [live.segmentRevision, live.segments, windowRange.start, windowRange.end],
+  );
 
   useLayoutEffect(() => {
     const body = bodyRef.current;
@@ -121,8 +116,7 @@ export function LivePanel({ live, speakerish, onStop, onPause, onResume, variant
   const elapsed = elapsedSeconds(live, now);
 
   const copy = () => {
-    const text = live.segments.map((segment) => segment.text).join("").trim()
-      || [live.finalized, live.draft].filter(Boolean).join(" ").trim();
+    const text = live.segments.map((segment) => segment.text).join("").trim();
     if (text) navigator.clipboard.writeText(text).catch(() => {});
   };
 

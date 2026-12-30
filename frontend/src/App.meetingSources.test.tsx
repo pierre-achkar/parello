@@ -5,7 +5,7 @@ import App from "./App";
 
 const start = vi.fn();
 const idle = {
-  active: false, ready: false, stopping: false, transcriptionReady: false, saved: false, finalized: "", draft: "",
+  active: false, ready: false, stopping: false, transcriptionReady: false, saved: false,
   segments: [], segmentRevision: 0, lagSeconds: null,
   level: 0, levels: {}, frameLevels: {}, sourceLabels: {}, startedAt: 0, pausedAt: null, notice: null,
 };

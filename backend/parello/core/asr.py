@@ -136,6 +136,21 @@ def _segment(index: int, start: float, end: float, text: str, words: list[dict])
 
 # --- backends ------------------------------------------------------------
 
+# MLX keeps freed GPU memory for a sound of the same length, and no two are. Without a limit, a recording of
+# 15 minutes took 11 GB, live text 7 GB after two minutes and twelve dictations 5.5 GB. With this one they stay
+# below 3 GB in the same time (measured 2026-12-30); keeping nothing takes half as long again.
+KEPT_GPU_BYTES = 250_000_000
+
+
+def load_parakeet(path):
+    """The speech model from a folder on this Mac. Everything that uses it loads it here."""
+    import mlx.core as mx
+    from parakeet_mlx import from_pretrained
+
+    mx.set_cache_limit(KEPT_GPU_BYTES)
+    return from_pretrained(str(path))
+
+
 def run_parakeet_at_pauses(samples, opts, language: Optional[str]) -> tuple[list[dict], Optional[str]]:
     """Final meeting transcript: Parakeet on pieces cut at the speakers' pauses.
 
@@ -145,12 +160,11 @@ def run_parakeet_at_pauses(samples, opts, language: Optional[str]) -> tuple[list
     from types import SimpleNamespace
 
     import mlx.core as mx
-    from parakeet_mlx import from_pretrained
     from parakeet_mlx.audio import get_logmel
 
     from . import audio
 
-    model = from_pretrained(str(models.resolve_inference_model("parakeet", opts.model)))
+    model = load_parakeet(models.resolve_inference_model("parakeet", opts.model))
     segments: list[dict] = []
     pieces = audio.split_at_pauses(samples)
     heard = audio.audible_pieces(samples, pieces)
@@ -172,10 +186,7 @@ def run_parakeet_at_pauses(samples, opts, language: Optional[str]) -> tuple[list
 
 
 def run_parakeet(source: Path, opts, language: Optional[str]) -> tuple[list[dict], Optional[str]]:
-    model_path = models.resolve_inference_model("parakeet", opts.model)
-    from parakeet_mlx import from_pretrained
-
-    model = from_pretrained(str(model_path))
+    model = load_parakeet(models.resolve_inference_model("parakeet", opts.model))
     options = {
         # Local attention windowing keeps memory flat on multi-hour audio.
         "chunk_duration": getattr(opts, "chunk_duration", 120.0),

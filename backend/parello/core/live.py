@@ -292,14 +292,14 @@ def _run_child(spec: dict, audio_q, out_q) -> None:
 
     try:
         import mlx.core as mx
-        from parakeet_mlx import from_pretrained
+        import parakeet_mlx  # noqa: F401 -- not installed is another problem than a model that does not load
     except Exception as exc:
         log.warning("parakeet-mlx is not installed: %s", exc, exc_info=True)
         out_q.put(("error", catalog.SPEECH_UNAVAILABLE))
         return
 
     try:
-        model = from_pretrained(str(model_path))
+        model = asr.load_parakeet(model_path)
     except Exception as exc:
         log.warning("Could not load %s: %s", spec["model"], exc, exc_info=True)
         out_q.put(("error", "Live text could not start."))

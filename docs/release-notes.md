@@ -37,6 +37,7 @@ Your recordings, transcripts, dictations and settings stay as they are.
 - While you record, the live text uses the full width of Transcribe. Import comes back when the recording stops.
 - When you record both sides of a call, the live text now has the words of both in full. Before, it often lost many of them. The finished transcript was always complete.
 - Live text keeps the space before an amount: “is $12”, not “is$12”.
+- Parello needs much less memory while it records, transcribes and dictates: under 3 GB instead of more than 8 GB on our test Mac. That leaves more for your other apps.
 - **Templates** shows all eight parts a Meeting protocol can have, not only the first three. A copy of it starts with all of them.
 - Vocabulary and Inserts show the search and the sorting once there is something to search.
 - The Dictation page is simpler: your shortcut in one line, then your dictations. Length, language and cleanup are in the details of each dictation.

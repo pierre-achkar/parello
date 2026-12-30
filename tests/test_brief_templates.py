@@ -64,10 +64,22 @@ def test_a_list_ends_where_the_model_goes_on_with_the_next_section(done, shown):
     assert record["sections"] == [{"title": "Done", "items": shown}, {"title": "Blockers", "items": ["Infra"]}]
 
 
-@pytest.mark.parametrize("rest", [["topics"], ["topics", "decisions", "next_steps", "references"]])
-def test_the_summary_of_a_protocol_ends_where_the_model_goes_on_with_the_next_field(rest):
-    record = brief.generate(Fake(json.dumps({"summary": ["We move.", *rest]})), "t", ctx())   # qwen3.5:2b
+def test_a_line_stands_only_once_in_its_list():
+    raw = {"Done": ["Ann: buy a key box.", "Shipped", "Ann: buy a key box. "], "Blockers": ["Shipped"]}   # qwen3.5:2b
+    record = brief.generate_sections(Fake(json.dumps(raw)), "t", ctx(), TEMPLATE)
+    assert [s["items"] for s in record["sections"]] == [["Ann: buy a key box.", "Shipped"], ["Shipped"]]
+
+
+def test_field_names_the_model_writes_into_a_list_of_a_protocol_are_left_out():
+    # As qwen3.5:2b wrote them about a real meeting.
+    raw = {"summary": ["We move.", "topics", "decisions", "next_steps", "references"],
+           "topics": [{"title": "Move", "discussion": ["In May.", "outcome"],
+                       "outcome": ["Agreed.", "title", "discussion", "outcome"]}],
+           "next_steps": ["Pack.", "next_meeting"]}
+    record = brief.generate(Fake(json.dumps(raw)), "t", ctx())
     assert record["summary"] == ["We move."]
+    assert record["topics"] == [{"title": "Move", "discussion": ["In May."], "outcome": ["Agreed."]}]
+    assert record["next_steps"] == ["Pack."]
 
 
 @pytest.mark.parametrize("content", ['{"sections": "x"}', '{"other": 1}', '{"sections": [null]}'])

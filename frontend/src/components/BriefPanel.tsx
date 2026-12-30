@@ -61,7 +61,7 @@ const Lines = ({ title, lines, uncounted }: { title: string; lines: Line[]; unco
 
 export function BriefPanel({ brief, speakerSlots, duration, imported, onTick }: Props) {
   const { meeting } = brief;
-  const length = duration && durationLabel(Math.round(duration)).replace(" sec", " s");
+  const length = duration && durationLabel(duration).replace(" sec", " s");
   const done = new Set(brief.done);
   const written = new Date(brief.generated_at);
   const writtenToday = recency(written.getTime()) === "today";

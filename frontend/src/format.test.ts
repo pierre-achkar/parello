@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { blockedReason, dateAndTime, fmtHours, formatCaptureGap, liveRecordingBlockReason, latestPerRecording, recency, sentence, shownAt } from "./format";
+import { blockedReason, dateAndTime, durationLabel, fmtHours, formatCaptureGap, liveRecordingBlockReason, latestPerRecording, recency, sentence, shownAt } from "./format";
 import type { Job } from "./types";
 
 const job = (id: string, created_at: number, status: Job["status"], retry_of: string | null = null) =>
@@ -30,6 +30,11 @@ describe("fmtHours", () => {
     expect([0, 0.004, 1 / 60, 65 / 3600, 0.5, 1, 2.46].map(fmtHours))
       .toEqual(["0 min", "<1 min", "1 min", "1 min", "30 min", "1.0 h", "2.5 h"]);
   });
+});
+
+it("says a length in seconds and minutes, and from one hour in hours and minutes", () => {
+  expect([9, 59.6, 90, 119.6, 3599.7, 3600, 6769, 7200].map(durationLabel))
+    .toEqual(["9 sec", "1 min", "1 min 30 sec", "2 min", "1 h", "1 h", "1 h 52 min", "2 h"]);
 });
 
 it("groups by calendar day, not by 24 hours", () => {

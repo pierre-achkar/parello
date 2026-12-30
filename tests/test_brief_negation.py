@@ -47,6 +47,16 @@ def test_regenerates_until_clean_and_keeps_warnings_otherwise():
     assert len(calls) == 3 and record["negation_warnings"] == ["Shipping is scheduled for Monday."]
 
 
+def test_a_longer_talk_gets_its_brief_in_one_pass():
+    # With "not" said so often, its words turn up in some line of every brief: all alarms on real
+    # meetings of 10 minutes and more were wrong, and each brief was written three times.
+    talk = "\n".join(f"Speaker 1: We are not moving shelf{n} into room{n}." for n in range(30))
+    assert flags(talk, "They are moving shelf1 into the front.")
+    make, calls = passes({"summary": ["They are moving shelf1 into the front."]})
+    assert with_negation_check(make, talk) == {"summary": ["They are moving shelf1 into the front."]}
+    assert len(calls) == 1
+
+
 def passes(*results):
     """A `make` that returns or raises `results` in order, and the list of its calls."""
     queue, calls = iter(results), []

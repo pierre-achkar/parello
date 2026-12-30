@@ -19,6 +19,7 @@ repeats itself is stopped when it starts doing so, not at the timeout.
 
 from __future__ import annotations
 
+import contextlib
 import json
 import logging
 import time
@@ -49,10 +50,14 @@ MIN_CTX = 8192
 SHOW_TIMEOUT = 10.0
 COMPLETE_TIMEOUT = 900.0   # a slow first load plus an hour-long transcript
 # A stuck model repeats one unit without end: a word ("statt statt statt ..."), a sentence, a list
-# entry, or blank lines. Measured with qwen3.5:4b (docs/benchmarks/2026-12-26-local-models.md).
-REPEAT_UNIT = 120     # longest unit looked for, in characters
-REPEAT_TIMES = 20     # so many times in a row
-REPEAT_MIN = 400      # and at least this many characters, so a short run of dashes is not one
+# entry or blank lines (qwen3.5:4b, docs/benchmarks/2026-12-26-local-models.md), or whole topics:
+# about a real meeting of 50 minutes, qwen3.5:2b wrote the same three, 1,883 characters, round and round.
+REPEAT_MIN = 400      # characters, so a short run of dashes is not one
+REPEAT_TIMES = 20     # a short unit counts after so many times in a row,
+REPEAT_ENOUGH = 2400  # a longer one after so many characters,
+REPEAT_LONG = 3       # but not before it stood there three times
+# It can also write blank space without end, which the engine holds back: no piece comes any more.
+SILENCE = 30.0        # seconds between two pieces of an answer
 STREAM_CHECK_EVERY = 16   # pieces of the answer between two looks
 
 
@@ -67,50 +72,55 @@ def _request_json(request, timeout: float, opener=None) -> dict:
         return json.load(r)
 
 
-class _Repeating(Exception):
-    """The streamed answer only repeats itself."""
+class _Stuck(Exception):
+    """The streamed answer only repeats itself, or nothing comes any more."""
 
 
 def _repeats(text: str) -> bool:
-    """True when `text` ends in one unit of up to REPEAT_UNIT characters, REPEAT_TIMES times in a
-    row and for at least REPEAT_MIN characters. A real brief never does: checked on a 55,000-
-    character protocol with 90 near-identical entries."""
-    for unit in range(1, REPEAT_UNIT + 1):
-        size = max(REPEAT_MIN, REPEAT_TIMES * unit)
-        tail = text[-size:]
-        if len(tail) == size and tail[unit:] == tail[:-unit]:
-            return True
-    return False
+    """True when `text` ends in one unit again and again. The unit is as long as it is back to where
+    the end of `text` stands once more. A real brief never does this: checked on a 55,000-character
+    protocol with 90 near-identical entries."""
+    end = text[-REPEAT_MIN // 2:]
+    before = text.rfind(end, 0, -1)
+    if before < 0:
+        return False
+    unit = len(text) - len(end) - before
+    size = max(REPEAT_MIN, min(REPEAT_TIMES * unit, REPEAT_ENOUGH), REPEAT_LONG * unit)
+    tail = text[-size:]
+    return len(tail) == size and tail[unit:] == tail[:-unit]
 
 
 def _read_stream(request, timeout: float) -> dict:
     """Ollama's chat stream (one JSON line per piece), returned in the shape of an unstreamed
-    answer: its last line with the whole text in it. Stops reading as soon as the answer only
-    repeats itself; leaving the `with` closes the connection, which stops the model."""
-    # ponytail: only an exact repetition is noticed. An answer that goes on with new text, or
-    # repeats a unit longer than REPEAT_UNIT, still ends at the budget. The budget is looked at
-    # when a piece arrives, so a stream that goes silent midway waits for the socket's own timeout
-    # on top (twice the budget at worst); give the socket what is left of it if that ever shows.
+    answer: its last line with the whole text in it. Stops reading as soon as the answer is stuck;
+    leaving the `with` closes the connection, which stops the model."""
+    # ponytail: only an exact repetition is noticed. An answer that goes on with new text still
+    # ends at the budget.
     deadline = time.monotonic() + timeout   # the same budget in total as the unstreamed call had
-    parts: list[str] = []
-    tail = ""
-    with urllib.request.urlopen(request, timeout=timeout) as response:
-        for count, line in enumerate(response, 1):
-            if not line.strip():
-                continue
-            piece = json.loads(line)
-            if piece.get("error"):
-                raise RuntimeError(piece["error"])
-            chunk = (piece.get("message") or {}).get("content") or ""
-            parts.append(chunk)
-            if piece.get("done"):
-                return {**piece, "message": {"content": "".join(parts)}}
-            tail = (tail + chunk)[-REPEAT_TIMES * REPEAT_UNIT:]
-            if count % STREAM_CHECK_EVERY == 0:
-                if _repeats(tail):
-                    raise _Repeating()
-                if time.monotonic() > deadline:
-                    raise TimeoutError("timed out")
+    text = ""
+    try:
+        with urllib.request.urlopen(request, timeout=timeout) as response:
+            # The first piece is here, so the model is loaded and has read the transcript.
+            with contextlib.suppress(AttributeError):   # urllib has no public way to change the timeout
+                response.fp.raw._sock.settimeout(SILENCE)
+            for count, line in enumerate(response, 1):
+                if not line.strip():
+                    continue
+                piece = json.loads(line)
+                if piece.get("error"):
+                    raise RuntimeError(piece["error"])
+                text += (piece.get("message") or {}).get("content") or ""
+                if piece.get("done"):
+                    return {**piece, "message": {"content": text}}
+                if count % STREAM_CHECK_EVERY == 0:
+                    if _repeats(text):
+                        raise _Stuck()
+                    if time.monotonic() > deadline:
+                        raise TimeoutError("timed out")
+    except TimeoutError as exc:
+        if time.monotonic() < deadline:
+            raise _Stuck() from exc
+        raise
     raise urllib.error.URLError("the answer ended early")
 
 
@@ -212,7 +222,7 @@ class OllamaProvider:
         unfinished = f"{self.model} did not finish the brief. Try again please."
         try:
             body = _post(f"{self.base_url}/api/chat", payload, COMPLETE_TIMEOUT)
-        except _Repeating as exc:
+        except _Stuck as exc:
             raise LLMUnfinished(unfinished) from exc
         except urllib.error.HTTPError as exc:
             if exc.code == 404:

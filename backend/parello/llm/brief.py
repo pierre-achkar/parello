@@ -30,7 +30,6 @@ import logging
 import re
 from dataclasses import dataclass
 from datetime import datetime
-from itertools import takewhile
 from typing import Any, Callable, Optional
 
 from .base import LLMError, LLMProvider, LLMUnfinished
@@ -144,7 +143,22 @@ def _text(value: Any) -> Optional[str]:
 def _clean_str_list(value: Any) -> list[str]:
     if not isinstance(value, list):
         return []
-    return [v.strip() for v in value if isinstance(v, str) and v.strip()]
+    return list(dict.fromkeys(v.strip() for v in value if isinstance(v, str) and v.strip()))   # each line once
+
+
+def _names(schema: dict) -> set[str]:
+    """The names of all fields of an object, and of the objects inside it."""
+    props = schema.get("properties", {})
+    return set(props).union(*(_names(p.get("items", p)) for p in props.values()))
+
+
+_FIELD_NAMES = _names(PROTOCOL_SCHEMA)
+
+
+def _protocol_lines(value: Any) -> list[str]:
+    """qwen3.5:2b often writes a list as one text, cannot close it and goes on with the names of
+    the fields: "topics", "decisions", ... Such a line says nothing."""
+    return [line for line in _clean_str_list(value) if line.casefold() not in _FIELD_NAMES]
 
 
 def _clean_owner(value: Any, known: list[str]) -> Optional[str]:
@@ -172,8 +186,8 @@ def _clean_topics(raw: Any) -> list[dict]:
             continue
         out.append({
             "title": title.strip(),
-            "discussion": _clean_str_list(item.get("discussion")),
-            "outcome": _clean_str_list(item.get("outcome")),
+            "discussion": _protocol_lines(item.get("discussion")),
+            "outcome": _protocol_lines(item.get("outcome")),
         })
     return out
 
@@ -243,7 +257,7 @@ def _clean_next_meeting(raw: Any) -> dict:
     return {
         "date": _text(raw.get("date")),
         "purpose": _text(raw.get("purpose")),
-        "expected_inputs": _clean_str_list(raw.get("expected_inputs")),
+        "expected_inputs": _protocol_lines(raw.get("expected_inputs")),
     }
 
 
@@ -255,16 +269,15 @@ def _coerce_model_fields(raw: dict, known_speakers: list[str]) -> dict:
     return {
         "location": _text(raw.get("location")),
         "purpose": _text(raw.get("purpose")),
-        "absent": _clean_str_list(raw.get("absent")),
-        # As in _own_lines, but here the leftovers are field names: "topics", "decisions", ...
-        "summary": list(takewhile(lambda line: line.casefold() != "topics", _clean_str_list(raw.get("summary")))),
+        "absent": _protocol_lines(raw.get("absent")),
+        "summary": _protocol_lines(raw.get("summary")),
         "topics": _clean_topics(raw.get("topics")),
         "decisions": _clean_decisions(raw.get("decisions"), known_speakers),
         "actions": _clean_actions(raw.get("actions"), known_speakers),
         "risks": _clean_risks(raw.get("risks"), known_speakers),
-        "next_steps": _clean_str_list(raw.get("next_steps")),
+        "next_steps": _protocol_lines(raw.get("next_steps")),
         "next_meeting": _clean_next_meeting(raw.get("next_meeting")),
-        "references": _clean_str_list(raw.get("references")),
+        "references": _protocol_lines(raw.get("references")),
     }
 
 
@@ -491,6 +504,10 @@ def generate(provider: LLMProvider, transcript_text: str, context: MeetingContex
 # reappear in a bullet without a negation or replacement word next to it.
 # ponytail: word-window heuristic (EN/DE), no parsing; a false flag only costs
 # one more generation, a missed flip is what we have today.
+# Only for short talks: with "not" said so often, its words turn up in some line of every
+# brief. In briefs of real meetings the flags were right at 5 minutes and all wrong from 10
+# minutes on (more than 30 terms), and each brief was written three times.
+MOST_NEGATIONS = 20
 
 _NEG = re.compile(r"n't|n’t|^(not|no|never|none|nothing|nobody|without|cannot|nicht|nie|niemals|"
                   r"nichts|niemand|ohne|kein\w*)$", re.I)
@@ -575,14 +592,15 @@ def negation_flips(transcript_text: str, record: dict) -> list[str]:
 
 def with_negation_check(make: Callable[[], dict], transcript_text: str, attempts: int = 3) -> dict:
     """Generate up to `attempts` times until no bullet flips a negation; keep the
-    version with the fewest flags and record any that remain. A pass the model did
-    not finish uses up an attempt, any other failure ends them; the error is raised
-    only if no pass finished."""
+    version with the fewest flags and record any that remain. A longer talk is not
+    checked. A pass the model did not finish uses up an attempt, any other failure
+    ends them; the error is raised only if no pass finished."""
     # ponytail: every unfinished pass is tried again, also one the engine cut off at its own
     # limit after minutes (seen only with a tiny GGUF model), so that wait can triple. Stop
     # after a pass that took long if that ever shows.
     best: Optional[tuple[list[str], dict]] = None
     unfinished: Optional[LLMUnfinished] = None
+    short = len(negated_terms(transcript_text)) <= MOST_NEGATIONS
     for n in range(attempts):
         try:
             record = make()
@@ -595,7 +613,7 @@ def with_negation_check(make: Callable[[], dict], transcript_text: str, attempts
                 raise
             log.info("Brief pass %d of %d failed; the finished brief is kept: %s", n + 1, attempts, exc)
             break
-        flags = negation_flips(transcript_text, record)
+        flags = negation_flips(transcript_text, record) if short else []
         if best is None or len(flags) < len(best[0]):
             best = (flags, record)
         if not flags:

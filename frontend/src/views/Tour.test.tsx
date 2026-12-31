@@ -36,7 +36,7 @@ beforeEach(() => {
 });
 afterEach(() => { cleanup(); page.remove(); vi.restoreAllMocks(); vi.useRealTimers(); });
 
-function setup(patch: Partial<TourProps> = {}, start: View = "meetings") {
+function setup(patch: Partial<TourProps> = {}, start: View = "home") {
   const onShow = vi.fn(), onEnd = vi.fn(), onFlowBar = patch.onFlowBar ?? vi.fn(async (active: boolean) => (active ? bar : null));
   function Host() {
     const [view, setView] = useState(start);
@@ -78,16 +78,16 @@ it("keeps the card inside the window, also when no side fits", () => {
   expect(placeCard({ x: 0, y: 0, width: 500, height: 300 }, "below", size, space)).toEqual({ x: 284, y: 184 });
 });
 
-it("walks through the five stops and shows the page of each", async () => {
+it("walks through the six stops and shows the page of each", async () => {
   const { onShow, onEnd } = setup();
   const seen = [];
-  for (let n = 1; n <= 5; n++) {
+  for (let n = 1; n <= 6; n++) {
     seen.push(title());
-    expect(screen.getByText(`${n} of 5`)).toBeTruthy();
-    if (n < 5) await press("Next");
+    expect(screen.getByText(`${n} of 6`)).toBeTruthy();
+    if (n < 6) await press("Next");
   }
-  expect(seen).toEqual(["Record a meeting", "Dictate anywhere", "Make it yours", "The Flow Bar", "Settings"]);
-  expect(onShow.mock.calls).toEqual([["dictation"], ["home"]]);
+  expect(seen).toEqual(["This is Home", "Record a meeting", "Dictate anywhere", "Make it yours", "The Flow Bar", "Settings"]);
+  expect(onShow.mock.calls).toEqual([["meetings"], ["dictation"], ["home"]]);
   expect(screen.queryByRole("button", { name: "Skip tour" })).toBeNull();
   const dialog = screen.getByRole("dialog", { name: "Settings" });
   expect(document.getElementById(dialog.getAttribute("aria-describedby")!)!.textContent).toContain("Models, permissions");
@@ -95,13 +95,15 @@ it("walks through the five stops and shows the page of each", async () => {
   expect(onEnd).toHaveBeenCalledOnce();
 });
 it("names the user's own shortcut, and Back returns", async () => {
-  const { onShow } = setup({ shortcut: "Right Option" }, "home");
-  expect(onShow.mock.calls).toEqual([["meetings"]]);
+  const { onShow } = setup({ shortcut: "Right Option" }, "meetings");
+  expect(onShow.mock.calls).toEqual([["home"]]);
   expect(screen.queryByRole("button", { name: "Back" })).toBeNull();
-  await press("Next");
+  await to(3);
   expect(document.querySelector("b")!.textContent).toBe("Right Option");
   await press("Back");
   expect(title()).toBe("Record a meeting");
+  await press("Back");
+  expect(title()).toBe("This is Home");
   expect(document.activeElement).toBe(button("Next"));
 });
 it("starts on Next, and ends with Skip tour or Escape", async () => {
@@ -120,6 +122,7 @@ it("rings each target 6px larger, several cards as one, and leaves a missing one
   place(page, "tnew__card", [300, 100, 200, 150]);
   place(page, "tnew__card", [520, 100, 200, 180]);
   setup();
+  await to(2);
   expect(rings()).toEqual([[4, 94, 212, 42], [294, 94, 432, 192]]);
   expect(card().style.top).toBe("302px");
   await press("Next"); // no .dc-shortcut in the page
@@ -135,7 +138,7 @@ it("puts the focus back on the sidebar's current item when it ends", () => {
 it("opens the Flow Bar, keeps asking while the window has the focus, and closes it on leaving", async () => {
   vi.useFakeTimers();
   const { onFlowBar, unmount } = setup();
-  await to(4);
+  await to(5);
   expect(onFlowBar).toHaveBeenCalledExactlyOnceWith(true);
   expect(rings()).toEqual([[394, 694, 224, 92]]);
   await act(async () => { await vi.advanceTimersByTimeAsync(500); });
@@ -152,19 +155,19 @@ it("opens the Flow Bar, keeps asking while the window has the focus, and closes 
 });
 it("puts the card in the middle when the Flow Bar is not over the page or cannot be asked", async () => {
   const { unmount } = setup({ onFlowBar: vi.fn(async () => null) });
-  await to(4);
+  await to(5);
   expect(rings()).toEqual([]);
   expect([card().style.left, card().style.top]).toEqual([`${(window.innerWidth - CARD.width) / 2}px`, `${(window.innerHeight - CARD.height) / 2}px`]);
   unmount();
   setup({ onFlowBar: vi.fn(async () => { throw new Error("no bridge"); }) });
-  await to(4);
+  await to(5);
   expect(rings()).toEqual([]);
 });
 it("leaves the card where it was until the Flow Bar answers, and ignores a late answer", async () => {
   let answer!: (box: typeof bar) => void;
   place(page, "navgroup", [0, 300, 200, 100]);
   setup({ onFlowBar: vi.fn((active: boolean) => (active ? new Promise<typeof bar>((resolve) => { answer = resolve; }) : Promise.resolve(null))) });
-  await to(3);
+  await to(4);
   const before = [rings(), card().style.cssText];
   await press("Next");
   expect([rings(), card().style.cssText]).toEqual(before);

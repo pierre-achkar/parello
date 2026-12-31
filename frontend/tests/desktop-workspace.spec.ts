@@ -1775,6 +1775,7 @@ test("a select shows its focus ring for the keyboard, not under the list the mou
 });
 
 const TOUR = [
+  { title: "This is Home", lit: ['.sidebar [aria-current="page"]', ".home-week, .home-note, .home-day:nth-child(2) li:nth-child(-n+3)"] },
   { title: "Record a meeting", lit: ['.sidebar [aria-current="page"]', ".tnew__card"] },
   { title: "Dictate anywhere", lit: ['.sidebar [aria-current="page"]', ".dc-shortcut"] },
   { title: "Make it yours", lit: [".navgroup"] },
@@ -1788,14 +1789,14 @@ async function openOnboardingEnd(page: Page) {
   await page.goto("/");
 }
 
-test("Show me around walks through the five stops and ends on Home", async ({ page }) => {
+test("Show me around walks through the six stops and ends on Home", async ({ page }) => {
   await openOnboardingEnd(page);
   await page.getByRole("button", { name: "Show me around" }).click();
-  await expect(page.getByRole("heading", { name: "Transcribe", exact: true })).toBeVisible();
+  await expect(page.getByRole("heading", { name: /^Good / })).toBeVisible();
   for (const [i, { title }] of TOUR.entries()) {
     await expect(page.getByRole("dialog", { name: title })).toBeVisible();
-    await expect(page.getByRole("button", { name: i < 4 ? "Next" : "Done" })).toBeFocused();
-    await page.getByRole("button", { name: i < 4 ? "Next" : "Done" }).click();
+    await expect(page.getByRole("button", { name: i < TOUR.length - 1 ? "Next" : "Done" })).toBeFocused();
+    await page.getByRole("button", { name: i < TOUR.length - 1 ? "Next" : "Done" }).click();
   }
   await expect(page.getByRole("dialog")).toHaveCount(0);
   await expect(page.getByRole("heading", { name: /^Good / })).toBeVisible();
@@ -1818,8 +1819,8 @@ test("the tour starts again from Settings, and Escape gives the page back", asyn
   const sidebar = page.locator(".sidebar");
   await sidebar.getByRole("button", { name: "Settings" }).click();
   await page.getByRole("button", { name: "Start the tour" }).click();
-  await expect(page.getByRole("dialog", { name: "Record a meeting" })).toBeVisible();
-  await expect(page.getByRole("heading", { name: "Transcribe", exact: true })).toBeVisible();
+  await expect(page.getByRole("dialog", { name: "This is Home" })).toBeVisible();
+  await expect(page.getByRole("heading", { name: /^Good / })).toBeVisible();
   await expect(page.getByRole("dialog")).toHaveCount(1);
   await expect(page.getByRole("button", { name: "Next" })).toBeFocused();
   await page.keyboard.press("Escape");
@@ -1831,7 +1832,10 @@ test("the tour starts again from Settings, and Escape gives the page back", asyn
 for (const [width, height] of [[1512, 949], [960, 640], [760, 540]]) {
   test(`every stop of the tour lights its place and keeps the card in a ${width}x${height} window`, async ({ page }, testInfo) => {
     await page.setViewportSize({ width, height });
-    await installFixtures(page, 1, { speechReady: () => true });
+    // Ten recordings make Home longer than the smaller windows.
+    const jobs = Array.from({ length: 10 }, (_, i) => ({ id: `meeting-${i}`, filename: `meeting-${i}.m4a`, status: "done", stage: "done",
+      origin: "upload", duration: 600, speakers: [], outputs: [], created_at: Date.now() / 1000 - i }));
+    await installFixtures(page, 1, { speechReady: () => true, jobs: { jobs } });
     await page.addInitScript(([w, h]) => Object.assign(window, { flowBarBox: { x: w / 2 - 100, y: h - 86, width: 200, height: 68 } }), [width, height]);
     await page.goto("/");
     // Every frame in which the card is painted somewhere else than where it was put.
@@ -1875,12 +1879,14 @@ for (const [width, height] of [[1512, 949], [960, 640], [760, 540]]) {
           const underCard = (r: DOMRect) => r.left < card.right && r.right > card.left && r.top < card.bottom && r.bottom > card.top;
           if (wide && rings.some(underCard)) found.push("the card covers a ring");
           if ([...document.querySelectorAll(".tnew__record")].map(rect).some(underCard)) found.push("the card covers Start recording");
+          const week = lit.some((s) => s.includes(".home-week")) && rect(document.querySelector(".home-week")!);
+          if (week && (!inside(week) || underCard(week))) found.push("the week in numbers is out of sight");
           return found;
         }, { lit, wide: width === 1512 });
         expect(problems).toEqual([]);
       }).toPass({ timeout: 3000 });
       await page.screenshot({ path: testInfo.outputPath(`tour-${i + 1}.png`) });
-      await page.getByRole("button", { name: i < 4 ? "Next" : "Done" }).click();
+      await page.getByRole("button", { name: i < TOUR.length - 1 ? "Next" : "Done" }).click();
     }
     expect(await page.evaluate(() => Reflect.get(window, "astray"))).toEqual([]);
   });

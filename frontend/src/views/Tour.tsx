@@ -1,4 +1,4 @@
-/** The tour after the onboarding: five stops, where the page goes dark, one place lights up and the parrot says what it is. */
+/** The tour after the onboarding: six stops, where the page goes dark, one place lights up and the parrot says what it is. */
 
 import { useEffect, useId, useLayoutEffect, useRef, useState, type ReactNode } from "react";
 
@@ -34,6 +34,9 @@ interface Stop {
 }
 
 const STOPS: Stop[] = [
+  // Of a long list only the first rows, so that the numbers stay in the window with them.
+  { view: "home", lit: [NAV, ".home-week, .home-note, .home-day:nth-child(2) li:nth-child(-n+3)"], side: "below", title: "This is Home",
+    text: () => "You’ll see your week in numbers here, and below it your latest recordings and dictations. Click one to open it." },
   { view: "meetings", lit: [NAV, ".tnew__card"], side: "below", title: "Record a meeting",
     text: () => "Press Start recording, or drop in a file you already have. On a call, choose Microphone + system so I hear everyone. The transcript appears on this page." },
   { view: "dictation", lit: [NAV, ".dc-shortcut"], side: "below", title: "Dictate anywhere",

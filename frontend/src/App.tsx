@@ -351,7 +351,7 @@ export default function App() {
           onArmPractice={nativeBridge.armPractice}
           onDisarmPractice={nativeBridge.disarmPractice}
           onPracticeScope={nativeBridge.practiceScope}
-          onFinish={(tour) => { setTouring(tour); setView(tour ? "meetings" : "home"); void leaveSpeechSetup(); }}
+          onFinish={(tour) => { setTouring(tour); setView("home"); void leaveSpeechSetup(); }}
           actionError={setupError}
           onOpenAnyway={() => { setTouring(false); setView("home"); setOnboarding("leaving"); }}
           leaving={onboarding === "leaving"}
@@ -543,7 +543,7 @@ export default function App() {
           appearanceError={appearance.error}
           appearanceSaving={appearance.saving}
           onAppearanceChange={appearance.updateAppearance}
-          onStartTour={live.active ? undefined : () => leave(() => { setView("meetings"); setTouring(true); })}
+          onStartTour={live.active ? undefined : () => leave(() => { setView("home"); setTouring(true); })}
         />
       )}
 

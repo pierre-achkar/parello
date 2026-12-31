@@ -68,7 +68,7 @@ it("shows one deduplicated speech model row and downloads it", async () => {
   expect(heading("Finish speech setup")).toBeTruthy();
   expect(download).not.toHaveBeenCalled();
   expect(await screen.findByText("Speech model · 2.5 GB")).toBeTruthy();
-  expect(screen.queryByText("Local AI model")).toBeNull();
+  expect(screen.queryByText(/Dictation speech|Meeting transcription/)).toBeNull();
   expect(screen.getAllByRole("button", { name: "Download speech model · 2.5 GB" }).length).toBe(1);
   await user.click(screen.getByRole("button", { name: "Download speech model · 2.5 GB" }));
   expect(download).toHaveBeenCalledWith("dictation");
@@ -212,7 +212,7 @@ const localCheck = (patch: Partial<LocalModelCheck> = {}): LocalModelCheck => ({
 const localInstall = (patch: Partial<LocalModelInstall> = {}): LocalModelInstall => ({
   state: "idle", model: null, completed: 0, total: 0, message: "", ...patch,
 });
-const localTitle = "Local AI · Qwen 3.5 4B · 9.5 GB";
+const localTitle = "Local AI model · 9.5 GB";
 
 function localSetup(check = localCheck(), models = overview()) {
   vi.spyOn(api, "getModels").mockResolvedValue(models);
@@ -224,10 +224,10 @@ function localSetup(check = localCheck(), models = overview()) {
 it("offers Local AI with its own button and nothing ticked", async () => {
   const install = vi.spyOn(api, "installLocalModel");
   localSetup();
-  expect(await screen.findByRole("button", { name: "Download Local AI" })).toBeTruthy();
+  expect(await screen.findByRole("button", { name: "Download Local AI model" })).toBeTruthy();
   expect(screen.queryByRole("checkbox")).toBeNull();
   expect(screen.getByText(localTitle)).toBeTruthy();
-  expect(screen.getByText("Optional. Writes meeting summaries (briefs), polishes transcripts and cleans up dictation.")).toBeTruthy();
+  expect(screen.getByText("Optional. Writes meeting summaries (briefs), polishes transcripts and cleans up dictation. Qwen 3.5 4B, recommended for this Mac.")).toBeTruthy();
   expect(install).not.toHaveBeenCalled();
 });
 
@@ -240,7 +240,7 @@ it.each([["before", overview()], ["after", installedOverview()]])(
     const speechDownload = vi.spyOn(api, "downloadModel");
     const install = vi.spyOn(api, "installLocalModel").mockResolvedValue(localInstall({ state: "downloading", model: check.model, completed: 1, total: 4 }));
     const { props, user } = setup();
-    await user.click(await screen.findByRole("button", { name: "Download Local AI" }));
+    await user.click(await screen.findByRole("button", { name: "Download Local AI model" }));
     expect(install).toHaveBeenCalledWith("qwen3.5:4b");
     expect(speechDownload).not.toHaveBeenCalled();
     expect(props.onSkip).not.toHaveBeenCalled();
@@ -254,7 +254,7 @@ it("downloads only the speech model with the main button", async () => {
   const install = vi.spyOn(api, "installLocalModel");
   vi.spyOn(api, "downloadModel").mockResolvedValue(connecting());
   const { user } = localSetup();
-  await screen.findByRole("button", { name: "Download Local AI" });
+  await screen.findByRole("button", { name: "Download Local AI model" });
   await user.click(screen.getByRole("button", { name: "Download speech model · 2.5 GB" }));
   expect(install).not.toHaveBeenCalled();
 });
@@ -262,13 +262,13 @@ it("downloads only the speech model with the main button", async () => {
 it("shows an installed Local AI model without a button", async () => {
   localSetup(localCheck({ installed: true }));
   expect(await screen.findByText("Ready on this Mac")).toBeTruthy();
-  expect(screen.queryByRole("button", { name: "Download Local AI" })).toBeNull();
+  expect(screen.queryByRole("button", { name: "Download Local AI model" })).toBeNull();
 });
 
 it("says Local AI is starting while Ollama is not running", async () => {
   localSetup(localCheck({ ollama: "not_running", can_download: false }));
   expect(await screen.findByText("Local AI is starting…")).toBeTruthy();
-  expect(screen.queryByRole("button", { name: "Download Local AI" })).toBeNull();
+  expect(screen.queryByRole("button", { name: "Download Local AI model" })).toBeNull();
 });
 
 it("opens Parello while Local AI is still downloading", async () => {

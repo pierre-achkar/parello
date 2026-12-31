@@ -22,12 +22,12 @@ async function startElsewhere(next: LocalModelInstall) {
   return hook.result;
 }
 
-it("names the model in its title and says shortly how it fits this Mac", () => {
+it("is called the local AI model, and says which one it is and how it fits this Mac", () => {
   vi.spyOn(api, "getLocalInstall").mockResolvedValue(install());
   const setup = (next?: ModelRow) => renderHook(() => useLocalAiSetup(next, false)).result.current;
-  expect(setup(localRow).title).toContain("Local AI · Qwen 3.5 4B");
-  expect(setup(localRow).why).toBe("Recommended for this Mac.");
-  expect(setup({ ...localRow, recommended: { ...localRow.recommended, low_memory: true } }).why).toBe("May run slowly on this Mac.");
+  expect(setup(localRow).title).toBe("Local AI model");
+  expect(setup(localRow).why).toBe("Qwen 3.5 4B, recommended for this Mac.");
+  expect(setup({ ...localRow, recommended: { ...localRow.recommended, low_memory: true } }).why).toBe("Qwen 3.5 4B. May run slowly on this Mac.");
   expect(setup().why).toBe("");
 });
 

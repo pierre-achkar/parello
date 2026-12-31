@@ -16,7 +16,7 @@ export function useLocalAiSetup(row: ModelRow | undefined, active: boolean) {
   const option = row?.options.find(({ id }) => id === model);
   const name = (option?.label ?? model ?? "").replace(/\s*\(Ollama\)$/, "");
   // The full reason is in Settings › Models.
-  const why = !name ? "" : row?.recommended.low_memory ? "May run slowly on this Mac." : "Recommended for this Mac.";
+  const why = !name ? "" : `${name}${row?.recommended.low_memory ? ". May run slowly on this Mac." : ", recommended for this Mac."}`;
   const [check, setCheck] = useState<LocalModelCheck | null>(null);
   const [install, setInstall] = useState<LocalModelInstall | null>(null);
   const [tries, setTries] = useState(0);
@@ -78,7 +78,7 @@ export function useLocalAiSetup(row: ModelRow | undefined, active: boolean) {
   }
 
   return {
-    model, why, title: `Local AI · ${name}${size ? ` · ${size}` : ""}`, status, installed, installing,
+    model, why, title: `Local AI model${size ? ` · ${size}` : ""}`, status, installed, installing,
     downloading, percent, progress, finished: install?.state === "ready",
     include, setInclude, start,
     // A failed or cancelled earlier attempt can be retried.

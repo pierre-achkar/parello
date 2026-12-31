@@ -148,7 +148,7 @@ function ExtraRow({ name, title, does, note, ready, busy, onDownload }: {
     <li tabIndex={-1}>
       <div className="on-perm-copy">
         <strong>{title}</strong>
-        <div className="on-sub">Optional. {does}</div>
+        <div className="on-sub">{does}</div>
         {note && <div className="on-sub">{note}</div>}
       </div>
       {ready ? <span className="on-ok"><Tick />Ready</span>
@@ -351,14 +351,14 @@ export function Onboarding({
       )}
       <ul className="on-opt">
         {(speech.speakers || !speech.option) && (
-          <ExtraRow name="speaker labels" title="Speaker labels · 33 MB" does="Shows who said what in a meeting."
+          <ExtraRow name="speaker labels" title="Speaker labels · 33 MB" does="Optional, but recommended for better transcripts. Shows who said what in a meeting."
             note={speakers === "failed" && !speakersBusy ? "Couldn’t download. Press Download to try again." : undefined}
             ready={speakers === "ready"} busy={speakersBusy ? "Downloading…" : undefined}
             onDownload={speakers && (() => void speech.downloadSpeakers())} />
         )}
         {localAi.model && (
-          <ExtraRow name="Local AI" title={localAi.title}
-            does="Writes meeting summaries (briefs), polishes transcripts and cleans up dictation."
+          <ExtraRow name="Local AI model" title={localAi.title}
+            does="Optional. Writes meeting summaries (briefs), polishes transcripts and cleans up dictation."
             note={localAi.installed || localAi.installing || ["", "Checking…", "Not downloaded"].includes(localAi.status) ? localAi.why : localAi.status}
             ready={localAi.installed} busy={localAi.installing ? localAi.status : localAi.include ? "Downloading…" : undefined}
             onDownload={localAi.canPick ? () => void startLocalAi() : undefined} />

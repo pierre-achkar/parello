@@ -97,7 +97,7 @@ export function SpeechSetupScreen({ speech, localAi, saving, onSkip, onFinish }:
               {speech.ready && <Allowed label="Ready" />}
               {(speech.statusError || speech.option?.runtime_available === false) && <Button variant="secondary" onClick={speech.reload}>Check again</Button>}
             </StatusRow>
-            <StatusRow title="Speaker labels · 33 MB" help="Optional. Shows who said what in a meeting." sub={speakerStatus}>
+            <StatusRow title="Speaker labels · 33 MB" help="Optional, but recommended for better transcripts. Shows who said what in a meeting." sub={speakerStatus}>
               {speaker === "ready" && <Allowed label="Ready" />}
               {!speakerBusy && (speaker === "missing" || speaker === "failed") && (
                 <Button variant="secondary" aria-label="Download speaker labels" disabled={saving} onClick={(event) => {
@@ -108,10 +108,10 @@ export function SpeechSetupScreen({ speech, localAi, saving, onSkip, onFinish }:
               )}
             </StatusRow>
             {localAi.model && (
-              <StatusRow title={localAi.title} help="Optional. Writes meeting summaries (briefs), polishes transcripts and cleans up dictation." sub={localAi.status}>
+              <StatusRow title={localAi.title} help={`Optional. Writes meeting summaries (briefs), polishes transcripts and cleans up dictation. ${localAi.why}`} sub={localAi.status}>
                 {localAi.installed && <Allowed label="Ready" />}
                 {localAi.canPick && (
-                  <Button variant="secondary" aria-label="Download Local AI" disabled={saving} onClick={(event) => {
+                  <Button variant="secondary" aria-label="Download Local AI model" disabled={saving} onClick={(event) => {
                     event.currentTarget.closest<HTMLElement>(".list-row")?.focus();
                     void localAi.start();
                   }}>Download</Button>

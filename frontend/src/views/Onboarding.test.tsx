@@ -11,7 +11,7 @@ const speech = (patch = {}) => ({ option: { label: "Parakeet TDT v3", size_label
   ready: false, busy: false, acting: false, retry: false, fraction: null, status: "", statusError: "", error: "", cancel: null,
   speakers: { status: "missing" }, speakerRequest: false, reload: vi.fn(), download: vi.fn(async () => {}),
   downloadSpeakers: vi.fn(async () => {}), ...patch }) as unknown as SpeechSetup;
-const localAi = { model: "m", title: "Local AI · Test · 3.3 GB", installed: false, installing: false, canPick: true,
+const localAi = { model: "m", title: "Local AI model · 3.3 GB", installed: false, installing: false, canPick: true,
   include: false, setInclude: vi.fn(), start: vi.fn(async () => {}), status: "", why: "" } as unknown as OnboardingProps["localAi"];
 
 function setup(patch: Partial<OnboardingProps> = {}) {
@@ -217,7 +217,7 @@ it("says what each model is for", () => {
   step(2);
   setup({ speech: speech() });
   for (const text of ["I can’t work without my speech model. The other two are extras. Everything stays on your Mac.", "Speech model · 2.5 GB", "Needed. Without it I can’t write down meetings or type what you dictate.",
-    "Optional. Shows who said what in a meeting.", "Optional. Writes meeting summaries (briefs), polishes transcripts and cleans up dictation."]) {
+    "Optional, but recommended for better transcripts. Shows who said what in a meeting.", "Optional. Writes meeting summaries (briefs), polishes transcripts and cleans up dictation."]) {
     expect(screen.getByText(text)).toBeTruthy();
   }
   expect(screen.queryByRole("checkbox")).toBeNull();
@@ -227,15 +227,15 @@ it("starts Local AI only with its own button", async () => {
   const start = vi.fn(async () => {});
   const { user } = setup({ localAi: { ...localAi, start } });
   expect(start).not.toHaveBeenCalled();
-  await user.click(button("Download Local AI"));
+  await user.click(button("Download Local AI model"));
   expect(start).toHaveBeenCalledOnce();
 });
 
-it("names the model, and says how it fits this Mac until there is a message", () => {
+it("says which model it is and how it fits this Mac until there is a message", () => {
   step(2);
-  const why = "Recommended for this Mac.";
+  const why = "Test, recommended for this Mac.";
   const { update } = setup({ localAi: { ...localAi, why } });
-  expect(screen.getByText("Local AI · Test · 3.3 GB")).toBeTruthy();
+  expect(screen.getByText("Local AI model · 3.3 GB")).toBeTruthy();
   expect(screen.getByText(why)).toBeTruthy();
   update({ localAi: { ...localAi, why, status: "Not downloaded" } });
   expect(screen.getByText(why)).toBeTruthy();
@@ -243,11 +243,11 @@ it("names the model, and says how it fits this Mac until there is a message", ()
   update({ localAi: { ...localAi, why, installing: true, canPick: false, status: "Downloading… 37%" } });
   expect(screen.getByText(why)).toBeTruthy();
   expect(screen.getByText("Downloading… 37%")).toBeTruthy();
-  expect(screen.queryByRole("button", { name: "Download Local AI" })).toBeNull();
+  expect(screen.queryByRole("button", { name: "Download Local AI model" })).toBeNull();
   update({ localAi: { ...localAi, why, canPick: false, status: "Local AI is starting…" } });
   expect(screen.getByText("Local AI is starting…")).toBeTruthy();
   expect(screen.queryByText(why)).toBeNull();
-  expect(screen.queryByRole("button", { name: "Download Local AI" })).toBeNull();
+  expect(screen.queryByRole("button", { name: "Download Local AI model" })).toBeNull();
 });
 
 it("lets macOS ask for the microphone first, and never by itself", async () => {

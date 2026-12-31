@@ -581,11 +581,10 @@ test("first-run speech download stays visible through setup and finishes on Home
   await expect(page.getByText("Downloading… 50%")).toBeVisible();
   await page.getByRole("button", { name: "Continue in the background" }).click();
   await page.getByRole("button", { name: "Continue" }).click();
-  await expect(page.getByText(/still downloading/)).toBeVisible();
-  await page.reload();
-  await expect(page.getByRole("heading", { name: "You can try this later" })).toBeVisible();
-  await page.getByRole("button", { name: "Continue" }).click();
+  // Nothing to practice with yet: straight to the name, and the last step names the shortcut.
+  await expect(page.getByRole("heading", { name: "What should I call you?" })).toBeVisible();
   await page.getByRole("button", { name: "Skip", exact: true }).click();
+  await expect(page.getByText(/still downloading. After that, fn is your dictation shortcut/)).toBeVisible();
   await page.getByRole("button", { name: "Open Parello" }).click();
   await expect(page.getByRole("heading", { name: /^Good / })).toBeVisible();
   await expect(page).toHaveURL(/\?view=home$/);

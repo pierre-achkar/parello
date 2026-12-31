@@ -234,12 +234,10 @@ export function Onboarding({
   // Step 3: System Settings can be open beside Parello, so do not wait for the focus alone.
   useRecheck(step === 3 && !allowed, onRefreshSnapshot);
 
-  // Step 4: practice
-  const practiceBlock = !speech.ready
-    ? downloading ? "My speech model is still downloading." : "My speech model isn’t on this Mac yet. You can download it in Settings › Models."
-    : microphone !== "granted" ? "Allow microphone access to practice, or skip this for now."
-      : !snapshot?.shortcuts.running ? "Your shortcut isn’t working yet. You can skip this and set it up later." : "";
-  const practising = step === 4 && !practiceBlock;
+  // Step 4: practice. Without the speech model there is nothing to try: the step is skipped, and the last one names the shortcut.
+  const practiceBlock = microphone !== "granted" ? "Allow microphone access to practice, or skip this for now."
+    : !snapshot?.shortcuts.running ? "Your shortcut isn’t working yet. You can skip this and set it up later." : "";
+  const practising = step === 4 && speech.ready && !practiceBlock;
   const practice = usePractice({ enabled: practising, onArm: onArmPractice, onDisarm: onDisarmPractice, onScope: onPracticeScope });
   const field = useRef<HTMLTextAreaElement>(null);
   const practiceReady = practising && practice.ready;
@@ -405,7 +403,7 @@ export function Onboarding({
       </span>
       <div className="on-actions">
         {problem(error)}
-        <button className="on-cta" type="button" disabled={!allowed} aria-describedby={allowed ? undefined : "on-why"} onClick={() => go(4)}>Continue</button>
+        <button className="on-cta" type="button" disabled={!allowed} aria-describedby={allowed ? undefined : "on-why"} onClick={() => go(speech.ready ? 4 : 5)}>Continue</button>
         {!allowed && <span className="on-sr" id="on-why">Still needed: {missing.join(", ")}.</span>}
         {!allowed && link("Skip dictation for now", () => go(5))}
       </div>
@@ -413,17 +411,15 @@ export function Onboarding({
   );
   else if (step === 4) content = (
     <>
-      {title(speech.ready ? "Now say something" : "You can try this later")}
+      {title("Now say something")}
       <p className="on-p" id="on-how">Hold <b>{shortcut}</b> and talk. Let go, and your words are typed wherever your cursor is.</p>
-      {speech.ready && (<>
-        <textarea className="on-sr" ref={field} aria-label="Practice dictation" aria-describedby="on-step on-how" value="" readOnly
-          disabled={!practiceReady} onFocus={(event) => void practice.focus(event)} onBlur={() => void practice.blur()} />
-        <div className={`on-field${listening ? " is-live" : ""}`} aria-live="polite"
-          onMouseDown={(event) => { event.preventDefault(); field.current?.focus(); }}>
-          {!practice.text && <span className="on-ph">Your words will appear here…</span>}
-          <span>{practice.text}</span>{listening && <span className="on-caret" />}
-        </div>
-      </>)}
+      <textarea className="on-sr" ref={field} aria-label="Practice dictation" aria-describedby="on-step on-how" value="" readOnly
+        disabled={!practiceReady} onFocus={(event) => void practice.focus(event)} onBlur={() => void practice.blur()} />
+      <div className={`on-field${listening ? " is-live" : ""}`} aria-live="polite"
+        onMouseDown={(event) => { event.preventDefault(); field.current?.focus(); }}>
+        {!practice.text && <span className="on-ph">Your words will appear here…</span>}
+        <span>{practice.text}</span>{listening && <span className="on-caret" />}
+      </div>
       <div className="on-hold">
         <span className={`on-key${listening ? " is-down" : ""}`} aria-hidden="true">{snapshot ? bindingText(snapshot.shortcuts.key) : "fn"}</span>
         {practiceReady && practice.status === "idle"
@@ -435,7 +431,7 @@ export function Onboarding({
             </span>
           )}
       </div>
-      {speech.ready && <div className="on-local"><span>Transcribed on this Mac · 0 bytes sent</span></div>}
+      <div className="on-local"><span>Transcribed on this Mac · 0 bytes sent</span></div>
       {practiceBlock ? <p className="on-note" id="on-why">{practiceBlock}</p> : snapshot?.shortcuts.key === "fn" && (
         <p className="on-note">
           {FN_NOTE}{" "}
@@ -447,11 +443,9 @@ export function Onboarding({
       )}
       <div className="on-actions">
         {problem(error || (practice.error && (practice.ready ? practice.error : "Practice couldn’t start. You can skip it for now.")))}
-        {speech.ready ? (<>
-          <button className="on-cta" type="button" disabled={!practice.text} aria-describedby={practice.text ? undefined : "on-why"} onClick={() => go(5)}>Sounds right</button>
-          {!practice.text && !practiceBlock && <span className="on-sr" id="on-why">Practice once first, or skip this.</span>}
-          {link("Skip", () => go(5))}
-        </>) : <button className="on-cta" type="button" onClick={() => go(5)}>Continue</button>}
+        <button className="on-cta" type="button" disabled={!practice.text} aria-describedby={practice.text ? undefined : "on-why"} onClick={() => go(5)}>Sounds right</button>
+        {!practice.text && !practiceBlock && <span className="on-sr" id="on-why">Practice once first, or skip this.</span>}
+        {link("Skip", () => go(5))}
       </div>
     </>
   );
@@ -485,10 +479,11 @@ export function Onboarding({
         <button className="on-again" type="button" onClick={() => setJump((n) => n + 1)} aria-label="Make Parello jump again" />
       </div>
       {title(`${speech.ready ? "You’re all set" : "Almost ready"}${shownName ? `, ${shownName}` : ""}!`)}
-      <p className="on-p">{dictationReady ? ""
-        : speech.ready ? "When you want to dictate, finish the setup on the Dictation screen. "
-          : downloading ? "My speech model is still downloading. Home shows you how far it is. "
-            : "I still need my speech model. You can finish speech setup on Home. "}Shall I show you around? It takes less than a minute.</p>
+      {!dictationReady && <p className="on-p">{speech.ready ? "When you want to dictate, finish the setup on the Dictation screen." : <>
+        {downloading ? "My speech model is still downloading." : "I still need my speech model. You can finish speech setup on Home."}
+        {allowed && <> After that, <b>{shortcut}</b> is your dictation shortcut: hold it and talk.</>}
+      </>}</p>}
+      <p className="on-p">Shall I show you around? It takes less than a minute.</p>
       <div className="on-summary">
         {[speech.ready && "Speech model ready", speakers === "ready" && "Speaker labels on", localAi.installed && "Local AI ready",
           dictationReady && "Dictation ready"].map((text) => text && <span key={text}><Tick />{text}</span>)}
@@ -507,8 +502,8 @@ export function Onboarding({
       <div className={`on${leaving ? " is-leaving" : ""}`} role="dialog" aria-modal="true" aria-labelledby="on-title">
         <div className="on-top">
           {step > 1 && step < 6
-            // Whoever skipped dictation goes back to the permissions, not to practice.
-            ? <button className="on-back" type="button" onClick={() => go(step === 5 && !allowed ? 3 : step - 1)}>‹ Back</button>
+            // Whoever skipped practice goes back to the permissions.
+            ? <button className="on-back" type="button" onClick={() => go(step === 5 && !(allowed && speech.ready) ? 3 : step - 1)}>‹ Back</button>
             : <span className="on-back" aria-hidden="true" />}
           <div className="on-dots" role="img" aria-label={stepLabel}>
             {STEPS.map((n) => <span key={n} className={`on-dot${n === step ? " is-now" : n < step ? " is-done" : ""}`} />)}

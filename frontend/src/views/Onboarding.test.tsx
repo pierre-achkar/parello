@@ -118,13 +118,14 @@ it("offers the tour first, and takes only the first of two clicks", async () => 
 });
 it.each([
   ["everything is ready", {}, ""],
-  ["dictation is not set up", { snapshot: snap({ microphone: "denied" }) }, "When you want to dictate, finish the setup on the Dictation screen. "],
-  ["the speech model still downloads", { speech: speech({ busy: true }) }, "My speech model is still downloading. Home shows you how far it is. "],
-  ["there is no speech model", { speech: speech() }, "I still need my speech model. You can finish speech setup on Home. "],
+  ["dictation is not set up", { snapshot: snap({ microphone: "denied" }) }, "When you want to dictate, finish the setup on the Dictation screen."],
+  ["the speech model still downloads", { speech: speech({ busy: true }) }, "My speech model is still downloading. After that, fn is your dictation shortcut: hold it and talk."],
+  ["the speech model still downloads and dictation was skipped", { speech: speech({ busy: true }), snapshot: snap({ microphone: "denied" }) }, "My speech model is still downloading."],
+  ["there is no speech model", { speech: speech() }, "I still need my speech model. You can finish speech setup on Home. After that, fn is your dictation shortcut: hold it and talk."],
 ])("asks to show around when %s", (_, patch, before) => {
   step(6);
   setup(patch);
-  expect(document.querySelector(".on-p")!.textContent).toBe(`${before}Shall I show you around? It takes less than a minute.`);
+  expect([...document.querySelectorAll(".on-p")].map((p) => p.textContent)).toEqual([...(before ? [before] : []), "Shall I show you around? It takes less than a minute."]);
 });
 
 it.each(["0", "7", "2.5", "x", ""])("starts at the beginning when the stored step is %j", (stored) => {
@@ -348,24 +349,22 @@ it.each([
   expect(heading("What should I call you?")).toBeTruthy();
   expect(props.onArmPractice).not.toHaveBeenCalled();
 });
-it.each([
-  ["downloading", speech({ busy: true }), "My speech model is still downloading."],
-  ["not on this Mac", speech(), "My speech model isn’t on this Mac yet. You can download it in Settings › Models."],
-])("puts practice off while the speech model is %s", async (_why, model, note) => {
-  step(4);
-  const { props, user } = setup({ speech: model });
-  expect(heading("You can try this later")).toBeTruthy();
-  expect(screen.getByText(note)).toBeTruthy();
-  expect(screen.queryByRole("textbox")).toBeNull();
-  expect(screen.queryByText("Transcribed on this Mac · 0 bytes sent")).toBeNull();
-  expect(screen.queryByRole("button", { name: /Sounds right|Skip/ })).toBeNull();
+it.each([["downloads", speech({ busy: true })], ["is missing", speech()]])("skips practice while the speech model %s, also on the way back", async (_why, model) => {
+  step(3);
+  const { props, user, update } = setup({ speech: model });
   await user.click(button("Continue"));
   expect(heading("What should I call you?")).toBeTruthy();
+  await user.click(button("‹ Back"));
+  expect(heading("Let me hear you")).toBeTruthy();
   expect(props.onArmPractice).not.toHaveBeenCalled();
+  update({ speech: speech({ ready: true }) });
+  await user.click(button("Continue"));
+  expect(heading("Now say something")).toBeTruthy();
 });
-it("turns into practice when the speech model gets ready on this step", async () => {
+it("starts practice after a reload as soon as the speech model has been looked up", async () => {
   step(4);
-  const { props, update } = setup({ speech: speech({ busy: true }) });
+  const { props, update } = setup({ speech: speech({ option: undefined }) });
+  expect(props.onArmPractice).not.toHaveBeenCalled();
   update({ speech: speech({ ready: true }) });
   expect(heading("Now say something")).toBeTruthy();
   expect(screen.getByRole("textbox", { name: "Practice dictation" })).toBeTruthy();

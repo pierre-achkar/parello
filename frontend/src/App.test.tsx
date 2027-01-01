@@ -33,7 +33,7 @@ function openApp(view: string, setupVersion = 1, patch: Record<string, unknown> 
   vi.stubGlobal("fetch", vi.fn(async (input: string) => {
     const path = input.split("?")[0];
     calls.push(path);
-    return new Response(JSON.stringify(answers[path] ?? { detail: "Not here." }), { status: path in answers ? 200 : 404 });
+    return new Response(JSON.stringify(answers[path] ?? { detail: "Not here." }), { status: answers[path] === undefined ? 404 : 200 });
   }));
   render(<App />);
   return userEvent.setup();
@@ -172,6 +172,24 @@ it("does not call a speech model that is ready a download while its files are st
   await waitFor(() => expect(calls.filter((path) => path === "/api/models").length).toBeGreaterThan(reads));
   await act(() => new Promise((resolve) => setTimeout(resolve, 50)));
   expect(document.querySelector(".bg-status")).toBeNull();
+});
+
+const speechModel = (ready: boolean) =>
+  overview({}, { dictation: { ready, options: row("dictation").options.map((option) => ({ ...option, ready })) } });
+
+it.each([
+  ["setup is done and the speech model is here", 1, { "/api/models": speechModel(true) }, true],
+  ["setup is done and the speech model cannot be checked", 1, { "/api/models": undefined }, true],
+  ["setup is done and the speech model is missing", 1, { "/api/models": speechModel(false) }, false],
+  ["the onboarding is open, also with the speech model", 0, { "/api/models": speechModel(true) }, false],
+])("tells the Mac app whether dictation can start: %s", async (_, setupVersion, patch, expected) => {
+  const tell = vi.spyOn(nativeBridge, "dictationAvailable").mockResolvedValue({});
+  openApp("home", setupVersion, patch);
+  await waitFor(() => expect(calls).toContain("/api/models"));
+  await act(() => new Promise((resolve) => setTimeout(resolve, 50)));
+  expect(tell.mock.calls.at(-1)).toEqual([expected]);
+  expect(tell.mock.calls.filter(([available]) => available)).toHaveLength(expected ? 1 : 0);
+  tell.mockRestore();
 });
 
 /** Home with speech ready and no speaker labels. */

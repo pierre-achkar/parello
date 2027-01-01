@@ -13,7 +13,7 @@ Your recordings, transcripts, dictations and settings stay as they are.
 
 **New**
 
-- **A new design** for every screen, in light and dark, with a new app icon. A short onboarding helps you set up a new installation. It says what each model is for, and nothing downloads until you press its button. Afterwards, a tour shows you around. Start it again in **Settings › General**.
+- **A new design** for every screen, in light and dark, with a new app icon. A short onboarding helps you set up a new installation. It says what each model is for, and nothing downloads until you press its button. The Flow Bar and your dictation shortcut start when the speech model is ready. Afterwards, a tour shows you around. Start it again in **Settings › General**.
 - **Pause a recording.** Nothing is saved while it is paused, and the recording continues without a gap. The Flow Bar and the menu bar say "Paused".
 - **Undo a delete.** Dictations, vocabulary and inserts can be brought back for 5 seconds. If you quit Parello in that time, they are deleted.
 - **Tasks in the Meeting protocol.** Its action items can be ticked off, and show an owner and a date when somebody said them. Check them before you rely on them: the model sometimes lists a suggestion nobody agreed to. Other templates show plain lines.

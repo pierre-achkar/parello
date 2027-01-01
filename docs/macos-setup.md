@@ -115,13 +115,13 @@ need review.
 
 ## Flow Bar
 
-When the window is closed or minimized, a small graphite Flow Bar stays on
-screen. Hover it for Dictate, Record a meeting and Open Parello. Drag it to the
-bottom, top, left or right edge of any screen (or choose Settings › General ›
-Flow Bar position); the edge is remembered per display. Meetings started from
-the bar run exactly like the in-app Record button, and
-keep recording with the window closed. Right-click the bar for Open Parello,
-Rewrite selection, Copy/Paste last dictation and Hide Flow Bar.
+Once the speech model is on your Mac, a small Flow Bar stays on screen, also
+when the window is closed or minimized. Hover it for Dictate, Record a meeting
+and Open Parello. Drag it to the bottom, top, left or right edge of any screen
+(or choose Settings › General › Flow Bar position); the edge is remembered per
+display. Meetings started from the bar run exactly like the in-app Record
+button, and keep recording with the window closed. Right-click the bar for Open
+Parello, Rewrite selection, Copy/Paste last dictation and Hide Flow Bar.
 
 ## Permissions and text insertion
 

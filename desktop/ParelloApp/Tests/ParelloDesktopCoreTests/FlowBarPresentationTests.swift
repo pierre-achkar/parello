@@ -7,9 +7,9 @@ final class FlowBarPresentationTests: XCTestCase {
     private let start = Date(timeIntervalSince1970: 1_000)
 
     private func scene(_ dictation: FlowBarState, meeting: MeetingBarState = .idle, expanded: Bool = false,
-                       suggestion: Bool = false, tour: Bool = false) -> FlowBarScene {
+                       suggestion: Bool = false, tour: Bool = false, available: Bool = true) -> FlowBarScene {
         FlowBarPresentation.scene(dictation: dictation, meeting: meeting, expanded: expanded, dictationHint: hint,
-                                  suggestion: suggestion, tour: tour)
+                                  suggestion: suggestion, tour: tour, available: available)
     }
 
     func testRestingShowsCapsuleAndHoverShowsTipWithCurrentKey() {
@@ -25,6 +25,15 @@ final class FlowBarPresentationTests: XCTestCase {
         XCTAssertEqual(scene(.resting, meeting: .recording(startedAt: start), tour: true), .recording(startedAt: start))
         XCTAssertEqual(scene(.resting, suggestion: true, tour: true), .suggestion)
         XCTAssertEqual(scene(.failed("Old."), tour: true), .error(message: "Old.", recovery: .retryDictation))
+    }
+
+    func testThereIsNoBarBeforeDictationIsAvailable() {
+        // The onboarding's practice shows its own state.
+        for state in [FlowBarState.resting, .loading, .listening(.hold), .transcribing(), .failed("No model.")] {
+            XCTAssertEqual(scene(state, expanded: true, available: false), .hidden)
+        }
+        XCTAssertEqual(scene(.resting, tour: true, available: false), .controls(tip: hint))
+        XCTAssertEqual(scene(.resting, meeting: .recording(startedAt: start), available: false), .recording(startedAt: start))
     }
 
     func testEveryDictationPhaseMapsToADesignedScene() {

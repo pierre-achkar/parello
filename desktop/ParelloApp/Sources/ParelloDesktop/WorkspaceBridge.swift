@@ -376,6 +376,12 @@ final class WorkspaceBridge: NSObject, WKNavigationDelegate, WKUIDelegate, WKDow
                 }
                 controller.updateFlowBarEdge(edge)
                 replyHandler(["ok": true, "value": controller.nativeWorkspaceSnapshot()], nil)
+            case "dictation.available":
+                guard Set(body.keys) == ["type", "active"], let active = body["active"] as? Bool else {
+                    throw BridgeError.invalidRequest
+                }
+                controller.dictationAvailable = active
+                replyHandler(["ok": true], nil)
             case "flowbar.show":
                 guard Set(body.keys) == ["type", "active"], let active = body["active"] as? Bool else {
                     throw BridgeError.invalidRequest

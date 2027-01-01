@@ -144,6 +144,10 @@ export default function App() {
   }
   if (onboarding === "open" && dictationPreferences?.setup_version !== 0) setOnboarding("leaving");
   const needsOnboarding = onboarding === "open";
+  // No Flow Bar and no dictation key before they work, so that a first user never meets their error.
+  // A check that failed does not take them away.
+  const canDictate = onboarding === "closed" && (speech.ready || (!speech.option && Boolean(speech.statusError)));
+  useEffect(() => { void nativeBridge.dictationAvailable(canDictate).catch(() => {}); }, [canDictate]);
   const [touring, setTouring] = useState(false);
   const inSetup = needsOnboarding || resumeSetup;
   const localAi = useLocalAiSetup(speech.localAi, inSetup);
@@ -551,7 +555,7 @@ export default function App() {
         speakerish={!!settings && settings.mode !== "transcribe" && caps?.diarization_available === true}
         onStop={stop} onPause={pause} onResume={resume} reminder={showReminder} onDismissReminder={dismissReminder} quiet={quiet} onKeep={keepRecording} />}
       {touring && onboarding === "closed" && (
-        <Tour view={pageRoute.view} shortcut={nativeSnapshot?.shortcuts.label ?? "your shortcut"} onShow={setView}
+        <Tour view={pageRoute.view} shortcut={nativeSnapshot?.shortcuts.label ?? "your shortcut"} speechReady={canDictate} onShow={setView}
           onFlowBar={nativeBridge.showFlowBar} onEnd={() => setTouring(false)} />
       )}
       <Toasts />

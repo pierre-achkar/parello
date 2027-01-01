@@ -180,6 +180,7 @@ export type NativeBridgeAction =
   | { type: "appearance.update"; mode: AppearanceMode }
   | { type: "flowbar.position.update"; edge: FlowBarEdge }
   | { type: "flowbar.show"; active: boolean }
+  | { type: "dictation.available"; active: boolean }
   | ({ type: "meeting.state" } & NativeMeetingState)
   | { type: "file.reveal"; jobID: string; name: string }
   | { type: "folder.reveal"; jobID?: string }

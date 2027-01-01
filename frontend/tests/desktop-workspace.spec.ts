@@ -557,7 +557,8 @@ test("first-run speech download stays visible through setup and finishes on Home
     };
     Object.defineProperty(window, "webkit", {
       configurable: true,
-      value: { messageHandlers: { parello: { postMessage: async ({ type }: { type: string }) => {
+      value: { messageHandlers: { parello: { postMessage: async ({ type, active }: { type: string; active?: boolean }) => {
+        if (type === "dictation.available") Object.assign(window, { dictationAvailable: active });
         if (type !== "snapshot" && type !== "practice.scope") throw new Error(`Unexpected native action: ${type}`);
         return { ok: true, value: snapshot };
       } } } },
@@ -591,10 +592,13 @@ test("first-run speech download stays visible through setup and finishes on Home
   await expect(page.getByRole("button", { name: "View download" })).toBeVisible();
   await expect(page.getByRole("progressbar", { name: "Speech model download" })).toHaveAttribute("value", "0.5");
   await expect(page.locator(".home-setup")).toHaveCount(1);
+  const dictationAvailable = () => page.evaluate(() => Reflect.get(window, "dictationAvailable"));
+  expect(await dictationAvailable()).toBe(false);
   const refreshed = page.waitForResponse((response) => response.url().endsWith("/api/capabilities"));
   ready = true;
   expect((await (await refreshed).json()).asr_cached).toBe(true);
   await expect(page.locator(".home-setup")).toHaveCount(0);
+  await expect.poll(dictationAvailable).toBe(true);
   expect(downloads).toBe(1);
 });
 

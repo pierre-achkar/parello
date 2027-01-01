@@ -592,6 +592,13 @@ test("first-run speech download stays visible through setup and finishes on Home
   await expect(page.getByRole("button", { name: "View download" })).toBeVisible();
   await expect(page.getByRole("progressbar", { name: "Speech model download" })).toHaveAttribute("value", "0.5");
   await expect(page.locator(".home-setup")).toHaveCount(1);
+  // The other pages wait for it too, without a warning.
+  for (const name of ["Transcribe", "Dictation"]) {
+    await page.locator(".sidebar").getByRole("button", { name, exact: true }).click();
+    await expect(page.locator(".alert--busy")).toContainText("Downloading the speech model… 50%");
+    await expect(page.locator(".alert--warn")).toHaveCount(0);
+  }
+  await page.locator(".sidebar").getByRole("button", { name: "Home", exact: true }).click();
   const dictationAvailable = () => page.evaluate(() => Reflect.get(window, "dictationAvailable"));
   expect(await dictationAvailable()).toBe(false);
   const refreshed = page.waitForResponse((response) => response.url().endsWith("/api/capabilities"));

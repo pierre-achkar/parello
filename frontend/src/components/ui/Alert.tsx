@@ -1,10 +1,11 @@
 import type { ReactNode } from "react";
 import { ErrorIcon, WarnIcon } from "../../icons";
 
-export function Alert({ tone, title, actions, children }: { tone: "error" | "warn"; title: string; actions?: ReactNode; children: ReactNode }) {
+// "busy" is a wait, no problem; it is no live region, because its percent changes every second or two.
+export function Alert({ tone, title, actions, children }: { tone: "error" | "warn" | "busy"; title: string; actions?: ReactNode; children: ReactNode }) {
   return (
-    <div className={`alert alert--${tone}`} role={tone === "error" ? "alert" : "status"}>
-      <span className="alert__icon">{tone === "error" ? <ErrorIcon /> : <WarnIcon />}</span>
+    <div className={`alert alert--${tone}`} role={tone === "error" ? "alert" : tone === "warn" ? "status" : undefined}>
+      <span className="alert__icon">{tone === "error" ? <ErrorIcon /> : tone === "warn" ? <WarnIcon /> : <span className="spinner" />}</span>
       <span className="alert__body">
         <span className="alert__title">{title}</span>
         <span className="alert__text">{children}</span>

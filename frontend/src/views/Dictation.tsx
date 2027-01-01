@@ -24,11 +24,12 @@ interface Props {
   permissionProblem?: string | null;
   onFinishSetup: () => void;
   onSetupPermissions?: () => void;
+  speechProgress?: string;
 }
 
 export function Dictation({
   capabilities, capabilitiesError, dictationKey, dictationKeyProblem, onFixDictationKey, dictationKeyRecoveryLabel = "Open System Settings",
-  onChangeShortcut, onOpenRewrites, language, languages, onSaveLanguage, setupNeedsAttention, permissionProblem, onFinishSetup, onSetupPermissions,
+  onChangeShortcut, onOpenRewrites, language, languages, onSaveLanguage, setupNeedsAttention, permissionProblem, onFinishSetup, onSetupPermissions, speechProgress,
 }: Props) {
   const history = useDictationHistory();
   const [savingLanguage, setSavingLanguage] = useState(false);
@@ -46,10 +47,14 @@ export function Dictation({
   let problem = "";
   let reason = "";
   let needsPermission = false;
+  let tone: "warn" | "busy" = "warn";
   // A backend without a ready model: the speech model is what is missing.
   const needsModel = capabilities?.stt.status === "unavailable" && Boolean(capabilities.stt.backend);
   if (capabilitiesError) {
     [problem, reason] = ["Dictation isn’t ready", capabilitiesError];
+  } else if (speechProgress && (needsModel || setupNeedsAttention)) {
+    tone = "busy";
+    [problem, reason] = [speechProgress, "You can dictate as soon as it is ready."];
   } else if (needsModel) {
     [problem, reason] = ["Parello needs its speech model first", "Without it Parello can’t type what you dictate."];
   } else if (capabilities?.stt.status === "unavailable") {
@@ -88,10 +93,10 @@ export function Dictation({
       {languageError && <p className="list-caption is-error" role="alert">{languageError}</p>}
 
       {problem && (
-        <Alert tone="warn" title={problem} actions={needsPermission ? (
+        <Alert tone={tone} title={problem} actions={needsPermission ? (
           <button type="button" className="list-btn" onClick={onSetupPermissions ?? onFinishSetup}>Set up dictation</button>
         ) : (setupNeedsAttention || needsModel) && (
-          <button type="button" className="list-btn" onClick={onFinishSetup}>Finish speech setup</button>
+          <button type="button" className="list-btn" onClick={onFinishSetup}>{tone === "busy" ? "View download" : "Finish speech setup"}</button>
         )}>{reason}</Alert>
       )}
       {dictationKeyProblem && (

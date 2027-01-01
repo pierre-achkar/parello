@@ -135,6 +135,7 @@ select { -webkit-appearance: none; appearance: none; padding-right: 34px !import
 .alert--error .alert__icon { background: var(--danger); color: var(--danger-ink); }
 .alert--warn { border-color: var(--warn-line); background: var(--warn-soft); }
 .alert--warn .alert__icon { background: var(--beak); color: var(--beak-ink); }
+.alert--busy { border-color: var(--line); background: var(--inset); }
 
 .fb-btn { display: inline-flex; align-items: center; height: 28px; padding: 0 12px; border: 1px solid transparent; border-radius: 7px; background: transparent; color: var(--muted); font: 600 12.5px/1 var(--font); white-space: nowrap; cursor: pointer; }
 .fb-btn:hover { color: var(--ink); background: color-mix(in srgb, currentColor 8%, transparent); }

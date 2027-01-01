@@ -21,7 +21,7 @@ Your recordings, transcripts, dictations and settings stay as they are.
 - **Mac menus.** Copy, paste, undo, select all and Quit now work from the keyboard and the menu bar.
 - **Download the AI model in the app.** Settings › Models and the Brief tab offer a Download button with the size and progress, instead of a Terminal command. Closing “Add model…” no longer stops a download. Cancelling removes what was downloaded, so the next download starts fresh. Do not quit Parello while a model downloads; closing the window is fine.
 - **Clearer when the AI model is missing.** Polish transcript is greyed out and says why. Dictation cleanup and **Apply to every dictation** say that they need the model, and that your words are inserted as recognized until then.
-- **A download shows on every page.** While a model downloads, the sidebar says so on every page, with the progress and “Don’t quit Parello”. Click the line to open **Settings › Models**, where you can cancel. Home now also shows AI model downloads that you started in Settings or on the Brief tab, and Parello tells you when the model is ready.
+- **A download shows on every page.** While a model downloads, the sidebar says so on every page, with the progress and “Don’t quit Parello”. Click the line to open **Settings › Models**, where you can cancel. **Transcribe** and **Dictation** show the progress of the speech model too, and say that you can start as soon as it is ready. Home now also shows AI model downloads that you started in Settings or on the Brief tab, and Parello tells you when the model is ready.
 - **A lighter AI model for small Macs.** Qwen 3.5 2B (3.2 GB) is in the model list. Parello suggests it on Macs with less than 16 GB of memory.
 
 **What is different**

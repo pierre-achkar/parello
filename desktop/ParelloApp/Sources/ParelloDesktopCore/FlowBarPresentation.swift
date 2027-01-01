@@ -158,8 +158,10 @@ public enum FlowBarPresentation {
         expanded: Bool,
         dictationHint: String,
         suggestion: Bool = false,
-        tour: Bool = false
+        tour: Bool = false,
+        available: Bool = true
     ) -> FlowBarScene {
+        let dictation = available ? dictation : .hidden
         // A dictation in progress wins; a finished or failed one yields to a running meeting
         // so the Stop control is never hidden behind an old message.
         switch dictation.phase {

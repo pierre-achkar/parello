@@ -37,6 +37,8 @@ export const nativeBridge = {
     callNative<NativeWorkspaceSnapshot>({ type: "flowbar.position.update", edge }),
   /** For the tour: opens or closes the Flow Bar, and answers with its place in the page. */
   showFlowBar: (active: boolean) => callNative<Box | null>({ type: "flowbar.show", active }),
+  /** Until this says yes, there is no Flow Bar and the dictation key does nothing. */
+  dictationAvailable: (active: boolean) => callNative<unknown>({ type: "dictation.available", active }),
   reportMeetingState: (report: NativeMeetingState) =>
     callNative<{ accepted: boolean }>({ type: "meeting.state", ...report }),
   revealOutputFile: (jobID: string, name: string) =>

@@ -10,6 +10,8 @@ export interface TourProps {
   view: View;
   /** The user's own dictation shortcut, for example "fn". */
   shortcut: string;
+  /** Without the speech model the shortcut and the Flow Bar do not work yet. */
+  speechReady: boolean;
   onShow: (view: View) => void;
   /** Opens or closes the real Flow Bar. Answers with its place in the page, or null when it is not over the page. */
   onFlowBar: (active: boolean) => Promise<Box | null>;
@@ -30,8 +32,10 @@ interface Stop {
   flowBar?: boolean;
   side: Side;
   title: string;
-  text: (shortcut: string) => ReactNode;
+  text: (shortcut: string, speechReady: boolean) => ReactNode;
 }
+
+const SOON = "As soon as my speech model is ready,";
 
 const STOPS: Stop[] = [
   // Of a long list only the first rows, so that the numbers stay in the window with them.
@@ -40,11 +44,11 @@ const STOPS: Stop[] = [
   { view: "meetings", lit: [NAV, ".tnew__card"], side: "below", title: "Record a meeting",
     text: () => "Press Start recording, or drop in a file you already have. On a call, choose Microphone + system so I hear everyone. The transcript appears on this page." },
   { view: "dictation", lit: [NAV, ".dc-shortcut"], side: "below", title: "Dictate anywhere",
-    text: (shortcut) => <>Hold <b>{shortcut}</b> in any app, talk, and let go. I type it where your cursor is. What you dictated is listed on this page.</> },
+    text: (shortcut, speechReady) => <>{speechReady ? "Hold" : `${SOON} hold`} <b>{shortcut}</b> in any app, talk, and let go. I type it where your cursor is. What you dictated is listed on this page.</> },
   { view: "home", lit: [".navgroup"], side: "right", title: "Make it yours",
     text: () => "Vocabulary fixes words I get wrong. Inserts turn a short phrase into text you saved. Rewrites and Templates shape your dictations and briefs." },
   { view: "home", lit: [], flowBar: true, side: "above", title: "The Flow Bar",
-    text: () => "This small bar stays at the edge of your screen. Point at it to dictate or record without opening this window." },
+    text: (_, speechReady) => `${speechReady ? "This" : `${SOON} this`} small bar stays at the edge of your screen. Point at it to dictate or record without opening this window.` },
   { view: "home", lit: [".sidebar-footer .navitem"], side: "right", title: "Settings",
     text: () => "Models, permissions and the look of the app are here. You can take this tour again from Settings." },
 ];
@@ -76,7 +80,7 @@ function around(rects: Box[]): Box | null {
   return { x, y, width: Math.max(...real.map((r) => r.x + r.width)) + PAD - x, height: Math.max(...real.map((r) => r.y + r.height)) + PAD - y };
 }
 
-export function Tour({ view, shortcut, onShow, onFlowBar, onEnd }: TourProps) {
+export function Tour({ view, shortcut, speechReady, onShow, onFlowBar, onEnd }: TourProps) {
   const [index, setIndex] = useState(0);
   const stop = STOPS[index];
   const last = index === STOPS.length - 1;
@@ -180,7 +184,7 @@ export function Tour({ view, shortcut, onShow, onFlowBar, onEnd }: TourProps) {
           <img src="/parrot-front.svg" alt="" width="44" height="50" />
           <div>
             <h2 id={`${id}-title`}>{stop.title}</h2>
-            <p id={`${id}-text`}>{stop.text(shortcut)}</p>
+            <p id={`${id}-text`}>{stop.text(shortcut, speechReady)}</p>
           </div>
         </div>
         <div className="tour__foot">

@@ -40,7 +40,7 @@ function setup(patch: Partial<TourProps> = {}, start: View = "home") {
   const onShow = vi.fn(), onEnd = vi.fn(), onFlowBar = patch.onFlowBar ?? vi.fn(async (active: boolean) => (active ? bar : null));
   function Host() {
     const [view, setView] = useState(start);
-    return <Tour view={view} shortcut="fn" {...patch} onFlowBar={onFlowBar} onEnd={onEnd} onShow={(next) => { onShow(next); setView(next); }} />;
+    return <Tour view={view} shortcut="fn" speechReady {...patch} onFlowBar={onFlowBar} onEnd={onEnd} onShow={(next) => { onShow(next); setView(next); }} />;
   }
   const view = render(<Host />);
   return { ...view, onShow, onEnd, onFlowBar };
@@ -105,6 +105,25 @@ it("names the user's own shortcut, and Back returns", async () => {
   await press("Back");
   expect(title()).toBe("This is Home");
   expect(document.activeElement).toBe(button("Next"));
+});
+it("says that dictation and the Flow Bar wait for the speech model only while it is missing", async () => {
+  const said = async () => {
+    await to(3);
+    const dictate = document.querySelector(".tour__say p")!.textContent;
+    await to(3);
+    return [dictate, document.querySelector(".tour__say p")!.textContent];
+  };
+  setup({ speechReady: false });
+  expect(await said()).toEqual([
+    "As soon as my speech model is ready, hold fn in any app, talk, and let go. I type it where your cursor is. What you dictated is listed on this page.",
+    "As soon as my speech model is ready, this small bar stays at the edge of your screen. Point at it to dictate or record without opening this window.",
+  ]);
+  cleanup();
+  setup();
+  expect(await said()).toEqual([
+    "Hold fn in any app, talk, and let go. I type it where your cursor is. What you dictated is listed on this page.",
+    "This small bar stays at the edge of your screen. Point at it to dictate or record without opening this window.",
+  ]);
 });
 it("starts on Next, and ends with Skip tour or Escape", async () => {
   const { onEnd } = setup();

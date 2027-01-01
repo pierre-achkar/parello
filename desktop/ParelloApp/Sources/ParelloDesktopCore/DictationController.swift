@@ -7,6 +7,11 @@ public final class DictationController {
     public private(set) var state: FlowBarState = .hidden {
         didSet { onStateChange?(state); if meetingSuggestionApp != nil { evaluateMeetingSuggestion() } }
     }
+    /// Whether dictation can start: the workspace says so once the onboarding is over and the speech model is here.
+    /// Until then there is no Flow Bar and the key does nothing, so that a first user never meets an error.
+    public var dictationAvailable = false {
+        didSet { if oldValue != dictationAvailable { onStateChange?(state) } }
+    }
     public var onStateChange: ((FlowBarState) -> Void)?
     public var onAudioLevel: ((Float) -> Void)?
     public var onOpenWorkspace: (() -> Void)?
@@ -112,7 +117,7 @@ public final class DictationController {
         return coordinator
     }()
 
-    private let electronAccessibility = ElectronAccessibility()
+    private let electronAccessibility: ElectronAccessibility
 
     public init(
         permissionService: PermissionService = PermissionService(),
@@ -121,9 +126,11 @@ public final class DictationController {
         shortcutPreferences: ShortcutPreferencesStore = ShortcutPreferencesStore(),
         audioInputPreferences: AudioInputPreferencesStore = AudioInputPreferencesStore(),
         appearancePreferences: AppearancePreferencesStore = AppearancePreferencesStore(),
-        flowBarPositions: FlowBarPositionStore = FlowBarPositionStore()
+        flowBarPositions: FlowBarPositionStore = FlowBarPositionStore(),
+        electronAccessibility: ElectronAccessibility? = nil
     ) {
         self.flowBarPositions = flowBarPositions
+        self.electronAccessibility = electronAccessibility ?? ElectronAccessibility()
         self.permissionService = permissionService
         self.shortcutPreferences = shortcutPreferences
         self.audioInputPreferences = audioInputPreferences
@@ -143,7 +150,7 @@ public final class DictationController {
             self?.shortcutError = error.localizedDescription
             self?.state = .failed(error.localizedDescription, recoverableTextAvailable: self?.lastText != nil)
         }
-        electronAccessibility.start()
+        self.electronAccessibility.start()
     }
 
     public func backendDidStart(_ endpoint: BackendEndpoint) {
@@ -270,6 +277,7 @@ public final class DictationController {
 
     /// Starts hands-free dictation from the Flow Bar microphone; this works without the key.
     public func startFromFlowBar() {
+        guard dictationAvailable else { return }
         begin(mode: .toggle, preparationToken: nil)
     }
 
@@ -312,7 +320,7 @@ public final class DictationController {
     private func evaluateMeetingSuggestion() {
         let action = meetingSuggestion.update(
             inputBundleIDs: lastInputBundleIDs, isRecording: meetingState.isRecordingOrStopping || meetingState == .starting,
-            isDictating: activeSessionID != nil, enabled: meetingSuggestionEnabled, now: Date())
+            isDictating: activeSessionID != nil, enabled: meetingSuggestionEnabled && dictationAvailable, now: Date())
         applySuggestion(action)
     }
 
@@ -346,6 +354,7 @@ public final class DictationController {
 
     /// Asks the workspace to start a meeting exactly as its own Record button does.
     public func startMeetingFromFlowBar(_ command: WorkspaceMeetingCommand = .start) {
+        guard dictationAvailable else { return } // both need the speech model
         switch meetingState {
         case .idle, .failed: break
         default: return
@@ -583,7 +592,7 @@ public final class DictationController {
         case .startHold, .startToggle:
             // A press while the last dictation is still being written is ignored. Without
             // clearing it, its release would cancel the dictation still in flight.
-            guard activeSessionID == nil else {
+            guard dictationAvailable, activeSessionID == nil else {
                 shortcuts.clearActiveShortcutSession()
                 return
             }

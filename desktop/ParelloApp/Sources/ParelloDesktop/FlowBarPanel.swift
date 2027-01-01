@@ -132,7 +132,8 @@ final class FlowBarPanel {
             expanded: expanded,
             dictationHint: controller.dictationHint,
             suggestion: controller.meetingSuggestionApp != nil,
-            tour: isShownByTour
+            tour: isShownByTour,
+            available: controller.dictationAvailable
         )
     }
 

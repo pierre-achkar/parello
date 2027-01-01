@@ -503,3 +503,28 @@ it("asks for the speech model in the same words as everywhere", async () => {
   expect(screen.getByText("Without it Parello can’t type what you dictate.")).toBeTruthy();
   expect(screen.getByRole("button", { name: "Finish speech setup" })).toBeTruthy();
 });
+
+it.each([
+  ["as soon as the speech model is here", true],
+  ["not before, when the shortcut does nothing anyway", false],
+])("says that the shortcut cannot listen: %s", async (_, ready) => {
+  prepareApp();
+  if (!ready) {
+    vi.mocked(api.getModels).mockResolvedValue(overview());
+    vi.mocked(api.dictationCapabilities).mockResolvedValue({ ...readyCapabilities(), stt: { ...readyCapabilities().stt, status: "unavailable" } });
+  }
+  Object.defineProperty(window, "webkit", {
+    configurable: true,
+    value: { messageHandlers: { parello: { postMessage: async () => ({ ok: true, value: {
+      permissions: { microphone: "granted", accessibility: "denied", input_monitoring: "denied" },
+      shortcuts: { key: "fn", label: "fn", running: false, error: "Parello can’t hear your shortcut." },
+      audio_devices: [], selected_audio_device_id: null,
+    } }) } } },
+  });
+  render(<App />);
+
+  expect(await screen.findByText(ready ? "Dictation needs a permission" : "Parello needs its speech model first")).toBeTruthy();
+  const shortcut = screen.getByRole("region", { name: "Dictation shortcut" });
+  await waitFor(() => expect(shortcut.textContent).toContain("Hold fn to talk"));
+  expect(screen.queryAllByText("The shortcut isn’t working")).toHaveLength(ready ? 1 : 0);
+});

@@ -442,7 +442,7 @@ export default function App() {
                 capabilities={dictationCapabilities}
                 capabilitiesError={dictationCapabilitiesError}
                 dictationKey={nativeSnapshot?.shortcuts.key ?? null}
-                dictationKeyProblem={nativeSnapshot && !nativeSnapshot.shortcuts.running ? nativeSnapshot.shortcuts.error : null}
+                dictationKeyProblem={canDictate && nativeSnapshot && !nativeSnapshot.shortcuts.running ? nativeSnapshot.shortcuts.error : null}
                 onFixDictationKey={() => void fixDictationKey()}
                 dictationKeyRecoveryLabel={permissions?.accessibility === "granted" && permissions.input_monitoring === "granted" ? "Try again" : undefined}
                 onChangeShortcut={() => setDictationSetup("shortcut")}

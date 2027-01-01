@@ -30,12 +30,13 @@ interface Props {
   onFinishSetup: () => void;
   onOpenSystemSettings: () => void;
   onSettingsChange?: (settings: Settings) => void;
+  speechProgress?: string;
 }
 
 export function Meetings({
   jobs, jobsLoading, jobsError, capabilities, settings, recording, recordingNotice,
   live, onStop, onPause, onResume, microphoneDenied, reminder, onDismissReminder, quiet, onKeep, onOpenJob, onRefreshJobs, onRetryJobs, onRecord, onOpenSettings, onFinishSetup, onOpenSystemSettings,
-  onSettingsChange,
+  onSettingsChange, speechProgress,
 }: Props) {
   return (
     <div className="meetings-page">
@@ -57,6 +58,7 @@ export function Meetings({
           onFinishSetup={onFinishSetup}
           onOpenSystemSettings={onOpenSystemSettings}
           onSettingsChange={onSettingsChange}
+          speechProgress={speechProgress}
         />
       </div>
       <History jobs={jobs} loading={jobsLoading} error={jobsError} onRetryJobs={onRetryJobs}

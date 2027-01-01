@@ -25,6 +25,8 @@ interface Props {
   onFinishSetup: () => void;
   onOpenSystemSettings: () => void;
   onSettingsChange?: (settings: Settings) => void;
+  /** Set while the speech model downloads: shown in place of the warning that it is missing. */
+  speechProgress?: string;
 }
 
 const SOURCE_OPTIONS: Record<string, MeetingAudioSource[]> = {
@@ -40,7 +42,7 @@ const sourceKey = (sources?: MeetingAudioSource[]) =>
 export function MeetingActions({
   caps, settings, jobs, recording, liveCard, microphoneDenied = false, notice,
   onRecord, onUploaded, onOpenSettings, onFinishSetup, onOpenSystemSettings,
-  onSettingsChange,
+  onSettingsChange, speechProgress,
 }: Props) {
   const picker = useRef<HTMLInputElement>(null);
   const [picked, setPicked] = useState<string | null>(null);
@@ -256,12 +258,16 @@ export function MeetingActions({
         <p className="meeting-actions__source-note">System audio is everything your Mac plays, such as the other side of a call. macOS may ask you to allow it.</p>
       )}
       {blocked && <Alert tone="error" title="Transcription isn’t available" actions={settingsButton}>{blocked}</Alert>}
-      {!blocked && (liveNeedsPreparation || finalNeedsPreparation) && (
+      {!blocked && (liveNeedsPreparation || finalNeedsPreparation) && (speechProgress ? (
+        <Alert tone="busy" title={speechProgress} actions={<button className="list-btn" type="button" onClick={onFinishSetup}>View download</button>}>
+          You can record as soon as it is ready.
+        </Alert>
+      ) : (
         <Alert tone="warn" title="Parello needs its speech model first"
                actions={<button className="fb-btn is-primary" type="button" onClick={onFinishSetup}>Finish speech setup</button>}>
           Without it Parello can’t write down your meetings.
         </Alert>
-      )}
+      ))}
       {!recording && notice && <div className="note err" role="alert">{notice}</div>}
       {uploading && <p className="meeting-actions__status" role="status">Adding audio to Transcribe…</p>}
       {uploadNotice && <p className={`meeting-actions__status${uploadNotice.error ? " is-error" : ""}`}

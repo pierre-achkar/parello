@@ -248,9 +248,13 @@ export default function App() {
   }
 
   const speechNeedsAttention = !speech.ready && Boolean(speech.busy || speech.option || speech.statusError);
+  const speechPercent = speech.fraction === null ? null : Math.floor(speech.fraction * 100);
+  // Transcribe and Dictation show this in place of their warning, also when the model has just arrived: they hear of it a moment later.
+  const speechProgress = speech.ready || (speech.busy && !speech.cancelling)
+    ? `Downloading the speech model…${speechPercent === null ? "" : ` ${speechPercent}%`}` : undefined;
   // The one download that Home and the sidebar tell about. Speech first: nothing works without it.
   const download = speech.busy && !speech.ready
-    ? { text: speech.status, percent: speech.fraction == null ? null : Math.floor(speech.fraction * 100),
+    ? { text: speech.status, percent: speechPercent,
         keepRunning: !speech.cancelling, localAi: false }
     : speech.speakers?.status === "downloading"
       ? { text: "Downloading speaker labels…", percent: null, keepRunning: true, localAi: false }
@@ -404,6 +408,7 @@ export default function App() {
 
             {pageRoute.view === "meetings" && (
               <Meetings
+                speechProgress={speechProgress}
                 jobs={jobs}
                 jobsLoading={jobsLoading}
                 jobsError={jobsError}
@@ -433,6 +438,7 @@ export default function App() {
 
             {pageRoute.view === "dictation" && (
               <Dictation
+                speechProgress={speechProgress}
                 capabilities={dictationCapabilities}
                 capabilitiesError={dictationCapabilitiesError}
                 dictationKey={nativeSnapshot?.shortcuts.key ?? null}

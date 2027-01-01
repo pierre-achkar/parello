@@ -492,6 +492,7 @@ it("keeps loaded pages through the refresh and a waiting delete", async () => {
 
 it("asks for the speech model in the same words as everywhere", async () => {
   prepareApp();
+  vi.mocked(api.getModels).mockResolvedValue(overview());
   vi.mocked(api.dictationCapabilities).mockResolvedValue({
     ...readyCapabilities(),
     stt: { ...readyCapabilities().stt, status: "unavailable", backend: "parakeet" },

@@ -192,6 +192,54 @@ it.each([
   tell.mockRestore();
 });
 
+const needed = "Parello needs its speech model first";
+const page = () => within(document.querySelector<HTMLElement>("main")!);
+const speechOperation = (status: string, phase = status) => ({ status, phase, backend: "parakeet", model: row("dictation").options[0].id, error: null,
+  request_id: "preparation-1", downloaded_bytes: 500, total_bytes: 1000 });
+/** The speech model is not here, as Transcribe and Dictation hear it. */
+const openWithoutSpeech = (operation: ReturnType<typeof speechOperation>) => openApp("transcribe", 1, {
+  "/api/capabilities": { asr_backend: "parakeet", asr_cached: false, languages: [], audio_extensions: [], live: { available: true, cached: false, error: null } },
+  "/api/dictation-capabilities": { stt: { status: "unavailable", backend: "parakeet" }, cleanup: { status: "ready" } },
+  "/api/models": overview({ operation } as Parameters<typeof overview>[0]),
+  "/api/dictation-models/download": operation,
+});
+
+it("shows the running download on Transcribe and Dictation instead of a warning", async () => {
+  const user = openWithoutSpeech(speechOperation("downloading"));
+  const line = await page().findByText("Downloading the speech model… 50%");
+  expect(page().getByText("You can record as soon as it is ready.")).toBeTruthy();
+  expect(line.closest("[role=status]")).toBeNull();   // a screen reader would read out every percent
+  expect(page().queryByText(needed)).toBeNull();
+
+  await user.click(nav("Dictation"));
+  expect(page().getByText("Downloading the speech model… 50%")).toBeTruthy();
+  expect(page().getByText("You can dictate as soon as it is ready.")).toBeTruthy();
+  expect(page().queryByText(needed)).toBeNull();
+
+  // The model has arrived, but the page has not heard of it yet: still no warning.
+  answers["/api/models"] = { ...speechModel(true), operation: speechOperation("ready") };
+  answers["/api/dictation-models/download"] = speechOperation("ready");
+  await waitFor(() => expect(page().getByText("Downloading the speech model…")).toBeTruthy(), { timeout: 3000 });
+  expect(page().queryByText(needed)).toBeNull();
+
+  await user.click(page().getByRole("button", { name: "View download" }));
+  expect(await screen.findByRole("heading", { name: "Finish speech setup" })).toBeTruthy();
+});
+
+it.each([
+  ["nothing downloads", speechOperation("idle")],
+  ["the download is being cancelled", speechOperation("downloading", "cancelling")],
+  ["the download has failed", speechOperation("failed")],
+])("asks for the speech model on Transcribe and Dictation when %s", async (_, operation) => {
+  const user = openWithoutSpeech(operation);
+  await waitFor(() => expect(calls).toContain("/api/models"));
+  await act(() => new Promise((resolve) => setTimeout(resolve, 50)));
+  expect(page().getByText(needed)).toBeTruthy();
+  await user.click(nav("Dictation"));
+  expect(page().getByText(needed)).toBeTruthy();
+  expect(page().getByRole("button", { name: "Finish speech setup" })).toBeTruthy();
+});
+
 /** Home with speech ready and no speaker labels. */
 function openWithoutSpeakers(settings: object = {}) {
   return openApp("home", 1, {
